@@ -7,6 +7,14 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Entries are generated from [Conventional Commits](https://www.conventionalcommits.org/)
 by [git-cliff](https://git-cliff.org) — see `cliff.toml`.
 
+## [0.8.2](https://github.com/sergeyslonimsky/elara/releases/tag/v0.8.2) — 2026-11-29
+
+### Bug fixes
+
+- **etcd:** Register the namespace on the first etcd write ([b7f720f](https://github.com/sergeyslonimsky/elara/commit/b7f720f01f7657f0d591a4fb059b6d9c1b38b49d))
+
+**Full diff:** [v0.8.1...v0.8.2](https://github.com/sergeyslonimsky/elara/compare/v0.8.1...v0.8.2)
+
 ## [0.8.1](https://github.com/sergeyslonimsky/elara/releases/tag/v0.8.1) — 2026-11-27
 
 ### Bug fixes
