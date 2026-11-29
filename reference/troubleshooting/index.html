@@ -2094,7 +2094,8 @@ check is bypassed underneath.</p>
 <p>Expected on first login with the bootstrap admin credentials. Call
 <code>ProfileService.ChangePassword</code> — see
 <a href="../../auth/basic/#required-first-step-forced-password-change">Basic Auth Setup → Required first step</a>.
-Only <code>ProfileService/{ChangePassword,Me,Logout}</code> work until you do.</p>
+Only <code>ProfileService/{ChangePassword,Me,Logout}</code> and
+<code>CapabilitiesService/GetCapabilities</code> work until you do.</p>
 <h3 id="logged-in-but-the-sidebar-only-shows-dashboard">Logged in but the sidebar only shows Dashboard</h3>
 <p>Classic symptom of a fresh bbolt file where Casbin's superadmin wildcard
 policy hasn't propagated into the in-memory enforcer yet — should self-resolve

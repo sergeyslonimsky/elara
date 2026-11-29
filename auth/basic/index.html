@@ -1754,10 +1754,11 @@ normalized into the user's login identity and fails fast at startup otherwise.</
 <li>Log in with the bootstrap credentials. <code>BasicLogin</code> succeeds and the
    response carries <code>passwordChangeRequired: true</code>.</li>
 <li>Until the password is changed, <strong>every</strong> other API call is rejected with
-   <code>PermissionDenied</code> / "password change required". Only three procedures are
+   <code>PermissionDenied</code> / "password change required". Only four procedures are
    permitted in this state:
-   <code>ProfileService/ChangePassword</code>, <code>ProfileService/Me</code>, and
-   <code>ProfileService/Logout</code>.</li>
+   <code>ProfileService/ChangePassword</code>, <code>ProfileService/Me</code>,
+   <code>ProfileService/Logout</code>, and <code>CapabilitiesService/GetCapabilities</code> (the
+   web UI needs the server's feature flags to render the change form).</li>
 <li>Call <code>ProfileService.ChangePassword</code> with a <code>new_password</code>. When the change
    is forced, <code>current_password</code> may be left empty; supply it for a normal
    voluntary change later. A successful change clears the flag and issues a
