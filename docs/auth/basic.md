@@ -25,10 +25,11 @@ The bootstrap admin is created with `PasswordChangeRequired = true`. This is
 1. Log in with the bootstrap credentials. `BasicLogin` succeeds and the
    response carries `passwordChangeRequired: true`.
 2. Until the password is changed, **every** other API call is rejected with
-   `PermissionDenied` / "password change required". Only three procedures are
+   `PermissionDenied` / "password change required". Only four procedures are
    permitted in this state:
-   `ProfileService/ChangePassword`, `ProfileService/Me`, and
-   `ProfileService/Logout`.
+   `ProfileService/ChangePassword`, `ProfileService/Me`,
+   `ProfileService/Logout`, and `CapabilitiesService/GetCapabilities` (the
+   web UI needs the server's feature flags to render the change form).
 3. Call `ProfileService.ChangePassword` with a `new_password`. When the change
    is forced, `current_password` may be left empty; supply it for a normal
    voluntary change later. A successful change clears the flag and issues a
