@@ -104,6 +104,7 @@ type (
 
 	namespaceProvider interface {
 		Get(ctx context.Context, name string) (*domain.Namespace, error)
+		Create(ctx context.Context, ns *domain.Namespace) error
 		UpdateTimestamp(ctx context.Context, name string) error
 	}
 

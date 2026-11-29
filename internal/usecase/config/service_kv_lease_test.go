@@ -108,6 +108,7 @@ func TestService_PutKey_LeaseClaims(t *testing.T) {
 			t.Parallel()
 
 			svc, m, _ := setupService(t)
+			expectNamespacesRegistered(m)
 			captureNotifications(m, &notifyCapture{})
 
 			m.schemaValidator.EXPECT().

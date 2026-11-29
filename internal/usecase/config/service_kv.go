@@ -121,6 +121,10 @@ func (s *Service) PutKey(
 			return err
 		}
 
+		if err := s.ensureNamespaceRegistered(ctx, namespace); err != nil {
+			return err
+		}
+
 		p, rev, err := s.kv.PutKey(ctx, namespace, path, value, lease)
 		prev = p
 		newRev = rev
