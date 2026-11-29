@@ -1,4 +1,5 @@
 import { useMutation } from "@connectrpc/connect-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -27,6 +28,7 @@ import {
 	type ImportError,
 } from "@/gen/elara/transfer/v1/transfer_pb";
 import { importNamespace } from "@/gen/elara/transfer/v1/transfer_service-TransferService_connectquery";
+import { invalidate, invalidateAllConfigData } from "@/lib/queries";
 import { toastError } from "@/lib/toast";
 
 interface PreviewRow {
@@ -49,8 +51,20 @@ export function ImportDialog({ namespace }: Readonly<ImportDialogProps>) {
 	const [preview, setPreview] = useState<PreviewRow[] | null>(null);
 	const [previewErrors, setPreviewErrors] = useState<ImportError[]>([]);
 	const inputRef = useRef<HTMLInputElement>(null);
+	const queryClient = useQueryClient();
 
-	const mutation = useMutation(importNamespace);
+	// Invalidate at the mutation level, not in mutate()'s callbacks: those
+	// are skipped if the dialog unmounts before the import settles, while
+	// the import still commits on the server. Import creates and overwrites
+	// configs, possibly across namespaces, so drop every cached list, detail
+	// and history view. A dry run changes nothing.
+	const mutation = useMutation(importNamespace, {
+		onSuccess: (_res, req) => {
+			if (req.dryRun) return;
+			invalidateAllConfigData(queryClient);
+			invalidate(queryClient, "namespaces");
+		},
+	});
 	const previewMutation = useMutation(importNamespace);
 
 	const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
