@@ -32,7 +32,7 @@ func TestHistoryStore_Record(t *testing.T) {
 				repo.EXPECT().DeleteOlderThan(gomock.Any(), gomock.Any()).Return(0, nil)
 				repo.EXPECT().Count(gomock.Any()).Return(1, nil)
 
-				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo), ctx
+				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo, passthroughTx(ctrl)), ctx
 			},
 		},
 		{
@@ -43,7 +43,18 @@ func TestHistoryStore_Record(t *testing.T) {
 				repo.EXPECT().DeleteOlderThan(gomock.Any(), gomock.Any()).Return(0, nil)
 				repo.EXPECT().Count(gomock.Any()).Return(0, nil)
 
-				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo), ctx
+				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo, passthroughTx(ctrl)), ctx
+			},
+		},
+		{
+			name: "tolerant of write transaction failures",
+			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*monitor.HistoryStore, context.Context) {
+				// The callback never runs, so the repo must see no calls.
+				repo := mockmonitor.NewMockClientHistoryRepo(ctrl)
+				txm := mockmonitor.NewMockTxManager(ctrl)
+				txm.EXPECT().WithTx(gomock.Any(), gomock.Any()).Return(errors.New("tx failed"))
+
+				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo, txm), ctx
 			},
 		},
 		{
@@ -54,7 +65,7 @@ func TestHistoryStore_Record(t *testing.T) {
 				// DeleteOlderThan NOT expected
 				repo.EXPECT().Count(gomock.Any()).Return(1, nil)
 
-				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{MaxAge: -1}, repo), ctx
+				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{MaxAge: -1}, repo, passthroughTx(ctrl)), ctx
 			},
 		},
 		{
@@ -66,7 +77,12 @@ func TestHistoryStore_Record(t *testing.T) {
 				repo.EXPECT().Count(gomock.Any()).Return(10, nil)
 				repo.EXPECT().DeleteOldest(gomock.Any(), 5).Return(5, nil)
 
-				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{MaxRecords: 5}, repo), ctx
+				return monitor.NewHistoryStore(
+					ctx,
+					monitor.HistoryConfig{MaxRecords: 5},
+					repo,
+					passthroughTx(ctrl),
+				), ctx
 			},
 		},
 	}
@@ -102,7 +118,7 @@ func TestHistoryStore_Record_NonBlocking(t *testing.T) {
 	repo.EXPECT().DeleteOlderThan(gomock.Any(), gomock.Any()).Return(0, nil).AnyTimes()
 	repo.EXPECT().Count(gomock.Any()).Return(1, nil).AnyTimes()
 
-	sut := monitor.NewHistoryStore(t.Context(), monitor.HistoryConfig{BufferSize: 1}, repo)
+	sut := monitor.NewHistoryStore(t.Context(), monitor.HistoryConfig{BufferSize: 1}, repo, passthroughTx(ctrl))
 	t.Cleanup(func() {
 		close(block)
 		require.NoError(t, sut.Shutdown(context.Background()))
@@ -143,7 +159,7 @@ func TestHistoryStore_Shutdown(t *testing.T) {
 		repo.EXPECT().DeleteOlderThan(gomock.Any(), gomock.Any()).Times(5).Return(0, nil)
 		repo.EXPECT().Count(gomock.Any()).Times(5).Return(1, nil)
 
-		sut := monitor.NewHistoryStore(t.Context(), monitor.HistoryConfig{BufferSize: 10}, repo)
+		sut := monitor.NewHistoryStore(t.Context(), monitor.HistoryConfig{BufferSize: 10}, repo, passthroughTx(ctrl))
 		for range 5 {
 			sut.Record(&domain.Client{ID: "x", DisconnectedAt: new(time.Now())})
 		}
@@ -153,16 +169,18 @@ func TestHistoryStore_Shutdown(t *testing.T) {
 
 	t.Run("idempotent", func(t *testing.T) {
 		t.Parallel()
-		repo := mockmonitor.NewMockClientHistoryRepo(gomock.NewController(t))
-		sut := monitor.NewHistoryStore(t.Context(), monitor.HistoryConfig{}, repo)
+		ctrl := gomock.NewController(t)
+		repo := mockmonitor.NewMockClientHistoryRepo(ctrl)
+		sut := monitor.NewHistoryStore(t.Context(), monitor.HistoryConfig{}, repo, passthroughTx(ctrl))
 		require.NoError(t, sut.Shutdown(t.Context()))
 		require.NoError(t, sut.Shutdown(t.Context()))
 	})
 
 	t.Run("prevents new records", func(t *testing.T) {
 		t.Parallel()
-		repo := mockmonitor.NewMockClientHistoryRepo(gomock.NewController(t))
-		sut := monitor.NewHistoryStore(t.Context(), monitor.HistoryConfig{}, repo)
+		ctrl := gomock.NewController(t)
+		repo := mockmonitor.NewMockClientHistoryRepo(ctrl)
+		sut := monitor.NewHistoryStore(t.Context(), monitor.HistoryConfig{}, repo, passthroughTx(ctrl))
 		require.NoError(t, sut.Shutdown(t.Context()))
 
 		// Should not call repo
@@ -187,7 +205,7 @@ func TestHistoryStore_List(t *testing.T) {
 				repo := mockmonitor.NewMockClientHistoryRepo(ctrl)
 				repo.EXPECT().List(ctx, 10).Return([]*domain.Client{{ID: "1"}}, nil)
 
-				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo), ctx
+				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo, passthroughTx(ctrl)), ctx
 			},
 			want: []*domain.Client{{ID: "1"}},
 		},
@@ -198,7 +216,7 @@ func TestHistoryStore_List(t *testing.T) {
 				repo := mockmonitor.NewMockClientHistoryRepo(ctrl)
 				repo.EXPECT().List(ctx, 10).Return(nil, errors.New("db failure"))
 
-				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo), ctx
+				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo, passthroughTx(ctrl)), ctx
 			},
 			wantErr: "list client history: db failure",
 		},
@@ -248,7 +266,7 @@ func TestHistoryStore_ListByClient(t *testing.T) {
 					ListByClient(ctx, "c1", "n1", 10).
 					Return([]*domain.Client{{ID: "1"}}, nil)
 
-				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo), ctx
+				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo, passthroughTx(ctrl)), ctx
 			},
 			want: []*domain.Client{{ID: "1"}},
 		},
@@ -263,7 +281,7 @@ func TestHistoryStore_ListByClient(t *testing.T) {
 					ListByClient(ctx, "c1", "n1", 10).
 					Return(nil, errors.New("db failure"))
 
-				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo), ctx
+				return monitor.NewHistoryStore(ctx, monitor.HistoryConfig{}, repo, passthroughTx(ctrl)), ctx
 			},
 			wantErr: "list client history by client: db failure",
 		},
@@ -288,4 +306,16 @@ func TestHistoryStore_ListByClient(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// passthroughTx returns a TxManager that runs callbacks inline, for tests
+// that mock the repo and do not care about the transaction itself.
+func passthroughTx(ctrl *gomock.Controller) *mockmonitor.MockTxManager {
+	run := func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+
+	txm := mockmonitor.NewMockTxManager(ctrl)
+	txm.EXPECT().WithTx(gomock.Any(), gomock.Any()).DoAndReturn(run).AnyTimes()
+	txm.EXPECT().WithReadTx(gomock.Any(), gomock.Any()).DoAndReturn(run).AnyTimes()
+
+	return txm
 }
