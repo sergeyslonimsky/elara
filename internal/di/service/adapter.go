@@ -73,7 +73,7 @@ func NewAdapters(ctx context.Context, cfg config.Config) (*Adapters, error) {
 	clientHistory := monitor2.NewHistoryStore(ctx, monitor2.HistoryConfig{
 		MaxRecords: cfg.Client.History.MaxRecords,
 		MaxAge:     cfg.Client.History.MaxAge,
-	}, clientHistoryRepo)
+	}, clientHistoryRepo, storageManager)
 
 	clientRegistry := monitor2.NewRegistry(monitor2.Config{
 		RecentEventsCapacity: cfg.Client.RecentEvents.Capacity,
