@@ -54,7 +54,8 @@ Fix: pick one. For a deliberately open dev instance leave `UI_AUTH_ENABLED` and
 Expected on first login with the bootstrap admin credentials. Call
 `ProfileService.ChangePassword` — see
 [Basic Auth Setup → Required first step](../auth/basic.md#required-first-step-forced-password-change).
-Only `ProfileService/{ChangePassword,Me,Logout}` work until you do.
+Only `ProfileService/{ChangePassword,Me,Logout}` and
+`CapabilitiesService/GetCapabilities` work until you do.
 
 ### Logged in but the sidebar only shows Dashboard
 

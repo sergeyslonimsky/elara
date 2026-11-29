@@ -24,6 +24,10 @@ var passwordChangeAllowedProcedures = map[string]struct{}{
 	"/elara.profile.v1.ProfileService/ChangePassword": {},
 	"/elara.profile.v1.ProfileService/Logout":         {},
 	"/elara.profile.v1.ProfileService/Me":             {},
+	// The web app loads capabilities right after Me and renders a fatal error
+	// if the call fails, so blocking it makes /change-password unreachable.
+	// The response carries only server-wide feature flags, no user data.
+	"/elara.capabilities.v1.CapabilitiesService/GetCapabilities": {},
 }
 
 type (
