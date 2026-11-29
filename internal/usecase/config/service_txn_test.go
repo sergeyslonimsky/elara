@@ -364,6 +364,7 @@ func TestService_Txn(t *testing.T) {
 			t.Parallel()
 
 			svc, m, _ := setupService(t)
+			expectNamespacesRegistered(m)
 
 			capture := &notifyCapture{}
 			captureNotifications(m, capture)
@@ -386,6 +387,7 @@ func TestService_Txn_PublishesAfterTheCommit(t *testing.T) {
 	t.Parallel()
 
 	svc, m, _ := setupService(t)
+	expectNamespacesRegistered(m)
 
 	log := &callLog{}
 
@@ -430,6 +432,7 @@ func TestService_Txn_PublishesNothingOnRollback(t *testing.T) {
 	t.Parallel()
 
 	svc, m, _ := setupService(t)
+	expectNamespacesRegistered(m)
 
 	// No watcher expectation at all: gomock fails the test on any call, which
 	// is a stronger statement than counting zero afterwards. The first Put
@@ -457,6 +460,7 @@ func TestService_Txn_PublishesEachWriteOnceAfterTheOuterCommit(t *testing.T) {
 	t.Parallel()
 
 	svc, m, _ := setupService(t)
+	expectNamespacesRegistered(m)
 
 	log := &callLog{}
 

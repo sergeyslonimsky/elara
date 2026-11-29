@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	clientv3 "go.etcd.io/etcd/client/v3"
 
+	"github.com/sergeyslonimsky/elara/internal/storage"
 	itest "github.com/sergeyslonimsky/elara/test/integration"
 )
 
@@ -53,18 +54,37 @@ func TestIntegration_KVConformance_NamespaceAutoVivify(t *testing.T) {
 	cli := s.StartEtcd(t)
 	ctx := t.Context()
 
-	// "never-seeded" was never created via NamespaceRepo — current etcd Put
-	// behavior auto-vivifies rather than rejecting like the ConnectRPC path.
-	// Ш1 explicitly treats changing this as a deliberate, separately
-	// documented decision (see plan's Ш1 "Namespace-existence check" note),
-	// not something to fold in silently.
+	// "never-seeded" was never created via NamespaceRepo. Unlike the
+	// ConnectRPC path, an etcd Put into it succeeds — any prefix is writable
+	// in etcd — and registers the namespace, so the keys are visible to
+	// operators in the UI, not only to etcd clients.
 	_, err := cli.Put(ctx, "/never-seeded/x.json", `{"a":1}`)
-	require.NoError(t, err, "current behavior: unseeded namespaces auto-vivify on etcd Put")
+	require.NoError(t, err, "unseeded namespaces auto-vivify on etcd Put")
 
 	resp, err := cli.Get(ctx, "/never-seeded/x.json")
 	require.NoError(t, err)
 	require.Len(t, resp.Kvs, 1)
 	assert.Equal(t, `{"a":1}`, string(resp.Kvs[0].Value))
+
+	ns, err := s.Adapters.NamespaceRepo.Get(ctx, "never-seeded")
+	require.NoError(t, err, "the first etcd Put registers the namespace")
+	assert.Equal(t, "never-seeded", ns.Name)
+	assert.False(t, ns.Locked)
+
+	// A put op inside Txn goes through the same write path.
+	_, err = cli.Txn(ctx).Then(clientv3.OpPut("/txn-seeded/x.json", `{"a":1}`)).Commit()
+	require.NoError(t, err)
+
+	_, err = s.Adapters.NamespaceRepo.Get(ctx, "txn-seeded")
+	require.NoError(t, err, "a Txn put registers the namespace")
+
+	// A prefix the registry cannot name is still writable, but stays
+	// unregistered.
+	_, err = cli.Put(ctx, "/Not_Canonical/x.json", `{"a":1}`)
+	require.NoError(t, err, "a non-canonical prefix keeps etcd write semantics")
+
+	_, err = s.Adapters.NamespaceRepo.Get(ctx, "Not_Canonical")
+	require.ErrorIs(t, err, storage.ErrResourceNotFound)
 }
 
 func TestIntegration_KVConformance_PrefixRange(t *testing.T) {

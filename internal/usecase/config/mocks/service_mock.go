@@ -533,6 +533,20 @@ func (m *MocknamespaceProvider) EXPECT() *MocknamespaceProviderMockRecorder {
 	return m.recorder
 }
 
+// Create mocks base method.
+func (m *MocknamespaceProvider) Create(ctx context.Context, ns *domain.Namespace) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Create", ctx, ns)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Create indicates an expected call of Create.
+func (mr *MocknamespaceProviderMockRecorder) Create(ctx, ns any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MocknamespaceProvider)(nil).Create), ctx, ns)
+}
+
 // Get mocks base method.
 func (m *MocknamespaceProvider) Get(ctx context.Context, name string) (*domain.Namespace, error) {
 	m.ctrl.T.Helper()
