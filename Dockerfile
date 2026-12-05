@@ -3,7 +3,7 @@
 # -----------------------------------------------------------------------
 # Stage 1 — Build the React frontend (static bundle embedded later by Go).
 # -----------------------------------------------------------------------
-FROM node:26.13.1-alpine3.24 AS frontend
+FROM node:26.14.0-alpine3.24 AS frontend
 
 WORKDIR /app/web
 
