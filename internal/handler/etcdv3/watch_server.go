@@ -225,7 +225,7 @@ func (s *WatchServer) createWatcher(
 	singleKey := endNS == "" && endPath == ""
 
 	claims, _ := authctx.ClaimsFromContext(ctx)
-	if err := checkRangeAccess(claims, startNS, endNS, domain.ActionRead); err != nil {
+	if err := checkRangeAccess(ctx, claims, startNS, endNS, domain.ActionRead); err != nil {
 		return nil, err
 	}
 

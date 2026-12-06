@@ -1,10 +1,8 @@
 package etcdv3
 
 import (
+	"context"
 	"slices"
-
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
@@ -20,21 +18,28 @@ import (
 // namespaces) may cover namespaces between its bounds, which cannot be checked
 // individually, so it additionally requires an unrestricted (wildcard) token.
 //
+// A refusal is etcd's canonical ErrGRPCPermissionDenied; the namespaces
+// involved are logged, not sent.
+//
 // nil claims means auth is disabled — always allowed.
-func checkRangeAccess(claims *authctx.Claims, startNS, endNS string, action domain.Action) error {
+func checkRangeAccess(
+	ctx context.Context,
+	claims *authctx.Claims,
+	startNS, endNS string,
+	action domain.Action,
+) error {
 	if endNS == "" || endNS == startNS {
 		if !namespaceAllowed(claims, startNS, action) {
-			return status.Errorf(codes.PermissionDenied, "permission denied for namespace %q", startNS)
+			return permissionDenied(ctx, "namespace not in token scope",
+				"namespace", startNS, "action", action)
 		}
 
 		return nil
 	}
 
 	if !namespaceAllScoped(claims) || !namespaceAllowed(claims, startNS, action) {
-		return status.Errorf(
-			codes.PermissionDenied,
-			"range spanning multiple namespaces requires an unrestricted token",
-		)
+		return permissionDenied(ctx, "range spanning multiple namespaces requires an unrestricted token",
+			"start_namespace", startNS, "end_namespace", endNS, "action", action)
 	}
 
 	return nil

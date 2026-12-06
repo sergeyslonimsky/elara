@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
+	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -1313,8 +1314,7 @@ func TestKVServer_Txn_PermissionDenied(t *testing.T) {
 			ctx := authctx.WithClaims(t.Context(), tt.claims)
 
 			_, err := s.Txn(ctx, tt.req)
-			require.Error(t, err)
-			assert.Equal(t, codes.PermissionDenied, status.Code(err))
+			require.ErrorIs(t, err, rpctypes.ErrGRPCPermissionDenied)
 			assert.Equal(t, 0, uc.txnCallCount(), "a denied request never reaches the usecase")
 		})
 	}
@@ -1402,7 +1402,7 @@ func TestKVServer_RangeAccess(t *testing.T) {
 		claims    *authctx.Claims
 		key       []byte
 		rangeEnd  []byte
-		wantErr   string
+		errIs     error
 		wantCount int64
 	}{
 		{
@@ -1417,14 +1417,14 @@ func TestKVServer_RangeAccess(t *testing.T) {
 			claims:   &authctx.Claims{Namespaces: []string{"ns"}, Role: "writer"},
 			key:      []byte("/ns/"),
 			rangeEnd: []byte{0},
-			wantErr:  "range spanning multiple namespaces requires an unrestricted token",
+			errIs:    rpctypes.ErrGRPCPermissionDenied,
 		},
 		{
 			name:     "DeniedForMultiNamespaceRange",
 			claims:   &authctx.Claims{Namespaces: []string{"a", "c"}, Role: "writer"},
 			key:      []byte("/a/x"),
 			rangeEnd: []byte("/c/y"),
-			wantErr:  "range spanning multiple namespaces requires an unrestricted token",
+			errIs:    rpctypes.ErrGRPCPermissionDenied,
 		},
 		{
 			name:      "multi-namespace range with wildcard token",
@@ -1438,7 +1438,7 @@ func TestKVServer_RangeAccess(t *testing.T) {
 			claims:   &authctx.Claims{Namespaces: []string{"ns"}, Role: "writer"},
 			key:      []byte("/ns"),
 			rangeEnd: []byte("/ns0"),
-			wantErr:  "range spanning multiple namespaces requires an unrestricted token",
+			errIs:    rpctypes.ErrGRPCPermissionDenied,
 		},
 		{
 			name:      "open-ended range with auth disabled",
@@ -1457,9 +1457,8 @@ func TestKVServer_RangeAccess(t *testing.T) {
 
 			resp, err := s.Range(ctx, &etcdserverpb.RangeRequest{Key: tt.key, RangeEnd: tt.rangeEnd})
 
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-				assert.Equal(t, codes.PermissionDenied, status.Code(err))
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
 
 				return
 			}
@@ -1476,9 +1475,8 @@ func TestKVServer_RangeAccess(t *testing.T) {
 
 			resp, err := s.DeleteRange(ctx, &etcdserverpb.DeleteRangeRequest{Key: tt.key, RangeEnd: tt.rangeEnd})
 
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-				assert.Equal(t, codes.PermissionDenied, status.Code(err))
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
 				assert.Len(t, uc.pairs, len(seed), "a denied delete removes nothing")
 
 				return
@@ -1514,8 +1512,7 @@ func TestKVServer_DeleteRange_MultiNamespaceRequiresWriter(t *testing.T) {
 			ctx := authctx.WithClaims(t.Context(), wildcardReader)
 
 			_, err := s.DeleteRange(ctx, &etcdserverpb.DeleteRangeRequest{Key: tt.key, RangeEnd: tt.rangeEnd})
-			require.ErrorContains(t, err, "range spanning multiple namespaces requires an unrestricted token")
-			assert.Equal(t, codes.PermissionDenied, status.Code(err))
+			require.ErrorIs(t, err, rpctypes.ErrGRPCPermissionDenied)
 			assert.Len(t, uc.pairs, len(seed), "a denied delete removes nothing")
 		})
 	}

@@ -11,8 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	clientv3 "go.etcd.io/etcd/client/v3"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/usecase/token"
@@ -86,8 +84,7 @@ func TestIntegration_EtcdAuth_UsernamePasswordLogin(t *testing.T) {
 
 	// Scope still applies after login: the token only covers "prod".
 	_, err = cli.Get(ctx, "/staging/api.json")
-	require.Error(t, err)
-	assert.Equal(t, codes.PermissionDenied, status.Code(err))
+	require.ErrorIs(t, err, rpctypes.ErrPermissionDenied)
 }
 
 func TestIntegration_EtcdAuth_RawTokenConfig(t *testing.T) {
@@ -167,8 +164,7 @@ func TestIntegration_EtcdAuth_NoCredentialsRejected(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = cli.Get(t.Context(), "/prod/api.json")
-	require.Error(t, err)
-	assert.Equal(t, codes.Unauthenticated, status.Code(err))
+	require.ErrorIs(t, err, rpctypes.ErrUserEmpty)
 }
 
 func TestIntegration_EtcdAuth_MultiNamespaceRangeDeniedForScopedToken(t *testing.T) {
@@ -193,12 +189,10 @@ func TestIntegration_EtcdAuth_MultiNamespaceRangeDeniedForScopedToken(t *testing
 	require.NoError(t, err)
 
 	_, err = scoped.Get(ctx, "/a/", clientv3.WithRange("/c/z"))
-	require.Error(t, err)
-	assert.Equal(t, codes.PermissionDenied, status.Code(err))
+	require.ErrorIs(t, err, rpctypes.ErrPermissionDenied)
 
 	_, err = scoped.Delete(ctx, "/a/", clientv3.WithRange("/c/z"))
-	require.Error(t, err)
-	assert.Equal(t, codes.PermissionDenied, status.Code(err))
+	require.ErrorIs(t, err, rpctypes.ErrPermissionDenied)
 
 	// The suite pre-seeds other namespaces; read back only a..c.
 	resp, err := admin.Get(ctx, "/a/", clientv3.WithRange("/d"))

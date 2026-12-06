@@ -131,16 +131,18 @@ func TestTokenInterceptor_Unary(t *testing.T) {
 			wantClaims:  true,
 		},
 		{
-			name:     "missing authorization header returns unauthenticated",
-			buildCtx: func(ctx context.Context) context.Context { return ctx },
-			wantCode: codes.Unauthenticated,
+			name: "metadata without any credential returns user empty",
+			buildCtx: func(ctx context.Context) context.Context {
+				return metadata.NewIncomingContext(ctx, metadata.Pairs("x-unrelated", "value"))
+			},
+			errIs: rpctypes.ErrGRPCUserEmpty,
 		},
 		{
-			name: "no metadata in context returns unauthenticated",
+			name: "no metadata in context returns user empty",
 			buildCtx: func(ctx context.Context) context.Context {
 				return ctx // no metadata attached
 			},
-			wantCode: codes.Unauthenticated,
+			errIs: rpctypes.ErrGRPCUserEmpty,
 		},
 		{
 			name:     "token not found returns unauthenticated",
@@ -220,7 +222,7 @@ func TestTokenInterceptor_Unary(t *testing.T) {
 			name:       "other Auth methods still require credentials",
 			buildCtx:   func(ctx context.Context) context.Context { return ctx },
 			fullMethod: etcdserverpb.Auth_UserList_FullMethodName,
-			wantCode:   codes.Unauthenticated,
+			errIs:      rpctypes.ErrGRPCUserEmpty,
 		},
 	}
 
@@ -293,6 +295,7 @@ func TestTokenInterceptor_Stream(t *testing.T) {
 		name        string
 		buildCtx    func(context.Context) context.Context
 		tokens      []*domain.Token
+		errIs       error
 		wantCode    codes.Code
 		wantUpdated bool
 		wantClaims  bool
@@ -305,9 +308,9 @@ func TestTokenInterceptor_Stream(t *testing.T) {
 			wantClaims:  true,
 		},
 		{
-			name:     "missing header on stream returns unauthenticated",
+			name:     "missing credentials on stream returns user empty",
 			buildCtx: func(ctx context.Context) context.Context { return ctx },
-			wantCode: codes.Unauthenticated,
+			errIs:    rpctypes.ErrGRPCUserEmpty,
 		},
 		{
 			name:     "expired token on stream returns unauthenticated",
@@ -337,6 +340,13 @@ func TestTokenInterceptor_Stream(t *testing.T) {
 			}
 
 			err := i.Stream()(struct{}{}, ss, &grpc.StreamServerInfo{}, handler)
+
+			if tc.errIs != nil {
+				require.ErrorIs(t, err, tc.errIs)
+				assert.False(t, handlerCalled)
+
+				return
+			}
 
 			if tc.wantCode != 0 {
 				st, ok := status.FromError(err)
