@@ -710,8 +710,8 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 				Compare: []configuc.KVCompare{{
 					StartNS:      "ns",
 					StartPath:    "/",
-					EndNS:        "ns0",
-					EndPath:      "/",
+					EndNS:        "ns",
+					EndPath:      "0",
 					Target:       configuc.KVCompareVersion,
 					Result:       configuc.KVCompareLess,
 					WantRevision: 3,
@@ -1084,6 +1084,26 @@ func TestKVServer_Txn_PermissionDenied(t *testing.T) {
 	t.Parallel()
 
 	writerOnAllowed := &authctx.Claims{Namespaces: []string{"allowed"}, Role: "writer"}
+	// Both bounds of a→c are in scope, but namespaces between them are not.
+	writerOnBounds := &authctx.Claims{Namespaces: []string{"a", "c"}, Role: "writer"}
+
+	gapRangeOp := func(key, rangeEnd string) *etcdserverpb.RequestOp {
+		return &etcdserverpb.RequestOp{
+			Request: &etcdserverpb.RequestOp_RequestRange{
+				RequestRange: &etcdserverpb.RangeRequest{Key: []byte(key), RangeEnd: []byte(rangeEnd)},
+			},
+		}
+	}
+
+	gapDeleteOp := func(key, rangeEnd string) *etcdserverpb.RequestOp {
+		return &etcdserverpb.RequestOp{
+			Request: &etcdserverpb.RequestOp_RequestDeleteRange{
+				RequestDeleteRange: &etcdserverpb.DeleteRangeRequest{
+					Key: []byte(key), RangeEnd: []byte(rangeEnd),
+				},
+			},
+		}
+	}
 
 	holdingCompare := []*etcdserverpb.Compare{{
 		Key:         []byte("/allowed/k"),
@@ -1182,6 +1202,105 @@ func TestKVServer_Txn_PermissionDenied(t *testing.T) {
 				Success: []*etcdserverpb.RequestOp{putOp("/allowed/k")},
 			},
 		},
+		{
+			name:   "compare over a multi-namespace range",
+			claims: writerOnAllowed,
+			req: &etcdserverpb.TxnRequest{
+				Compare: []*etcdserverpb.Compare{{
+					Key:      []byte("/allowed/"),
+					RangeEnd: []byte{0},
+					Target:   etcdserverpb.Compare_CREATE,
+					Result:   etcdserverpb.Compare_EQUAL,
+				}},
+			},
+		},
+		{
+			name:   "range op over a multi-namespace range",
+			claims: writerOnAllowed,
+			req: &etcdserverpb.TxnRequest{
+				Success: []*etcdserverpb.RequestOp{{
+					Request: &etcdserverpb.RequestOp_RequestRange{
+						RequestRange: &etcdserverpb.RangeRequest{
+							Key:      []byte("/allowed/"),
+							RangeEnd: []byte{0},
+						},
+					},
+				}},
+			},
+		},
+		{
+			name:   "delete-range op over a multi-namespace range",
+			claims: writerOnAllowed,
+			req: &etcdserverpb.TxnRequest{
+				Failure: []*etcdserverpb.RequestOp{{
+					Request: &etcdserverpb.RequestOp_RequestDeleteRange{
+						RequestDeleteRange: &etcdserverpb.DeleteRangeRequest{
+							Key:      []byte("/allowed/a"),
+							RangeEnd: []byte("/other/z"),
+						},
+					},
+				}},
+			},
+		},
+		{
+			name:   "nested txn range op over a multi-namespace range",
+			claims: writerOnAllowed,
+			req: &etcdserverpb.TxnRequest{
+				Success: []*etcdserverpb.RequestOp{{
+					Request: &etcdserverpb.RequestOp_RequestTxn{
+						RequestTxn: &etcdserverpb.TxnRequest{
+							Success: []*etcdserverpb.RequestOp{{
+								Request: &etcdserverpb.RequestOp_RequestRange{
+									RequestRange: &etcdserverpb.RangeRequest{
+										Key:      []byte("/allowed"),
+										RangeEnd: []byte("/allowed0"),
+									},
+								},
+							}},
+						},
+					},
+				}},
+			},
+		},
+		{
+			name:   "compare over a range with both bounds in scope",
+			claims: writerOnBounds,
+			req: &etcdserverpb.TxnRequest{
+				Compare: []*etcdserverpb.Compare{{
+					Key:      []byte("/a/x"),
+					RangeEnd: []byte("/c/y"),
+					Target:   etcdserverpb.Compare_CREATE,
+					Result:   etcdserverpb.Compare_EQUAL,
+				}},
+			},
+		},
+		{
+			name:   "delete-range op over a range with both bounds in scope",
+			claims: writerOnBounds,
+			req: &etcdserverpb.TxnRequest{
+				Success: []*etcdserverpb.RequestOp{gapDeleteOp("/a/x", "/c/y")},
+			},
+		},
+		{
+			name:   "delete-range op over an open-ended range",
+			claims: writerOnBounds,
+			req: &etcdserverpb.TxnRequest{
+				Success: []*etcdserverpb.RequestOp{gapDeleteOp("/a/x", "\x00")},
+			},
+		},
+		{
+			name:   "nested txn range op over a range with both bounds in scope",
+			claims: writerOnBounds,
+			req: &etcdserverpb.TxnRequest{
+				Success: []*etcdserverpb.RequestOp{{
+					Request: &etcdserverpb.RequestOp_RequestTxn{
+						RequestTxn: &etcdserverpb.TxnRequest{
+							Success: []*etcdserverpb.RequestOp{gapRangeOp("/a/x", "/c/y")},
+						},
+					},
+				}},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -1239,6 +1358,183 @@ func TestKVServer_Txn_AuthorizedWriteReachesUsecase(t *testing.T) {
 	assert.True(t, resp.GetSucceeded())
 	assert.Equal(t, int64(4), resp.GetHeader().GetRevision())
 	assert.Equal(t, 1, uc.txnCallCount())
+}
+
+func TestKVServer_Txn_NamespacePrefixRangeOpAllowed(t *testing.T) {
+	t.Parallel()
+
+	ops := []*etcdserverpb.RequestOp{{
+		Request: &etcdserverpb.RequestOp_RequestRange{
+			RequestRange: &etcdserverpb.RangeRequest{
+				Key:      []byte("/allowed/"),
+				RangeEnd: []byte("/allowed0"),
+			},
+		},
+	}}
+
+	uc := newFakeKVUsecase()
+	uc.txnResult = configuc.KVTxnResult{Succeeded: true, Revision: 1, Responses: txnResultsFor(ops)}
+	s := etcdv3.NewKVServer(uc)
+
+	ctx := authctx.WithClaims(
+		t.Context(),
+		&authctx.Claims{Namespaces: []string{"allowed"}, Role: "reader"},
+	)
+
+	_, err := s.Txn(ctx, &etcdserverpb.TxnRequest{Success: ops})
+	require.NoError(t, err)
+	require.Equal(t, 1, uc.txnCallCount())
+
+	assert.Equal(
+		t,
+		&configuc.KVRangeOp{StartNS: "allowed", StartPath: "/", EndNS: "allowed", EndPath: "0"},
+		uc.lastTxnInput(t).Success[0].Range,
+	)
+}
+
+func TestKVServer_RangeAccess(t *testing.T) {
+	t.Parallel()
+
+	seed := []string{"/a/x", "/b/m", "/c/y", "/ns/a", "/ns/b", "/ns-x/a"}
+
+	tests := []struct {
+		name      string
+		claims    *authctx.Claims
+		key       []byte
+		rangeEnd  []byte
+		wantErr   string
+		wantCount int64
+	}{
+		{
+			name:      "namespace prefix with scoped token",
+			claims:    &authctx.Claims{Namespaces: []string{"ns"}, Role: "writer"},
+			key:       []byte("/ns/"),
+			rangeEnd:  []byte("/ns0"),
+			wantCount: 2,
+		},
+		{
+			name:     "DeniedForOpenEndedRangeWithScopedToken",
+			claims:   &authctx.Claims{Namespaces: []string{"ns"}, Role: "writer"},
+			key:      []byte("/ns/"),
+			rangeEnd: []byte{0},
+			wantErr:  "range spanning multiple namespaces requires an unrestricted token",
+		},
+		{
+			name:     "DeniedForMultiNamespaceRange",
+			claims:   &authctx.Claims{Namespaces: []string{"a", "c"}, Role: "writer"},
+			key:      []byte("/a/x"),
+			rangeEnd: []byte("/c/y"),
+			wantErr:  "range spanning multiple namespaces requires an unrestricted token",
+		},
+		{
+			name:      "multi-namespace range with wildcard token",
+			claims:    &authctx.Claims{Namespaces: []string{"*"}, Role: "writer"},
+			key:       []byte("/a/x"),
+			rangeEnd:  []byte("/c/y"),
+			wantCount: 2,
+		},
+		{
+			name:     "DeniedForBareNamespaceStartWithScopedToken",
+			claims:   &authctx.Claims{Namespaces: []string{"ns"}, Role: "writer"},
+			key:      []byte("/ns"),
+			rangeEnd: []byte("/ns0"),
+			wantErr:  "range spanning multiple namespaces requires an unrestricted token",
+		},
+		{
+			name:      "open-ended range with auth disabled",
+			key:       []byte("/ns/"),
+			rangeEnd:  []byte{0},
+			wantCount: 3, // /ns/a, /ns/b and /ns-x/a
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name+"/Range", func(t *testing.T) {
+			t.Parallel()
+
+			s, _ := newSeededKVServer(t, seed)
+			ctx := authctx.WithClaims(t.Context(), tt.claims)
+
+			resp, err := s.Range(ctx, &etcdserverpb.RangeRequest{Key: tt.key, RangeEnd: tt.rangeEnd})
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Equal(t, codes.PermissionDenied, status.Code(err))
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCount, resp.GetCount())
+		})
+
+		t.Run(tt.name+"/DeleteRange", func(t *testing.T) {
+			t.Parallel()
+
+			s, uc := newSeededKVServer(t, seed)
+			ctx := authctx.WithClaims(t.Context(), tt.claims)
+
+			resp, err := s.DeleteRange(ctx, &etcdserverpb.DeleteRangeRequest{Key: tt.key, RangeEnd: tt.rangeEnd})
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Equal(t, codes.PermissionDenied, status.Code(err))
+				assert.Len(t, uc.pairs, len(seed), "a denied delete removes nothing")
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCount, resp.GetDeleted())
+			assert.Len(t, uc.pairs, len(seed)-int(tt.wantCount))
+		})
+	}
+}
+
+func TestKVServer_DeleteRange_MultiNamespaceRequiresWriter(t *testing.T) {
+	t.Parallel()
+
+	seed := []string{"/a/x", "/b/m", "/c/y"}
+	wildcardReader := &authctx.Claims{Namespaces: []string{"*"}, Role: "reader"}
+
+	tests := []struct {
+		name     string
+		key      []byte
+		rangeEnd []byte
+	}{
+		{name: "bounded multi-namespace range", key: []byte("/a/x"), rangeEnd: []byte("/c/y")},
+		{name: "open-ended range", key: []byte("/a/x"), rangeEnd: []byte{0}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s, uc := newSeededKVServer(t, seed)
+			ctx := authctx.WithClaims(t.Context(), wildcardReader)
+
+			_, err := s.DeleteRange(ctx, &etcdserverpb.DeleteRangeRequest{Key: tt.key, RangeEnd: tt.rangeEnd})
+			require.ErrorContains(t, err, "range spanning multiple namespaces requires an unrestricted token")
+			assert.Equal(t, codes.PermissionDenied, status.Code(err))
+			assert.Len(t, uc.pairs, len(seed), "a denied delete removes nothing")
+		})
+	}
+}
+
+// newSeededKVServer returns a KVServer over a fake usecase holding one pair
+// per key in seed, written without claims (auth disabled).
+func newSeededKVServer(t *testing.T, seed []string) (*etcdv3.KVServer, *fakeKVUsecase) {
+	t.Helper()
+
+	uc := newFakeKVUsecase()
+	s := etcdv3.NewKVServer(uc)
+
+	for _, k := range seed {
+		_, err := s.Put(t.Context(), &etcdserverpb.PutRequest{Key: []byte(k), Value: []byte("v")})
+		require.NoError(t, err)
+	}
+
+	return s, uc
 }
 
 // -----------------------------------------------------------------------------

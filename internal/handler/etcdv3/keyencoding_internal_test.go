@@ -208,8 +208,8 @@ func TestSplitRange(t *testing.T) {
 			rangeEnd:  []byte("/default0"), // prefix end byte 0x2f+1 = 0x30
 			wantSNS:   "default",
 			wantSPath: "/",
-			wantENS:   "default0",
-			wantEPath: "/",
+			wantENS:   "default",
+			wantEPath: "0",
 			wantOK:    true,
 		},
 		{
@@ -220,6 +220,26 @@ func TestSplitRange(t *testing.T) {
 			wantSPath: "/a",
 			wantENS:   "ns",
 			wantEPath: "/z",
+			wantOK:    true,
+		},
+		{
+			name:      "prefix range from inside namespace normalised",
+			key:       []byte("/ns/a"),
+			rangeEnd:  []byte("/ns0"),
+			wantSNS:   "ns",
+			wantSPath: "/a",
+			wantENS:   "ns",
+			wantEPath: "0",
+			wantOK:    true,
+		},
+		{
+			name:      "bare namespace start stays multi-namespace",
+			key:       []byte("/ns"),
+			rangeEnd:  []byte("/ns0"),
+			wantSNS:   "ns",
+			wantSPath: "/",
+			wantENS:   "ns0",
+			wantEPath: "/",
 			wantOK:    true,
 		},
 		{

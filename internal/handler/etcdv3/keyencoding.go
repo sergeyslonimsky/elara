@@ -5,6 +5,10 @@ import (
 	"strings"
 )
 
+// namespacePrefixEndPath is the path that, joined with a namespace, yields the
+// etcd prefix end of "/{namespace}/": '0' is the byte following '/'.
+const namespacePrefixEndPath = "0"
+
 // SplitKey decodes an etcd key of the form "/{namespace}/{path}" into (namespace, path).
 // The path always starts with a leading "/". Returns ok=false if the key cannot be parsed.
 //
@@ -68,6 +72,15 @@ func JoinKey(namespace, path string) []byte {
 // This function translates those cases into our namespace/path encoding.
 // The caller should treat the returned (endNS, endPath) = ("\x00", "") as
 // "scan everything >= start" (matching bbolt.ConfigRepo.RangeQuery semantics).
+//
+// A range starting inside "/{ns}/" and ending at "/{ns}0" (the etcd prefix end
+// of "/{ns}/") covers exactly the keys of namespace ns, and is returned as
+// (ns, "0") rather than ("{ns}0", "/"). JoinKey(ns, "0") yields the same etcd
+// bytes, but the split form matters for consumers working on the split parts:
+// storage orders keys as namespace + 0x00 + path, so an end bound in namespace
+// "{ns}0" would also enclose sibling namespaces such as "{ns}-x", while the end
+// bound (ns, "0") stops right after the last path of ns. It also lets access
+// checks treat the range as single-namespace.
 func SplitRange(key, rangeEnd []byte) (string, string, string, string, bool) {
 	startNS, startPath, parsed := SplitKey(key)
 	if !parsed {
@@ -89,6 +102,20 @@ func SplitRange(key, rangeEnd []byte) (string, string, string, string, bool) {
 			return "", "", "", "", false
 		}
 
+		if isNamespacePrefixRange(key, rangeEnd, startNS) {
+			return startNS, startPath, startNS, namespacePrefixEndPath, true
+		}
+
 		return startNS, startPath, eNS, ePath, true
 	}
+}
+
+// isNamespacePrefixRange reports whether [key, rangeEnd) lies entirely within
+// namespace ns: key must start with "/{ns}/" (a bare "/{ns}" start would also
+// cover keys of sibling namespaces like "/{ns}-x/") and rangeEnd must be
+// exactly "/{ns}0".
+func isNamespacePrefixRange(key, rangeEnd []byte, ns string) bool {
+	nsPrefix := "/" + ns + "/"
+
+	return bytes.HasPrefix(key, []byte(nsPrefix)) && string(rangeEnd) == "/"+ns+namespacePrefixEndPath
 }

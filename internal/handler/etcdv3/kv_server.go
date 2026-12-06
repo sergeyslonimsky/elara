@@ -78,7 +78,8 @@ func (s *KVServer) Range(
 		)
 	}
 
-	if err := s.checkRangeAccess(ctx, startNS, endNS, domain.ActionRead); err != nil {
+	claims, _ := authctx.ClaimsFromContext(ctx)
+	if err := checkRangeAccess(claims, startNS, endNS, domain.ActionRead); err != nil {
 		return nil, err
 	}
 
@@ -193,7 +194,8 @@ func (s *KVServer) DeleteRange(
 		)
 	}
 
-	if err := s.checkRangeAccess(ctx, startNS, endNS, domain.ActionWrite); err != nil {
+	claims, _ := authctx.ClaimsFromContext(ctx)
+	if err := checkRangeAccess(claims, startNS, endNS, domain.ActionWrite); err != nil {
 		return nil, err
 	}
 
@@ -233,24 +235,6 @@ func (s *KVServer) Compact(
 	}
 
 	return &etcdserverpb.CompactionResponse{Header: newHeader(rev)}, nil
-}
-
-func (s *KVServer) checkRangeAccess(
-	ctx context.Context,
-	startNS, endNS string,
-	action domain.Action,
-) error {
-	if err := s.checkAccess(ctx, startNS, action); err != nil {
-		return err
-	}
-
-	if endNS != "" && endNS != "\x00" {
-		if err := s.checkAccess(ctx, endNS, action); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 func buildDeleteRangeResponse(

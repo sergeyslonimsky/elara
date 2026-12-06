@@ -113,6 +113,34 @@ func TestIntegration_KVConformance_PrefixRange(t *testing.T) {
 	assert.ElementsMatch(t, keys, got)
 }
 
+func TestIntegration_KVConformance_NamespacePrefixExcludesSiblingNamespace(t *testing.T) {
+	t.Parallel()
+
+	s := itest.New(t)
+	cli := s.StartEtcd(t)
+	ctx := t.Context()
+
+	keys := []string{"/ns/a.json", "/ns/b/c.json"}
+	for _, k := range keys {
+		_, err := cli.Put(ctx, k, k)
+		require.NoError(t, err)
+	}
+	// A sibling namespace whose name extends "ns" sorts between "/ns/" and
+	// the prefix end "/ns0" by namespace name, but its keys lie outside the
+	// "/ns/" key prefix — it must not be returned.
+	_, err := cli.Put(ctx, "/ns-x/a.json", "excluded")
+	require.NoError(t, err)
+
+	resp, err := cli.Get(ctx, "/ns/", clientv3.WithPrefix())
+	require.NoError(t, err)
+
+	got := make([]string, 0, len(resp.Kvs))
+	for _, kv := range resp.Kvs {
+		got = append(got, string(kv.GetKey()))
+	}
+	assert.ElementsMatch(t, keys, got)
+}
+
 func TestIntegration_KVConformance_FullKeyspaceScan(t *testing.T) {
 	t.Parallel()
 
