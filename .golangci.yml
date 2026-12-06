@@ -142,6 +142,17 @@ linters:
           deny:
             - pkg: github.com/sergeyslonimsky/elara/internal/di
               desc: di is wired by cmd/ only; do not pull DI inward
+        # internal/domain/domaintest builds domain values that panic on bad
+        # input — fine in a test, a crash in production. Only test files may
+        # import it.
+        domaintest-only-from-tests:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!$test"
+          deny:
+            - pkg: github.com/sergeyslonimsky/elara/internal/domain/domaintest
+              desc: domaintest is for tests only; build domain values with the domain constructors
         # internal/handler is the inbound boundary. Only di assembles
         # handlers into the server — usecase / service / storage / domain
         # must not depend on it.
