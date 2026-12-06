@@ -40,7 +40,11 @@ describe("Sidebar", () => {
 		);
 
 		const trigger = screen.getByRole("button", { name: "Toggle Sidebar" });
-		const sidebar = screen.getByTestId("sidebar");
+		// Props (incl. data-testid) land on the inner container; the state lives
+		// on the outer data-slot="sidebar" wrapper.
+		const sidebar = screen
+			.getByTestId("sidebar")
+			.closest('[data-slot="sidebar"]');
 
 		expect(sidebar).toHaveAttribute("data-state", "expanded");
 

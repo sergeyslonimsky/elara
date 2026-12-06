@@ -3,5 +3,12 @@
 	"references": [
 		{ "path": "./tsconfig.app.json" },
 		{ "path": "./tsconfig.node.json" }
-	]
+	],
+	// The shadcn CLI resolves its import aliases from this root file only, not
+	// from the referenced projects; keep in sync with tsconfig.app.json.
+	"compilerOptions": {
+		"paths": {
+			"@/*": ["./src/*"]
+		}
+	}
 }

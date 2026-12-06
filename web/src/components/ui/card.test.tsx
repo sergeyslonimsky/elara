@@ -18,7 +18,8 @@ describe("Card", () => {
 			</Card>,
 		);
 		const card = screen.getByTestId("card");
-		expect(card).toHaveClass("py-4");
+		expect(card).toHaveClass("py-(--card-spacing)");
+		expect(card).toHaveClass("[--card-spacing:--spacing(4)]");
 		expect(card).toHaveAttribute("data-size", "default");
 	});
 
@@ -120,7 +121,7 @@ describe("CardContent", () => {
 	it("applies padding classes", () => {
 		render(<CardContent data-testid="content">Content</CardContent>);
 		const content = screen.getByTestId("content");
-		expect(content).toHaveClass("px-4");
+		expect(content).toHaveClass("px-(--card-spacing)");
 	});
 
 	it("applies custom className", () => {
