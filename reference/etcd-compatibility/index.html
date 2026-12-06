@@ -1949,7 +1949,7 @@ underlying domain fields this maps to.</p>
 <tr>
 <td><code>Range</code></td>
 <td>✅ Full</td>
-<td>Prefix ranges (<code>range_end</code>) and full-keyspace scans work; historical reads by revision are supported.</td>
+<td>Prefix ranges (<code>range_end</code>) and full-keyspace scans work — <code>etcdctl get / --prefix</code>, <code>get "" --prefix</code> and <code>get --from-key ""</code> all read every key; historical reads by revision are supported. A range that is not confined to one namespace, including a full-keyspace scan, needs a token scoped to <code>*</code> (and the writer role for <code>DeleteRange</code>); anything narrower gets <code>PermissionDenied</code>, never a partial result. The same rule applies to <code>DeleteRange</code>, ranges inside <code>Txn</code>, and <code>Watch</code>.</td>
 </tr>
 <tr>
 <td><code>Put</code></td>
@@ -1959,7 +1959,7 @@ underlying domain fields this maps to.</p>
 <tr>
 <td><code>DeleteRange</code></td>
 <td>✅</td>
-<td>Supports <code>PrevKv</code> to return deleted values.</td>
+<td>Supports <code>PrevKv</code> to return deleted values. A range spanning several namespaces fails with <code>FailedPrecondition</code> if any namespace or config it touches is locked, and then deletes nothing.</td>
 </tr>
 <tr>
 <td><code>Txn</code></td>
