@@ -100,6 +100,22 @@ type watcher struct {
 	tracked string
 }
 
+// invalidWatchID is clientv3.InvalidWatchID: the watch ID etcd puts on a
+// response that belongs to no watcher — a progress response for the whole
+// stream, or a create request that was refused.
+const invalidWatchID = -1
+
+// watchRejectedError marks a create request refused before the watcher existed
+// (undecodable key, permission denial, storage failure). It cancels that one
+// watch; any other error from createWatcher is the stream failing.
+type watchRejectedError struct {
+	err error
+}
+
+func (e *watchRejectedError) Error() string { return e.err.Error() }
+
+func (e *watchRejectedError) Unwrap() error { return e.err }
+
 func (s *WatchServer) Watch(stream etcdserverpb.Watch_WatchServer) error {
 	ctx := stream.Context()
 
@@ -161,7 +177,12 @@ func (s *WatchServer) handleWatchRequest(
 	case *etcdserverpb.WatchRequest_CreateRequest:
 		w, err := s.createWatcher(ctx, r.CreateRequest, nextID.Add(1), send)
 		if err != nil {
-			return err
+			var rejected *watchRejectedError
+			if !errors.As(err, &rejected) {
+				return err // the stream itself failed
+			}
+
+			return s.sendCreateRejected(ctx, rejected, send)
 		}
 
 		mu.Lock()
@@ -195,13 +216,34 @@ func (s *WatchServer) handleWatchRequest(
 
 		if err := send(&etcdserverpb.WatchResponse{
 			Header:  newHeader(rev),
-			WatchId: -1,
+			WatchId: invalidWatchID,
 		}); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// sendCreateRejected answers a create request that cannot be served the way
+// etcd does: Created and Canceled together, WatchId -1 and the error message as
+// CancelReason. clientv3 then closes only that watch's channel, with the reason
+// mapped back to its typed error (rpctypes.ErrPermissionDenied for a denial);
+// the stream and every other watch multiplexed onto it stay up.
+func (s *WatchServer) sendCreateRejected(
+	ctx context.Context,
+	rejected *watchRejectedError,
+	send func(*etcdserverpb.WatchResponse) error,
+) error {
+	rev, _ := s.repo.CurrentRevisionValue(ctx)
+
+	return send(&etcdserverpb.WatchResponse{
+		Header:       newHeader(rev),
+		WatchId:      invalidWatchID,
+		Created:      true,
+		Canceled:     true,
+		CancelReason: status.Convert(rejected.err).Message(),
+	})
 }
 
 func (s *WatchServer) releaseWatchers(ws []*watcher) {
@@ -218,7 +260,9 @@ func (s *WatchServer) createWatcher(
 ) (*watcher, error) {
 	startNS, startPath, endNS, endPath, ok := SplitRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
-		return nil, status.Errorf(codes.InvalidArgument, "invalid watch key: %q", string(req.GetKey()))
+		return nil, &watchRejectedError{
+			err: status.Errorf(codes.InvalidArgument, "invalid watch key: %q", string(req.GetKey())),
+		}
 	}
 
 	scanAll := endNS == "\x00"
@@ -226,7 +270,7 @@ func (s *WatchServer) createWatcher(
 
 	claims, _ := authctx.ClaimsFromContext(ctx)
 	if err := checkRangeAccess(ctx, claims, startNS, endNS, domain.ActionRead); err != nil {
-		return nil, err
+		return nil, &watchRejectedError{err: err}
 	}
 
 	// Publisher filters cheaply by namespace + pathPrefix; the fine-grained
@@ -235,7 +279,7 @@ func (s *WatchServer) createWatcher(
 
 	currentRev, err := s.repo.CurrentRevisionValue(ctx)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "get revision: %v", err)
+		return nil, &watchRejectedError{err: status.Errorf(codes.Internal, "get revision: %v", err)}
 	}
 
 	// Ack watcher creation.

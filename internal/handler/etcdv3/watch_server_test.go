@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"go.etcd.io/etcd/api/v3/mvccpb"
-	"google.golang.org/grpc/codes"
+	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
@@ -135,9 +135,14 @@ type fakeWatchRepo struct {
 	entries      []*domain.ChangelogEntry
 	kvAtRevision map[string][]byte // key: "rev/ns/path"
 	listErr      error
+	revErr       error // returned by CurrentRevisionValue when set
 }
 
 func (r *fakeWatchRepo) CurrentRevisionValue(_ context.Context) (int64, error) {
+	if r.revErr != nil {
+		return 0, r.revErr
+	}
+
 	return r.rev, nil
 }
 
@@ -241,6 +246,14 @@ func (p *fakeWatchPublisher) subscriptionCount() int {
 	}
 
 	return active
+}
+
+// subscribeCalls counts every Subscribe call, cancelled subscriptions included.
+func (p *fakeWatchPublisher) subscribeCalls() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return len(p.subscriptions)
 }
 
 // -----------------------------------------------------------------------------
@@ -724,75 +737,214 @@ func TestWatchServer_StreamEOF_CleansUpSubscriptions(t *testing.T) {
 	assert.Equal(t, 0, pub.subscriptionCount(), "subscriptions cleaned up on stream close")
 }
 
-func TestWatchServer_InvalidKey_ReturnsError(t *testing.T) {
+// TestWatchServer_CreateRejected checks that a create request the server
+// refuses (undecodable key, permission denial, storage failure) cancels only
+// that watch, the way etcd does: one response with WatchId -1, Created and
+// Canceled set and the reason in CancelReason — while the stream stays up.
+// No subscription is made and nothing is registered with the tracker.
+func TestWatchServer_CreateRejected(t *testing.T) {
 	t.Parallel()
 
-	repo := &fakeWatchRepo{rev: 0}
-	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{})
+	// clientv3 maps CancelReason back to rpctypes.ErrPermissionDenied only when
+	// it is exactly etcd's canonical message.
+	permissionDenied := status.Convert(rpctypes.ErrGRPCPermissionDenied).Message()
 
-	ctx := t.Context()
-
-	stream := newFakeStream(ctx)
-	done := make(chan error, 1)
-	go func() { done <- ws.Watch(stream) }()
-
-	stream.pushReq(&etcdserverpb.WatchRequest{
-		RequestUnion: &etcdserverpb.WatchRequest_CreateRequest{
-			CreateRequest: &etcdserverpb.WatchCreateRequest{Key: []byte("bad")},
+	tests := []struct {
+		name       string
+		claims     *authctx.Claims
+		revErr     error
+		req        *etcdserverpb.WatchCreateRequest
+		wantRev    int64
+		wantReason string
+	}{
+		{
+			name:       "undecodable key",
+			req:        &etcdserverpb.WatchCreateRequest{Key: []byte("bad")},
+			wantRev:    7,
+			wantReason: `invalid watch key: "bad"`,
 		},
-	})
-
-	err := waitWatchResult(t, done)
-	require.Error(t, err, "invalid key returns from Watch() with an error")
-}
-
-func TestWatchServer_Create_DeniedForOutOfScopeNamespace(t *testing.T) {
-	t.Parallel()
-
-	repo := &fakeWatchRepo{rev: 0}
-	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{})
-
-	ctx := authctx.WithClaims(t.Context(), &authctx.Claims{Namespaces: []string{"prod"}})
-	stream := newFakeStream(ctx)
-
-	done := make(chan error, 1)
-	go func() { done <- ws.Watch(stream) }()
-
-	stream.pushReq(&etcdserverpb.WatchRequest{
-		RequestUnion: &etcdserverpb.WatchRequest_CreateRequest{
-			CreateRequest: &etcdserverpb.WatchCreateRequest{Key: []byte("/staging/foo")},
+		{
+			name:       "namespace outside the token scope",
+			claims:     &authctx.Claims{Namespaces: []string{"prod"}},
+			req:        &etcdserverpb.WatchCreateRequest{Key: []byte("/staging/foo")},
+			wantRev:    7,
+			wantReason: permissionDenied,
 		},
-	})
-
-	err := waitWatchResult(t, done)
-	require.Error(t, err, "watch on a namespace outside the token's scope must be denied")
-	assert.Equal(t, codes.PermissionDenied, status.Code(err))
-}
-
-func TestWatchServer_Create_DeniedForScanAllWithScopedToken(t *testing.T) {
-	t.Parallel()
-
-	repo := &fakeWatchRepo{rev: 0}
-	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{})
-
-	ctx := authctx.WithClaims(t.Context(), &authctx.Claims{Namespaces: []string{"prod"}})
-	stream := newFakeStream(ctx)
-
-	done := make(chan error, 1)
-	go func() { done <- ws.Watch(stream) }()
-
-	stream.pushReq(&etcdserverpb.WatchRequest{
-		RequestUnion: &etcdserverpb.WatchRequest_CreateRequest{
-			CreateRequest: &etcdserverpb.WatchCreateRequest{
+		{
+			// scanAll is not bounded to any namespace.
+			name:   "scanAll with a scoped token",
+			claims: &authctx.Claims{Namespaces: []string{"prod"}},
+			req: &etcdserverpb.WatchCreateRequest{
 				Key:      []byte("/prod/"),
 				RangeEnd: []byte{0},
 			},
+			wantRev:    7,
+			wantReason: permissionDenied,
 		},
-	})
+		{
+			name:   "cross-namespace range ending outside the scope",
+			claims: &authctx.Claims{Namespaces: []string{"a"}},
+			req: &etcdserverpb.WatchCreateRequest{
+				Key:      []byte("/a/x"),
+				RangeEnd: []byte("/z/y"),
+			},
+			wantRev:    7,
+			wantReason: permissionDenied,
+		},
+		{
+			// The scope covers both bounds but not the namespaces between
+			// them, so only an unrestricted token may watch this range.
+			name:   "cross-namespace range with both bounds in scope",
+			claims: &authctx.Claims{Namespaces: []string{"a", "z"}},
+			req: &etcdserverpb.WatchCreateRequest{
+				Key:      []byte("/a/x"),
+				RangeEnd: []byte("/z/y"),
+			},
+			wantRev:    7,
+			wantReason: permissionDenied,
+		},
+		{
+			// The revision cannot be read for the header either, so it is 0.
+			name:       "current revision unavailable",
+			revErr:     errors.New("db unavailable"),
+			req:        &etcdserverpb.WatchCreateRequest{Key: []byte("/default/foo")},
+			wantRev:    0,
+			wantReason: "get revision: db unavailable",
+		},
+	}
 
-	err := waitWatchResult(t, done)
-	require.Error(t, err, "scanAll watch is not bounded to any namespace, so a scoped token must be denied")
-	assert.Equal(t, codes.PermissionDenied, status.Code(err))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo := &fakeWatchRepo{rev: 7, revErr: tt.revErr}
+			pub := &fakeWatchPublisher{}
+			tr := newFakeWatchTracker()
+			ws := etcdv3.NewWatchServer(repo, pub).
+				WithTracker(tr, func(context.Context) string { return "conn-1" })
+
+			ctx := t.Context()
+			if tt.claims != nil {
+				ctx = authctx.WithClaims(ctx, tt.claims)
+			}
+
+			stream := newFakeStream(ctx)
+			done := make(chan error, 1)
+			go func() { done <- ws.Watch(stream) }()
+
+			stream.pushReq(&etcdserverpb.WatchRequest{
+				RequestUnion: &etcdserverpb.WatchRequest_CreateRequest{CreateRequest: tt.req},
+			})
+			// A progress request answered afterwards proves the stream is
+			// still being served once the create has been rejected.
+			stream.pushReq(&etcdserverpb.WatchRequest{
+				RequestUnion: &etcdserverpb.WatchRequest_ProgressRequest{
+					ProgressRequest: &etcdserverpb.WatchProgressRequest{},
+				},
+			})
+
+			resps := waitForResps(t, stream, 2)
+			require.Len(t, resps, 2, "exactly one response to the rejected create, then the progress one")
+
+			rejected := resps[0]
+			assert.Equal(t, int64(-1), rejected.GetWatchId())
+			assert.True(t, rejected.GetCreated())
+			assert.True(t, rejected.GetCanceled())
+			assert.Equal(t, tt.wantReason, rejected.GetCancelReason())
+			assert.Equal(t, tt.wantRev, rejected.GetHeader().GetRevision())
+			assert.Empty(t, rejected.GetEvents())
+
+			progress := resps[1]
+			assert.Equal(t, int64(-1), progress.GetWatchId())
+			assert.False(t, progress.GetCreated())
+			assert.False(t, progress.GetCanceled())
+
+			select {
+			case err := <-done:
+				t.Fatalf("Watch returned after a rejected create: %v", err)
+			default:
+			}
+
+			assert.Equal(t, 0, pub.subscribeCalls(), "a rejected create must not subscribe")
+			assert.Equal(t, 0, tr.registrations(), "a rejected create must not be tracked")
+
+			stream.close()
+			awaitWatchExit(t, done)
+		})
+	}
+}
+
+// TestWatchServer_CreateRejected_KeepsRunningWatcher checks that rejecting a
+// create request leaves a watcher already running on the same stream intact:
+// it still receives live events.
+func TestWatchServer_CreateRejected_KeepsRunningWatcher(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		req  *etcdserverpb.WatchCreateRequest
+	}{
+		{
+			name: "undecodable key",
+			req:  &etcdserverpb.WatchCreateRequest{Key: []byte("bad")},
+		},
+		{
+			name: "namespace outside the token scope",
+			req:  &etcdserverpb.WatchCreateRequest{Key: []byte("/staging/foo")},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo := &fakeWatchRepo{rev: 0}
+			pub := &fakeWatchPublisher{}
+			ws := etcdv3.NewWatchServer(repo, pub)
+
+			ctx := authctx.WithClaims(t.Context(), &authctx.Claims{Namespaces: []string{"prod"}})
+			stream := newFakeStream(ctx)
+
+			done := make(chan error, 1)
+			go func() { done <- ws.Watch(stream) }()
+
+			stream.pushReq(&etcdserverpb.WatchRequest{
+				RequestUnion: &etcdserverpb.WatchRequest_CreateRequest{
+					CreateRequest: &etcdserverpb.WatchCreateRequest{
+						Key:      []byte("/prod/"),
+						RangeEnd: []byte("/prod0"),
+					},
+				},
+			})
+			waitForResps(t, stream, 1)
+			waitForSubscriptions(t, pub, 1)
+
+			stream.pushReq(&etcdserverpb.WatchRequest{
+				RequestUnion: &etcdserverpb.WatchRequest_CreateRequest{CreateRequest: tt.req},
+			})
+			resps := waitForResps(t, stream, 2)
+			require.True(t, resps[1].GetCanceled(), "second create must be rejected")
+			assert.Equal(t, int64(-1), resps[1].GetWatchId())
+
+			pub.push(domain.WatchEvent{
+				Type: domain.EventTypeCreated, Path: "/foo", Namespace: "prod", Revision: 5,
+				Config: &domain.Config{
+					Path: "/foo", Namespace: "prod",
+					Content: "v1", Revision: 5, CreateRevision: 5, Version: 1,
+				},
+			})
+
+			resps = waitForResps(t, stream, 3)
+			require.Len(t, resps, 3)
+			assert.Equal(t, resps[0].GetWatchId(), resps[2].GetWatchId(), "event goes to the running watcher")
+			require.Len(t, resps[2].GetEvents(), 1)
+			assert.Equal(t, []byte("/prod/foo"), resps[2].GetEvents()[0].GetKv().GetKey())
+			assert.Equal(t, 1, pub.subscriptionCount(), "the running watcher keeps its subscription")
+
+			stream.close()
+			awaitWatchExit(t, done)
+		})
+	}
 }
 
 func TestWatchServer_Create_AllowedForScanAllWithWildcardToken(t *testing.T) {
@@ -919,60 +1071,6 @@ func TestWatchServer_Create_AllowedForNamespacePrefixWithScopedToken(t *testing.
 	awaitWatchExit(t, done)
 }
 
-func TestWatchServer_CrossNamespaceRange_DeniedWhenEndOutOfScope(t *testing.T) {
-	t.Parallel()
-
-	repo := &fakeWatchRepo{rev: 0}
-	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{})
-
-	ctx := authctx.WithClaims(t.Context(), &authctx.Claims{Namespaces: []string{"a"}})
-	stream := newFakeStream(ctx)
-
-	done := make(chan error, 1)
-	go func() { done <- ws.Watch(stream) }()
-
-	stream.pushReq(&etcdserverpb.WatchRequest{
-		RequestUnion: &etcdserverpb.WatchRequest_CreateRequest{
-			CreateRequest: &etcdserverpb.WatchCreateRequest{
-				Key:      []byte("/a/x"),
-				RangeEnd: []byte("/z/y"),
-			},
-		},
-	})
-
-	err := waitWatchResult(t, done)
-	require.Error(t, err, "cross-namespace range reaching an out-of-scope namespace must be denied")
-	assert.Equal(t, codes.PermissionDenied, status.Code(err))
-}
-
-func TestWatchServer_CrossNamespaceRange_DeniedWhenBothBoundsInScope(t *testing.T) {
-	t.Parallel()
-
-	repo := &fakeWatchRepo{rev: 0}
-	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{})
-
-	// Scope covers both bounds but not the namespaces between them, so only an
-	// unrestricted token may watch this range.
-	ctx := authctx.WithClaims(t.Context(), &authctx.Claims{Namespaces: []string{"a", "z"}})
-	stream := newFakeStream(ctx)
-
-	done := make(chan error, 1)
-	go func() { done <- ws.Watch(stream) }()
-
-	stream.pushReq(&etcdserverpb.WatchRequest{
-		RequestUnion: &etcdserverpb.WatchRequest_CreateRequest{
-			CreateRequest: &etcdserverpb.WatchCreateRequest{
-				Key:      []byte("/a/x"),
-				RangeEnd: []byte("/z/y"),
-			},
-		},
-	})
-
-	err := waitWatchResult(t, done)
-	require.Error(t, err, "cross-namespace range must require an unrestricted token")
-	assert.Equal(t, codes.PermissionDenied, status.Code(err))
-}
-
 func TestWatchServer_MultipleWatchers_DistinctIDs(t *testing.T) {
 	t.Parallel()
 
@@ -1012,6 +1110,7 @@ func TestWatchServer_MultipleWatchers_DistinctIDs(t *testing.T) {
 type fakeWatchTracker struct {
 	mu   sync.Mutex
 	n    map[string]int
+	regs int // RegisterWatch calls across all connections
 	last map[string]domain.ActiveWatch
 }
 
@@ -1023,6 +1122,7 @@ func (t *fakeWatchTracker) RegisterWatch(connID string, w domain.ActiveWatch) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.n[connID]++
+	t.regs++
 
 	if t.last == nil {
 		t.last = make(map[string]domain.ActiveWatch)
@@ -1041,6 +1141,13 @@ func (t *fakeWatchTracker) get(connID string) int {
 	defer t.mu.Unlock()
 
 	return t.n[connID]
+}
+
+func (t *fakeWatchTracker) registrations() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.regs
 }
 
 type connIDKeyType struct{}
