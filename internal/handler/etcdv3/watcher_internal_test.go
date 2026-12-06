@@ -132,15 +132,91 @@ func TestWatcher_MatchesKey_Prefix_SameNamespace(t *testing.T) {
 func TestWatcher_MatchesKey_ScanAll(t *testing.T) {
 	t.Parallel()
 
-	// etcd convention: key="\0", range_end="\0" → all keys
-	// But SplitRange expects a valid leading-slash key; clientv3 actually sends
-	// key="\x00" for "all", which isn't a valid namespace-encoded key in our scheme.
-	// We test the supported shape: any key + range_end="\0".
-	w := makeWatcher(t, []byte("/a/"), []byte{0})
+	tests := []struct {
+		name      string
+		key       []byte
+		rangeEnd  []byte
+		namespace string
+		path      string
+		want      bool
+	}{
+		{
+			// clientv3 Watch("", WithPrefix()) / WithFromKey(): key="\x00", range_end="\x00".
+			name:      "full keyspace matches any namespace",
+			key:       []byte{0},
+			rangeEnd:  []byte{0},
+			namespace: "default",
+			path:      "/any",
+			want:      true,
+		},
+		{
+			name:      "full keyspace matches lowest namespace",
+			key:       []byte{0},
+			rangeEnd:  []byte{0},
+			namespace: "a",
+			path:      "/",
+			want:      true,
+		},
+		{
+			// clientv3 Watch("/", WithPrefix()): key="/", range_end="0".
+			name:      "slash prefix matches any namespace",
+			key:       []byte("/"),
+			rangeEnd:  []byte("0"),
+			namespace: "prod",
+			path:      "/services/api",
+			want:      true,
+		},
+		{
+			name:      "from-key rejects key below start",
+			key:       []byte("/m/"),
+			rangeEnd:  []byte{0},
+			namespace: "a",
+			path:      "/x",
+			want:      false,
+		},
+		{
+			name:      "from-key rejects key just below start in same namespace prefix",
+			key:       []byte("/m/b"),
+			rangeEnd:  []byte{0},
+			namespace: "m",
+			path:      "/a",
+			want:      false,
+		},
+		{
+			name:      "from-key accepts start key itself",
+			key:       []byte("/m/b"),
+			rangeEnd:  []byte{0},
+			namespace: "m",
+			path:      "/b",
+			want:      true,
+		},
+		{
+			name:      "from-key accepts key in start namespace",
+			key:       []byte("/m/"),
+			rangeEnd:  []byte{0},
+			namespace: "m",
+			path:      "/a",
+			want:      true,
+		},
+		{
+			name:      "from-key accepts key above start",
+			key:       []byte("/m/"),
+			rangeEnd:  []byte{0},
+			namespace: "z",
+			path:      "/y",
+			want:      true,
+		},
+	}
 
-	assert.True(t, w.matchesKey("default", "/any"))
-	assert.True(t, w.matchesKey("prod", "/services/api"))
-	assert.True(t, w.matchesKey("", "/x"), "empty namespace still matches scan-all")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := makeWatcher(t, tt.key, tt.rangeEnd)
+
+			assert.Equal(t, tt.want, w.matchesKey(tt.namespace, tt.path))
+		})
+	}
 }
 
 func TestWatcher_MatchesKey_CrossNamespace(t *testing.T) {

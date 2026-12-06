@@ -984,7 +984,7 @@ func TestKVServer_Txn_RejectsInvalidRequest(t *testing.T) {
 			name: "compare range end is not /namespace/path",
 			req: &etcdserverpb.TxnRequest{
 				Compare: []*etcdserverpb.Compare{{
-					Key: []byte("/ns/a"), RangeEnd: []byte("bad"),
+					Key: []byte("/ns/a"), RangeEnd: []byte("//x"),
 				}},
 			},
 			wantCode: codes.InvalidArgument,
