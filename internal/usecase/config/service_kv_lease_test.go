@@ -85,7 +85,7 @@ func TestService_PutKey_LeaseClaims(t *testing.T) {
 			mockFunc: func(m mocks) {
 				// The existence check that ignore_lease needs, satisfied.
 				m.kv.EXPECT().
-					RangeQuery(gomock.Any(), namespace, path, "", "", int64(1), int64(0), true).
+					RangeQuery(gomock.Any(), prodKey(path), int64(1), int64(0), true).
 					Return([]*domain.KVPair{{Namespace: namespace, Path: path, Lease: 5}}, false, nil)
 				m.kv.EXPECT().
 					PutKey(gomock.Any(), namespace, path, []byte("v"), domain.LeaseAssignment{Ignore: true}).
@@ -164,7 +164,7 @@ func TestService_PutKey_LeaseRejections(t *testing.T) {
 			lease: domain.LeaseAssignment{Ignore: true},
 			mockFunc: func(m mocks) {
 				m.kv.EXPECT().
-					RangeQuery(gomock.Any(), namespace, path, "", "", int64(1), int64(0), true).
+					RangeQuery(gomock.Any(), prodKey(path), int64(1), int64(0), true).
 					Return(nil, false, nil)
 			},
 			errIs: domain.ErrNotFound,
@@ -236,12 +236,12 @@ func TestService_DeleteRangeKeys_ReleasesLeaseClaims(t *testing.T) {
 
 	expectPassthroughTx(m, 1)
 	m.kv.EXPECT().
-		DeleteRangeKeys(gomock.Any(), "prod", "/lock/leader", "", "", false).
+		DeleteRangeKeys(gomock.Any(), prodKey("/lock/leader"), false).
 		Return([]*domain.KVPair{{Namespace: "prod", Path: "/lock/leader", Lease: 5}}, int64(3), nil)
 	m.leases.EXPECT().
 		DetachKey(gomock.Any(), int64(5), domain.KeyRef{Namespace: "prod", Path: "/lock/leader"}).
 		Return(nil)
 
-	_, _, err := svc.DeleteRangeKeys(t.Context(), "prod", "/lock/leader", "", "", false)
+	_, _, err := svc.DeleteRangeKeys(t.Context(), prodKey("/lock/leader"), false)
 	require.NoError(t, err)
 }

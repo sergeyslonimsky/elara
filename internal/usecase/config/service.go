@@ -57,7 +57,7 @@ type (
 		CurrentRevisionValue(ctx context.Context) (int64, error)
 		RangeQuery(
 			ctx context.Context,
-			startNS, startPath, endNS, endPath string,
+			kr domain.KeyRange,
 			limit, revision int64,
 			keysOnly bool,
 		) ([]*domain.KVPair, bool, error)
@@ -69,7 +69,7 @@ type (
 		) (*domain.KVPair, int64, error)
 		DeleteRangeKeys(
 			ctx context.Context,
-			startNS, startPath, endNS, endPath string,
+			kr domain.KeyRange,
 			returnPrev bool,
 		) ([]*domain.KVPair, int64, error)
 		DeleteKeys(

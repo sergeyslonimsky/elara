@@ -17,36 +17,12 @@ import (
 func makeWatcher(t *testing.T, key, rangeEnd []byte) *watcher {
 	t.Helper()
 
-	startNS, startPath, endNS, endPath, ok := SplitRange(key, rangeEnd)
+	keys, ok := domain.ParseKeyRange(key, rangeEnd)
 	if !ok {
 		t.Fatalf("invalid key/rangeEnd: %q / %q", key, rangeEnd)
 	}
 
-	scanAll := endNS == "\x00"
-	singleKey := endNS == "" && endPath == ""
-
-	w := &watcher{
-		start:     key,
-		end:       rangeEnd,
-		scanAll:   scanAll,
-		singleKey: singleKey,
-	}
-
-	switch {
-	case scanAll:
-		// no-op: namespace and pathPrefix left empty
-	case singleKey:
-		w.namespace = startNS
-		w.exactPath = startPath
-		w.pathPrefix = startPath
-	case startNS == endNS:
-		w.namespace = startNS
-		w.pathPrefix = commonPathPrefix(startPath, endPath)
-	default:
-		// cross-namespace: leave both empty so matchesKey checks via start/end bounds.
-	}
-
-	return w
+	return &watcher{keys: keys}
 }
 
 // makeWatcherWithClaims builds on makeWatcher, additionally scoping the
@@ -425,5 +401,28 @@ func TestWatchFilters(t *testing.T) {
 			assert.Equal(t, tt.wantNoPut, noPut, "noPut")
 			assert.Equal(t, tt.wantNoDelete, noDelete, "noDelete")
 		})
+	}
+}
+
+func TestCommonPathPrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		a, b string
+		want string
+	}{
+		{"/services/api/v1", "/services/api/v2", "/services/api/v"},
+		{"/foo", "/bar", "/"},
+		{"/", "/foo", "/"},
+		{"/same", "/same", "/same"},
+		{"", "/foo", ""},
+		{"/foo", "", ""},
+		{"/a/b/c", "/a/b/d", "/a/b/"},
+		{"/a/b", "/a/b/c", "/a/b"},
+	}
+
+	for _, tc := range tests {
+		got := commonPathPrefix(tc.a, tc.b)
+		assert.Equal(t, tc.want, got, "commonPathPrefix(%q, %q)", tc.a, tc.b)
 	}
 }

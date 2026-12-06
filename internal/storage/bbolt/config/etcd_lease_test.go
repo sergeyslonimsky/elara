@@ -79,7 +79,7 @@ func TestRepository_PutKey_LeaseAssignment(t *testing.T) {
 			_, _, err := repo.PutKey(ctx, "ns", "/a", []byte("v2"), tt.requested)
 			require.NoError(t, err)
 
-			results, _, err := repo.RangeQuery(ctx, "ns", "/a", "", "", 0, 0, false)
+			results, _, err := repo.RangeQuery(ctx, nsKey("/a"), 0, 0, false)
 			require.NoError(t, err)
 			require.Len(t, results, 1)
 			assert.Equal(t, tt.want, results[0].Lease)
@@ -130,7 +130,13 @@ func TestRepository_DeleteKeys_OneRevisionForTheWholeSet(t *testing.T) {
 	require.Len(t, deleted, 2)
 	assert.Equal(t, before+1, rev, "the whole set costs exactly one revision")
 
-	results, _, err := repo.RangeQuery(ctx, "ns", "/a", "\x00", "", 0, 0, false)
+	results, _, err := repo.RangeQuery(
+		ctx,
+		domain.KeyRangeFrom(domain.KeyRef{Namespace: "ns", Path: "/a"}),
+		0,
+		0,
+		false,
+	)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, "/b", results[0].Path, "only the requested keys are gone")
@@ -210,7 +216,7 @@ func TestRepository_DeletedKeysCarryTheirLeaseWithoutPrevKv(t *testing.T) {
 	_, _, err = repo.PutKey(ctx, "ns", "/b", []byte("v"), domain.LeaseAssignment{ID: 9})
 	require.NoError(t, err)
 
-	viaRange, _, err := repo.DeleteRangeKeys(ctx, "ns", "/b", "", "", false)
+	viaRange, _, err := repo.DeleteRangeKeys(ctx, nsKey("/b"), false)
 	require.NoError(t, err)
 	require.Len(t, viaRange, 1)
 	assert.Equal(t, int64(9), viaRange[0].Lease)

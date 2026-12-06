@@ -23,14 +23,14 @@ type KVUsecase interface {
 	CurrentRevisionValue(ctx context.Context) (int64, error)
 	RangeQuery(
 		ctx context.Context,
-		startNS, startPath, endNS, endPath string,
+		kr domain.KeyRange,
 		opts configuc.KVRangeOpts,
 	) ([]*domain.KVPair, int64, bool, error)
 	// RangeKVs is RangeQuery without the current-revision fetch — for
 	// compare-only callers (evalCompare) that discard it anyway.
 	RangeKVs(
 		ctx context.Context,
-		startNS, startPath, endNS, endPath string,
+		kr domain.KeyRange,
 		opts configuc.KVRangeOpts,
 	) ([]*domain.KVPair, bool, error)
 	PutKey(
@@ -41,7 +41,7 @@ type KVUsecase interface {
 	) (*domain.KVPair, int64, error)
 	DeleteRangeKeys(
 		ctx context.Context,
-		startNS, startPath, endNS, endPath string,
+		kr domain.KeyRange,
 		returnPrev bool,
 	) ([]*domain.KVPair, int64, error)
 	// Txn evaluates the guard and runs one branch atomically, publishing watch
@@ -69,22 +69,17 @@ func (s *KVServer) Range(
 	ctx context.Context,
 	req *etcdserverpb.RangeRequest,
 ) (*etcdserverpb.RangeResponse, error) {
-	startNS, startPath, endNS, endPath, ok := SplitRange(req.GetKey(), req.GetRangeEnd())
+	kr, ok := domain.ParseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
 		return nil, invalidKey(req.GetKey())
 	}
 
 	claims, _ := authctx.ClaimsFromContext(ctx)
-	if err := checkRangeAccess(ctx, claims, startNS, endNS, domain.ActionRead); err != nil {
+	if err := checkRangeAccess(ctx, claims, kr, domain.ActionRead); err != nil {
 		return nil, err
 	}
 
-	kvs, currentRev, more, err := s.usecase.RangeQuery(
-		ctx,
-		startNS, startPath,
-		endNS, endPath,
-		rangeOpts(req),
-	)
+	kvs, currentRev, more, err := s.usecase.RangeQuery(ctx, kr, rangeOpts(req))
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "range query: %v", err)
 	}
@@ -142,12 +137,12 @@ func (s *KVServer) Put(
 	ctx context.Context,
 	req *etcdserverpb.PutRequest,
 ) (*etcdserverpb.PutResponse, error) {
-	namespace, path, ok := SplitKey(req.GetKey())
+	ref, ok := domain.DecodeKey(req.GetKey())
 	if !ok {
 		return nil, invalidKey(req.GetKey())
 	}
 
-	if err := s.checkAccess(ctx, namespace, domain.ActionWrite); err != nil {
+	if err := s.checkAccess(ctx, ref.Namespace, domain.ActionWrite); err != nil {
 		return nil, err
 	}
 
@@ -155,11 +150,11 @@ func (s *KVServer) Put(
 		return nil, status.Errorf(codes.Unimplemented, "ignore_value is not supported")
 	}
 
-	prev, newRev, err := s.usecase.PutKey(ctx, namespace, path, req.GetValue(), putLease(req))
+	prev, newRev, err := s.usecase.PutKey(ctx, ref.Namespace, ref.Path, req.GetValue(), putLease(req))
 	if err != nil {
-		s.recordRejectedWrite(ctx, "put", namespace, err)
+		s.recordRejectedWrite(ctx, "put", ref.Namespace, err)
 
-		return nil, toKVStatus(err, "put", path)
+		return nil, toKVStatus(err, "put", ref.Path)
 	}
 
 	resp := &etcdserverpb.PutResponse{
@@ -177,28 +172,22 @@ func (s *KVServer) DeleteRange(
 	ctx context.Context,
 	req *etcdserverpb.DeleteRangeRequest,
 ) (*etcdserverpb.DeleteRangeResponse, error) {
-	startNS, startPath, endNS, endPath, ok := SplitRange(req.GetKey(), req.GetRangeEnd())
+	kr, ok := domain.ParseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
 		return nil, invalidKey(req.GetKey())
 	}
 
 	claims, _ := authctx.ClaimsFromContext(ctx)
-	if err := checkRangeAccess(ctx, claims, startNS, endNS, domain.ActionWrite); err != nil {
+	if err := checkRangeAccess(ctx, claims, kr, domain.ActionWrite); err != nil {
 		return nil, err
 	}
 
-	deleted, newRev, err := s.usecase.DeleteRangeKeys(
-		ctx,
-		startNS,
-		startPath,
-		endNS,
-		endPath,
-		req.GetPrevKv(),
-	)
+	deleted, newRev, err := s.usecase.DeleteRangeKeys(ctx, kr, req.GetPrevKv())
 	if err != nil {
-		s.recordRejectedWrite(ctx, "delete", startNS, err)
+		start := kr.Start()
+		s.recordRejectedWrite(ctx, "delete", start.Namespace, err)
 
-		return nil, toKVStatus(err, "delete range", startPath)
+		return nil, toKVStatus(err, "delete range", start.Path)
 	}
 
 	if newRev == 0 {
@@ -247,7 +236,7 @@ func buildDeleteRangeResponse(
 
 func kvPairToProto(kv *domain.KVPair) *mvccpb.KeyValue {
 	return &mvccpb.KeyValue{
-		Key:            JoinKey(kv.Namespace, kv.Path),
+		Key:            domain.EncodeKey(domain.KeyRef{Namespace: kv.Namespace, Path: kv.Path}),
 		Value:          kv.Value,
 		CreateRevision: kv.CreateRevision,
 		ModRevision:    kv.ModRevision,

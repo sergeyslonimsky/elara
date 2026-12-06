@@ -41,17 +41,13 @@ const (
 )
 
 // KVCompare is one condition of a transaction's guard, over the key range
-// [StartNS/StartPath, EndNS/EndPath). An empty end means a single key.
-//
-// Bounds arrive already split into namespace and path: key encoding is the
-// handler's business (see etcdv3.SplitRange), not this layer's.
+// Range.
 type KVCompare struct {
-	StartNS, StartPath string
-	EndNS, EndPath     string
-	Target             KVCompareTarget
-	Result             KVCompareResult
-	WantRevision       int64  // Version, CreateRevision and ModRevision targets.
-	WantValue          []byte // Value target.
+	Range        domain.KeyRange
+	Target       KVCompareTarget
+	Result       KVCompareResult
+	WantRevision int64  // Version, CreateRevision and ModRevision targets.
+	WantValue    []byte // Value target.
 }
 
 // KVOp is one operation in a transaction branch. Exactly one pointer is set,
@@ -65,9 +61,8 @@ type KVOp struct {
 }
 
 type KVRangeOp struct {
-	StartNS, StartPath string
-	EndNS, EndPath     string
-	Opts               KVRangeOpts
+	Range domain.KeyRange
+	Opts  KVRangeOpts
 }
 
 type KVPutOp struct {
@@ -79,9 +74,8 @@ type KVPutOp struct {
 }
 
 type KVDeleteRangeOp struct {
-	StartNS, StartPath string
-	EndNS, EndPath     string
-	ReturnPrev         bool
+	Range      domain.KeyRange
+	ReturnPrev bool
 }
 
 // KVTxnInput is a transaction: evaluate every Compare, then run Success if all
@@ -291,7 +285,7 @@ func (s *Service) evalCompares(ctx context.Context, compares []KVCompare) (bool,
 func (s *Service) evalCompare(ctx context.Context, cmp KVCompare) (bool, error) {
 	// RangeKVs rather than RangeQuery: the current revision is not needed here,
 	// and fetching it would be a second read on the hottest path in Txn.
-	kvs, _, err := s.RangeKVs(ctx, cmp.StartNS, cmp.StartPath, cmp.EndNS, cmp.EndPath, KVRangeOpts{})
+	kvs, _, err := s.RangeKVs(ctx, cmp.Range, KVRangeOpts{})
 	if err != nil {
 		return false, fmt.Errorf("compare range: %w", err)
 	}
@@ -351,7 +345,7 @@ func (s *Service) runOp(ctx context.Context, op KVOp) (KVOpResult, int64, error)
 }
 
 func (s *Service) runRangeOp(ctx context.Context, op *KVRangeOp) (KVOpResult, int64, error) {
-	kvs, rev, more, err := s.RangeQuery(ctx, op.StartNS, op.StartPath, op.EndNS, op.EndPath, op.Opts)
+	kvs, rev, more, err := s.RangeQuery(ctx, op.Range, op.Opts)
 	if err != nil {
 		return KVOpResult{}, 0, fmt.Errorf("txn range: %w", err)
 	}
@@ -374,7 +368,7 @@ func (s *Service) runPutOp(ctx context.Context, op *KVPutOp) (KVOpResult, int64,
 }
 
 func (s *Service) runDeleteRangeOp(ctx context.Context, op *KVDeleteRangeOp) (KVOpResult, int64, error) {
-	deleted, rev, err := s.DeleteRangeKeys(ctx, op.StartNS, op.StartPath, op.EndNS, op.EndPath, op.ReturnPrev)
+	deleted, rev, err := s.DeleteRangeKeys(ctx, op.Range, op.ReturnPrev)
 	if err != nil {
 		return KVOpResult{}, 0, fmt.Errorf("txn delete range: %w", err)
 	}
