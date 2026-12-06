@@ -3,17 +3,22 @@
 # -----------------------------------------------------------------------
 # Stage 1 — Build the React frontend (static bundle embedded later by Go).
 # -----------------------------------------------------------------------
-FROM node:26.13.1-alpine3.24 AS frontend
+# The bundle is plain static files, identical for every target platform, so
+# this stage runs natively on the build host instead of under QEMU for each
+# entry of a multi-arch build. The Vite+ image is a build-only image: vp
+# provisions Node and npm from package.json devEngines.
+# It runs as the non-root `vp` user, hence --chown on every COPY.
+FROM --platform=$BUILDPLATFORM ghcr.io/voidzero-dev/vite-plus:1.9.0 AS frontend
 
 WORKDIR /app/web
 
-# Dependency manifests first → this layer caches as long as package*.json
-# is unchanged, so application edits don't re-run `npm ci`.
-COPY web/package.json web/package-lock.json ./
-RUN npm ci
+# Dependency manifests first → this layer caches as long as they are
+# unchanged, so application edits don't re-run the install.
+COPY --chown=vp:vp web/package.json web/package-lock.json ./
+RUN vp install --frozen-lockfile
 
-COPY web/ ./
-RUN npm run build
+COPY --chown=vp:vp web/ ./
+RUN vp run build
 
 # -----------------------------------------------------------------------
 # Stage 2 — Compile the Go binary with the bundled frontend embedded.

@@ -100,18 +100,18 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Node
-        uses: actions/setup-node@v7
+      # Node and npm come from web/package.json devEngines (see ci.yml).
+      - name: Set up Vite+
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          working-directory: web
+          cache: true
+          run-install: |
+            - args: ['--frozen-lockfile', '--ignore-scripts']
 
       - name: Build frontend
         working-directory: web
-        run: |
-          npm ci --ignore-scripts
-          npm run build
+        run: vp run build
 
       - name: Set up Go
         uses: actions/setup-go@v7
