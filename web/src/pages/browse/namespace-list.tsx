@@ -105,7 +105,7 @@ export function NamespaceList({
 		<PageShell
 			title="Browse"
 			onRefresh={() => {
-				refetch();
+				void refetch();
 			}}
 			isRefreshing={isFetching}
 			headerSlot={

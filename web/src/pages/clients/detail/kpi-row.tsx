@@ -1,6 +1,7 @@
 import { KpiCard } from "@/components/kpi-card";
 import type { Client } from "@/gen/elara/clients/v1/clients_pb";
 import { useHistory } from "@/hooks/use-history";
+import { useNow } from "@/hooks/use-now";
 import { totalRequests } from "@/lib/client";
 import { formatUptime } from "@/lib/duration";
 import { timeAgo, tsToMs } from "@/lib/time";
@@ -18,15 +19,13 @@ export function KpiRow({
 	const requestSeries = useHistory(requests);
 	const errorSeries = useHistory(errors);
 	const watchSeries = useHistory(watches);
+	const now = useNow();
 
 	const connectedAtMs = tsToMs(client.connectedAt);
 	const disconnectedAtMs = client.disconnectedAt
 		? tsToMs(client.disconnectedAt)
 		: 0;
-	const uptime = formatUptime(
-		connectedAtMs,
-		isActive ? Date.now() : disconnectedAtMs,
-	);
+	const uptime = formatUptime(connectedAtMs, isActive ? now : disconnectedAtMs);
 
 	const lastActivityMs = tsToMs(client.lastActivityAt);
 	const lastActivity = lastActivityMs ? timeAgo(new Date(lastActivityMs)) : "—";

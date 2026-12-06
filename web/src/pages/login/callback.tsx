@@ -39,7 +39,7 @@ export function CallbackPage() {
 							cardinality: "finite",
 						}),
 					});
-					navigate("/", { replace: true });
+					void navigate("/", { replace: true });
 				},
 			},
 		);

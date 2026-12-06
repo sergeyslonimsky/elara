@@ -74,7 +74,7 @@ export function UsersPage() {
 						query={query}
 						showDeactivated={showDeactivated}
 						onRowClick={(user) => {
-							navigate(`/users/${user.id}`);
+							void navigate(`/users/${user.id}`);
 						}}
 					/>
 				)}

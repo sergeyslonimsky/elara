@@ -86,7 +86,7 @@ export function BrowsePage() {
 		<PageShell
 			title="Browse"
 			onRefresh={() => {
-				refetch();
+				void refetch();
 			}}
 			isRefreshing={isFetching}
 			headerSlot={

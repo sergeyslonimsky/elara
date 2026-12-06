@@ -2,7 +2,7 @@ import { subject } from "@casl/ability";
 import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { useAbility } from "@/auth/ability-context";
@@ -46,32 +46,33 @@ export function ConfigFormPage() {
 	const [format, setFormat] = useState("auto");
 	const [metadata, setMetadata] = useState<Record<string, string>>({});
 	const [version, setVersion] = useState<bigint>(0n);
-	const [loaded, setLoaded] = useState(!isEdit);
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: intentional reset on route change
-	useEffect(() => {
-		setLoaded(!isEdit);
-	}, [isEdit, configPath, namespace]);
 
 	const { data: existing } = useQuery(
 		getConfig,
 		isEdit ? { path: configPath, namespace } : undefined,
 	);
 
-	useEffect(() => {
-		if (isEdit && existing?.config && !loaded) {
-			setFilename(existing.config.path.split("/").pop() ?? "");
-			setContent(existing.config.content);
-			setFormat(formatToString(existing.config.format));
-			setVersion(existing.config.version);
-			setMetadata(
-				existing.config.metadata
-					? Object.fromEntries(Object.entries(existing.config.metadata))
-					: {},
-			);
-			setLoaded(true);
-		}
-	}, [isEdit, existing, loaded]);
+	// Seed the editable fields from the fetched config once per route
+	// (edit/new, namespace, path). Done with the "adjust state during render"
+	// pattern rather than an effect: `loadedKey` records which route the
+	// fields were last seeded for, so a refetch after save never clobbers
+	// in-progress edits, while navigating to another config re-seeds them.
+	const routeKey = `${isEdit ? "edit" : "new"}:${namespace}:${configPath}`;
+	const [loadedKey, setLoadedKey] = useState<string | null>(null);
+	if (isEdit && existing?.config && loadedKey !== routeKey) {
+		const cfg = existing.config;
+		setLoadedKey(routeKey);
+		setFilename(cfg.path.split("/").pop() ?? "");
+		setContent(cfg.content);
+		setFormat(formatToString(cfg.format));
+		setVersion(cfg.version);
+		setMetadata(
+			cfg.metadata ? Object.fromEntries(Object.entries(cfg.metadata)) : {},
+		);
+	} else if (!isEdit && loadedKey !== null) {
+		// Leaving edit mode forgets the seeded route, so returning to it re-seeds.
+		setLoadedKey(null);
+	}
 
 	const newFullPath =
 		parentPath === "/" ? `/${filename}` : `${parentPath}/${filename}`;
@@ -97,7 +98,7 @@ export function ConfigFormPage() {
 
 	function invalidateAndNavigate() {
 		invalidateAllConfigData(queryClient);
-		navigate(
+		void navigate(
 			isEdit
 				? `/config/${namespace}${configPath}`
 				: `/browse/${namespace}${parentPath}`,

@@ -8,7 +8,7 @@ import {
 	it,
 	onTestFinished,
 	vi,
-} from "vitest";
+} from "vite-plus/test";
 import { ImportDialog } from "./import-dialog";
 
 type ImportRequest = { dryRun: boolean };
@@ -145,15 +145,19 @@ describe("ImportDialog", () => {
 			screen.getByRole("button", { name: dryRun ? "Preview" : "Import" }),
 		);
 
-		if (invalidates) {
-			expect(mockInvalidateAllConfigData).toHaveBeenCalledWith(mockQueryClient);
-			expect(mockInvalidate).toHaveBeenCalledWith(
-				mockQueryClient,
-				"namespaces",
-			);
-		} else {
-			expect(mockInvalidateAllConfigData).not.toHaveBeenCalled();
-			expect(mockInvalidate).not.toHaveBeenCalled();
-		}
+		// invalidates=true: the expected call was made; invalidates=false: no
+		// invalidation call happened at all.
+		const allConfigCalls = mockInvalidateAllConfigData.mock.calls;
+		expect(allConfigCalls.some(([qc]) => qc === mockQueryClient)).toBe(
+			invalidates,
+		);
+		expect(allConfigCalls.length > 0).toBe(invalidates);
+		const invalidateCalls = mockInvalidate.mock.calls;
+		expect(
+			invalidateCalls.some(
+				([qc, key]) => qc === mockQueryClient && key === "namespaces",
+			),
+		).toBe(invalidates);
+		expect(invalidateCalls.length > 0).toBe(invalidates);
 	});
 });

@@ -27,11 +27,14 @@ export function DashboardPage() {
 	const isRefreshing =
 		statsQ.isFetching || activityQ.isFetching || namespacesQ.isFetching;
 
+	const { refetch: refetchStats } = statsQ;
+	const { refetch: refetchActivity } = activityQ;
+	const { refetch: refetchNamespaces } = namespacesQ;
 	const refresh = useCallback(() => {
-		void statsQ.refetch();
-		void activityQ.refetch();
-		void namespacesQ.refetch();
-	}, [statsQ.refetch, activityQ.refetch, namespacesQ.refetch]);
+		void refetchStats();
+		void refetchActivity();
+		void refetchNamespaces();
+	}, [refetchStats, refetchActivity, refetchNamespaces]);
 
 	return (
 		<PageShell

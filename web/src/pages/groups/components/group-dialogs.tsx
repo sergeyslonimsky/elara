@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { canManageGroup } from "@/auth/ability";
@@ -91,8 +91,14 @@ export function CreateGroupDialog({
 		onError: toastError,
 	});
 
-	const initialMembers = form.watch("initialMembers");
-	const initialManagerGroupNames = form.watch("initialManagerGroupNames");
+	const initialMembers = useWatch({
+		control: form.control,
+		name: "initialMembers",
+	});
+	const initialManagerGroupNames = useWatch({
+		control: form.control,
+		name: "initialManagerGroupNames",
+	});
 
 	const setMembers = (next: string[]) => {
 		form.setValue("initialMembers", next, {

@@ -13,7 +13,7 @@ export function FullScreenError({ message }: Readonly<FullScreenErrorProps>) {
 	const queryClient = useQueryClient();
 
 	const handleRetry = useCallback(() => {
-		queryClient.invalidateQueries({
+		void queryClient.invalidateQueries({
 			queryKey: createConnectQueryKey({
 				schema: getAuthInfo,
 				cardinality: "finite",

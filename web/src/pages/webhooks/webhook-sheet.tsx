@@ -1,6 +1,6 @@
 import { useMutation } from "@connectrpc/connect-query";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -62,29 +62,31 @@ export function WebhookSheet({
 	const isEdit = !!webhook;
 	const queryClient = useQueryClient();
 	const [form, setForm] = useState<FormState>(defaultForm());
-	const openedWithIdRef = useRef<string | undefined>(undefined);
 
-	useEffect(() => {
-		if (!open) {
-			openedWithIdRef.current = undefined;
-			return;
+	// Re-seed the form each time the sheet opens (or switches to another
+	// webhook while open), using the "adjust state during render" pattern.
+	// `seededFor` tracks which webhook the current form was seeded from;
+	// closing clears it so the next open starts fresh, while the form keeps
+	// its values during the close animation.
+	const sessionKey = open ? (webhook?.id ?? "__CREATE__") : undefined;
+	const [seededFor, setSeededFor] = useState<string | undefined>(undefined);
+	if (seededFor !== sessionKey) {
+		setSeededFor(sessionKey);
+		if (sessionKey !== undefined) {
+			setForm(
+				webhook
+					? {
+							url: webhook.url,
+							namespaceFilter: webhook.namespaceFilter,
+							pathPrefix: webhook.pathPrefix,
+							events: [...webhook.events],
+							secret: "",
+							enabled: webhook.enabled,
+						}
+					: defaultForm(),
+			);
 		}
-		const currentId = webhook?.id ?? "__CREATE__";
-		if (openedWithIdRef.current === currentId) return;
-		openedWithIdRef.current = currentId;
-		if (webhook) {
-			setForm({
-				url: webhook.url,
-				namespaceFilter: webhook.namespaceFilter,
-				pathPrefix: webhook.pathPrefix,
-				events: [...webhook.events],
-				secret: "",
-				enabled: webhook.enabled,
-			});
-		} else {
-			setForm(defaultForm());
-		}
-	}, [open, webhook]);
+	}
 
 	const createMutation = useMutation(createWebhook, {
 		onSuccess: () => {
