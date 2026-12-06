@@ -310,28 +310,30 @@ func (s *WatchServer) createWatcher(
 }
 
 // subscribeFilter derives the publisher-side subscription filter for a watch
-// request. Unbounded and cross-namespace ranges leave both fields empty
-// (subscribe to everything, filter per-event in matchesEvent); the other
-// cases narrow the subscription to a single namespace.
+// request. Only a range confined to one namespace (KeyRange.Namespace) narrows
+// the subscription to it; any other range — unbounded, cross-namespace, or
+// starting at a bare "/{ns}" that sorts below "/{ns}-x/…" — subscribes to
+// everything and is filtered per event in matchesEvent.
 func subscribeFilter(keys domain.KeyRange) (string, string) {
 	start := keys.Start()
-	end, bounded := keys.End()
 
-	switch {
-	case keys.IsSingle():
+	if keys.IsSingle() {
 		return start.Namespace, start.Path
+	}
 
-	case !bounded:
-		return "", ""
-
-	case start.Namespace == end.Namespace:
-		// Bounded within one namespace — subscribe to that namespace with a common prefix.
-		return start.Namespace, commonPathPrefix(start.Path, end.Path)
-
-	default:
-		// Cross-namespace range — must receive events from all namespaces and filter in matchesEvent.
+	ns, confined := keys.Namespace()
+	if !confined {
 		return "", ""
 	}
+
+	// A range ending at the namespace's prefix end "/{ns}0" has an end bound
+	// outside ns; any path of ns may follow the start then.
+	end, _ := keys.End()
+	if end.Namespace != ns {
+		return ns, ""
+	}
+
+	return ns, commonPathPrefix(start.Path, end.Path)
 }
 
 // watchFilters translates the etcd filter list into the two drop flags.

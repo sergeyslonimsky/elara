@@ -60,39 +60,38 @@ func (r *Repository) RangeQuery(
 		more    bool
 	)
 
-	rp, err := buildRangeParams(kr)
-	if err != nil {
-		return nil, false, fmt.Errorf("range query: %w", err)
+	if !kr.IsValid() {
+		return nil, false, fmt.Errorf("range query: %w", domain.ErrInvalidKeyRange)
 	}
 
-	err = r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
 		q := r.dbm.GetQuerier(ctx)
-		metaBkt := q.Bucket(bucketMeta)
 		content := q.Bucket(bucketContent)
 		history := q.Bucket(bucketHistory)
 		codec := bbolt.JSONCodec[internal.ConfigMeta]{}
-		c := metaBkt.Cursor()
 
-		for k, v := c.Seek(rp.startKey); k != nil; k, v = c.Next() {
-			if shouldBreakRange(k, rp) {
-				break
-			}
-
+		return walkRange(q.Bucket(bucketMeta).Cursor(), kr, func(k, v []byte, ref domain.KeyRef) (bool, error) {
 			var m internal.ConfigMeta
 			if err := codec.Unmarshal(v, &m); err != nil {
-				return fmt.Errorf("unmarshal meta: %w", err)
+				return true, fmt.Errorf("unmarshal meta: %w", err)
 			}
 
-			ns, path := parseConfigKey(k)
-
-			val, modRev, ok := readKVValue(content, history, k, ns, path, m, revision, keysOnly)
+			val, modRev, ok := readKVValue(content, history, k, ref.Namespace, ref.Path, m, revision, keysOnly)
 			if !ok {
-				continue
+				return false, nil
+			}
+
+			// The walk is in etcd key order, so the first limit keys are the
+			// ones etcd would answer with; one more existing key means more.
+			if limit > 0 && int64(len(results)) >= limit {
+				more = true
+
+				return true, nil
 			}
 
 			results = append(results, &domain.KVPair{
-				Namespace:      ns,
-				Path:           path,
+				Namespace:      ref.Namespace,
+				Path:           ref.Path,
 				Value:          val,
 				CreateRevision: m.CreateRevision,
 				ModRevision:    modRev,
@@ -100,82 +99,14 @@ func (r *Repository) RangeQuery(
 				Lease:          m.Lease,
 			})
 
-			if limit > 0 && int64(len(results)) >= limit {
-				if _, next := c.Next(); next != nil {
-					more = true
-				}
-
-				break
-			}
-		}
-
-		return nil
+			return false, nil
+		})
 	})
 	if err != nil {
 		return nil, false, fmt.Errorf("range query: %w", err)
 	}
 
 	return results, more, nil
-}
-
-// rangeParams holds precomputed range bounds used by RangeQuery and
-// DeleteRangeKeys, as storage keys.
-//
-// Storage orders keys as namespace + 0x00 + path, which is not etcd's order
-// on "/{namespace}{path}": a namespace sorts before every namespace it is a
-// prefix of, whatever the paths. The bounds are therefore built from the
-// decoded KeyRange.Start/End rather than from the etcd bytes. A namespace
-// prefix range ends at (ns, "0"), which stops right after the last path of ns
-// instead of also enclosing sibling namespaces such as "{ns}-x", and a range
-// starting before every key starts at ("", ""), the first storage key.
-type rangeParams struct {
-	startKey  []byte
-	endKey    []byte
-	singleKey bool
-	scanAll   bool
-}
-
-func buildRangeParams(kr domain.KeyRange) (rangeParams, error) {
-	if !kr.IsValid() {
-		return rangeParams{}, domain.ErrInvalidKeyRange
-	}
-
-	start := kr.Start()
-	startKey := configKey(start.Namespace, start.Path)
-
-	var endKey []byte
-	if end, ok := kr.End(); ok {
-		endKey = configKey(end.Namespace, end.Path)
-
-		// The prefix end "/{ns}0" decodes into namespace "{ns}0"; as a storage
-		// bound it would also enclose sibling namespaces such as "{ns}-x".
-		if ns, confined := kr.Namespace(); confined && end.Namespace != ns {
-			endKey = configKey(ns, namespacePrefixEndPath)
-		}
-	}
-
-	return rangeParams{
-		startKey:  startKey,
-		endKey:    endKey,
-		singleKey: kr.IsSingle(),
-		scanAll:   kr.IsUnbounded(),
-	}, nil
-}
-
-// namespacePrefixEndPath is the path that, paired with a namespace, sorts
-// after every path of that namespace: '0' is the byte that follows '/'.
-const namespacePrefixEndPath = "0"
-
-func shouldBreakRange(k []byte, rp rangeParams) bool {
-	if rp.singleKey {
-		return !bytes.Equal(k, rp.startKey)
-	}
-
-	if !rp.scanAll && len(rp.endKey) > 0 {
-		return bytes.Compare(k, rp.endKey) >= 0
-	}
-
-	return false
 }
 
 // readKVValue resolves the value for a KV pair, optionally performing a
@@ -382,13 +313,11 @@ type deleteTarget struct {
 
 func collectDeleteTargets(
 	q bbolt.Querier,
-	rp rangeParams,
+	kr domain.KeyRange,
 	returnPrev bool,
 ) ([]deleteTarget, error) {
-	metaBkt := q.Bucket(bucketMeta)
 	content := q.Bucket(bucketContent)
 	codec := bbolt.JSONCodec[internal.ConfigMeta]{}
-	c := metaBkt.Cursor()
 
 	var targets []deleteTarget
 
@@ -397,38 +326,27 @@ func collectDeleteTargets(
 	// namespace, so each namespace is checked once, on its first key.
 	checkedNS := ""
 
-	for k, v := c.Seek(rp.startKey); k != nil; k, v = c.Next() {
-		if shouldBreakRange(k, rp) {
-			break
-		}
-
-		keyCopy := make([]byte, len(k))
-		copy(keyCopy, k)
-
-		ns, path := parseConfigKey(k)
-
-		if ns != checkedNS {
-			if err := validateNamespaceUnlocked(q, ns); err != nil {
-				return nil, fmt.Errorf("delete range: %w", err)
+	err := walkRange(q.Bucket(bucketMeta).Cursor(), kr, func(k, v []byte, ref domain.KeyRef) (bool, error) {
+		if ref.Namespace != checkedNS {
+			if err := validateNamespaceUnlocked(q, ref.Namespace); err != nil {
+				return true, fmt.Errorf("delete range: %w", err)
 			}
 
-			checkedNS = ns
+			checkedNS = ref.Namespace
 		}
-
-		kv := &domain.KVPair{Namespace: ns, Path: path}
 
 		var m internal.ConfigMeta
 		if err := codec.Unmarshal(v, &m); err != nil {
-			return nil, fmt.Errorf("unmarshal meta: %w", err)
+			return true, fmt.Errorf("unmarshal meta: %w", err)
 		}
 
 		if m.Locked {
-			return nil, fmt.Errorf("delete range: %w", domain.NewLockedError(path))
+			return true, fmt.Errorf("delete range: %w", domain.NewLockedError(ref.Path))
 		}
 
 		// Always carried, regardless of returnPrev: the caller needs it to drop
 		// the lease's claim on a key it just deleted, not only to answer prev_kv.
-		kv.Lease = m.Lease
+		kv := &domain.KVPair{Namespace: ref.Namespace, Path: ref.Path, Lease: m.Lease}
 
 		if returnPrev {
 			kv.CreateRevision = m.CreateRevision
@@ -441,7 +359,12 @@ func collectDeleteTargets(
 			}
 		}
 
-		targets = append(targets, deleteTarget{key: keyCopy, kv: kv})
+		targets = append(targets, deleteTarget{key: bytes.Clone(k), kv: kv})
+
+		return false, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	return targets, nil
@@ -459,15 +382,12 @@ func (r *Repository) DeleteRangeKeys(
 		newRev  int64
 	)
 
-	rp, err := buildRangeParams(kr)
-	if err != nil {
-		return nil, 0, fmt.Errorf("delete range keys: %w", err)
+	if !kr.IsValid() {
+		return nil, 0, fmt.Errorf("delete range keys: %w", domain.ErrInvalidKeyRange)
 	}
 
-	startNS := kr.Start().Namespace
-
-	err = r.dbm.WithTx(ctx, func(ctx context.Context) error {
-		kvs, rev, err := deleteRangeKeysTx(r.dbm.GetQuerier(ctx), rp, startNS, returnPrev)
+	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
+		kvs, rev, err := deleteRangeKeysTx(r.dbm.GetQuerier(ctx), kr, returnPrev)
 		deleted = kvs
 		newRev = rev
 
@@ -482,15 +402,14 @@ func (r *Repository) DeleteRangeKeys(
 
 func deleteRangeKeysTx(
 	q bbolt.Querier,
-	rp rangeParams,
-	startNS string,
+	kr domain.KeyRange,
 	returnPrev bool,
 ) ([]*domain.KVPair, int64, error) {
-	if err := validateNamespaceUnlocked(q, startNS); err != nil {
+	if err := validateNamespaceUnlocked(q, kr.Start().Namespace); err != nil {
 		return nil, 0, err
 	}
 
-	targets, err := collectDeleteTargets(q, rp, returnPrev)
+	targets, err := collectDeleteTargets(q, kr, returnPrev)
 	if err != nil {
 		return nil, 0, err
 	}
