@@ -22,7 +22,10 @@ import (
 // withActor returns a context carrying a principal so
 // authctx.AuthInfoFromContext resolves a valid domain.AuthInfo.
 func withActor(ctx context.Context, email string) context.Context {
-	return authctx.WithPrincipal(ctx, &authctx.Principal{IssuedBy: email})
+	return authctx.WithPrincipal(ctx, &domain.Principal{
+		Kind:  domain.PrincipalServiceToken,
+		Token: &domain.TokenGrant{IssuedBy: email},
+	})
 }
 
 func TestHandler_CreateGroup(t *testing.T) {

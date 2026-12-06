@@ -3,7 +3,9 @@ package etcdv3
 import (
 	"context"
 	"errors"
+	"log/slog"
 
+	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -11,23 +13,24 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
-// Authorizer decides whether the authenticated caller of the etcd-compatible
-// API may act on keys. A refusal wraps domain.ErrForbidden with the reason; a
-// nil principal means authentication is disabled.
+// Authorizer decides whether the caller of the etcd-compatible API may do
+// something. It receives the principal the interceptor authenticated — nil
+// when none was — and dispatches on its kind itself, so the servers here
+// never branch on who is calling.
 //
-// Range, DeleteRange, every Txn compare/op and Watch creation all go through
-// AuthorizeRange, so every RPC family scopes a caller identically.
+// A refusal wraps domain.ErrForbidden with the reason; a caller that was never
+// authenticated gets domain.ErrUnauthorized. Range, DeleteRange, every Txn
+// compare/op and Watch creation all go through AuthorizeRange, so every RPC
+// family scopes a caller identically; an RPC with no key range goes through
+// AuthorizeOperation.
 type Authorizer interface {
-	AuthorizeRange(ctx context.Context, principal *authctx.Principal, keys domain.KeyRange, action domain.Action) error
-	AuthorizeNamespace(ctx context.Context, principal *authctx.Principal, namespace string, action domain.Action) error
-	// AuthorizeWriter checks for an operation that writes but is not scoped to
-	// a namespace.
-	AuthorizeWriter(ctx context.Context, principal *authctx.Principal) error
+	AuthorizeRange(ctx context.Context, principal *domain.Principal, keys domain.KeyRange, action domain.Action) error
+	AuthorizeNamespace(ctx context.Context, principal *domain.Principal, namespace string, action domain.Action) error
+	AuthorizeOperation(ctx context.Context, principal *domain.Principal, op domain.EtcdOperation) error
 }
 
-// authorizeRange checks the caller in ctx for action over keys. A refusal is
-// etcd's canonical ErrGRPCPermissionDenied; the reason and the namespaces
-// involved are logged, not sent.
+// authorizeRange checks the caller in ctx for action over keys. The reason and
+// the namespaces involved are logged, not sent (see denied).
 func authorizeRange(ctx context.Context, authz Authorizer, keys domain.KeyRange, action domain.Action) error {
 	principal, _ := authctx.PrincipalFromContext(ctx)
 
@@ -57,13 +60,33 @@ func authorizeNamespace(ctx context.Context, authz Authorizer, namespace string,
 	return nil
 }
 
-// denied converts an Authorizer refusal into etcd's canonical permission
-// error, logging the reason. Anything other than a refusal is a failure to
-// decide, not a denial.
-func denied(ctx context.Context, err error, attrs ...any) error {
-	if !errors.Is(err, domain.ErrForbidden) {
-		return status.Errorf(codes.Internal, "authorize: %v", err)
+// authorizeOperation checks the caller in ctx for an RPC with no key range.
+func authorizeOperation(ctx context.Context, authz Authorizer, op domain.EtcdOperation) error {
+	principal, _ := authctx.PrincipalFromContext(ctx)
+
+	if err := authz.AuthorizeOperation(ctx, principal, op); err != nil {
+		return denied(ctx, err, "operation", op)
 	}
 
-	return permissionDenied(ctx, err.Error(), attrs...)
+	return nil
+}
+
+// denied converts an Authorizer error into etcd's canonical error, logging the
+// reason:
+//   - a refusal is ErrGRPCPermissionDenied;
+//   - an unauthenticated caller is ErrGRPCUserEmpty, which is what etcd answers
+//     a request without credentials, and what makes clientv3 re-run
+//     Authenticate when it holds a user and password;
+//   - anything else is a failure to decide, not a denial, and is Internal.
+func denied(ctx context.Context, err error, attrs ...any) error {
+	switch {
+	case errors.Is(err, domain.ErrForbidden):
+		return permissionDenied(ctx, err.Error(), attrs...)
+	case errors.Is(err, domain.ErrUnauthorized):
+		slog.InfoContext(ctx, "etcd request without an authenticated principal", attrs...)
+
+		return rpctypes.ErrGRPCUserEmpty
+	default:
+		return status.Errorf(codes.Internal, "authorize: %v", err)
+	}
 }

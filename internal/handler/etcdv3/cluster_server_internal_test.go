@@ -1,7 +1,6 @@
 package etcdv3
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +9,8 @@ import (
 	"go.uber.org/mock/gomock"
 
 	mocketcd "github.com/sergeyslonimsky/elara/internal/handler/etcdv3/mocks"
+	"github.com/sergeyslonimsky/elara/internal/service/authz/etcdauthz"
+	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 )
 
 func TestClusterServer_MemberList(t *testing.T) {
@@ -17,11 +18,11 @@ func TestClusterServer_MemberList(t *testing.T) {
 
 	ctrl := gomock.NewController(t)
 	repo := mocketcd.NewMockMaintenanceRepo(ctrl)
-	s := NewClusterServer(repo)
+	s := NewClusterServer(repo, etcdauthz.New(tokenscope.New()))
 
 	repo.EXPECT().CurrentRevisionValue(gomock.Any()).Return(int64(100), nil)
 
-	resp, err := s.MemberList(context.Background(), &etcdserverpb.MemberListRequest{})
+	resp, err := s.MemberList(authDisabledCtx(t), &etcdserverpb.MemberListRequest{})
 	require.NoError(t, err)
 	assert.Equal(t, int64(100), resp.GetHeader().GetRevision())
 	require.Len(t, resp.GetMembers(), 1)

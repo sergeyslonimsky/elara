@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"slices"
 	"strings"
 	"time"
 )
@@ -98,23 +97,4 @@ func (t *Token) Validate() error {
 // IsExpired returns true if the token has a non-nil expiry that is in the past.
 func (t *Token) IsExpired() bool {
 	return t.ExpiresAt != nil && t.ExpiresAt.Before(time.Now())
-}
-
-// NamespaceAllowed returns true if the token grants access to the given namespace.
-func (t *Token) NamespaceAllowed(namespace string) bool {
-	return slices.Contains(t.Namespaces, namespace)
-}
-
-// ActionAllowed returns true if the token's role permits the given action.
-func (t *Token) ActionAllowed(action Action) bool {
-	switch t.Role {
-	case RoleWriter:
-		return action == ActionRead || action == ActionWrite
-	case RoleReader:
-		return action == ActionRead
-	case RoleAdmin:
-		return false
-	}
-
-	return false
 }

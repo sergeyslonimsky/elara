@@ -203,6 +203,10 @@ func (s *KVServer) Compact(
 	ctx context.Context,
 	_ *etcdserverpb.CompactionRequest,
 ) (*etcdserverpb.CompactionResponse, error) {
+	if err := authorizeOperation(ctx, s.authz, domain.EtcdOpCompact); err != nil {
+		return nil, err
+	}
+
 	// No-op — we don't truncate history.
 	rev, err := s.usecase.CurrentRevisionValue(ctx)
 	if err != nil {

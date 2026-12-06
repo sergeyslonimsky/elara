@@ -87,17 +87,7 @@ func (i *TokenInterceptor) Stream() grpc.StreamServerInterceptor {
 }
 
 func (i *TokenInterceptor) injectBypassPrincipal(ctx context.Context) context.Context {
-	principal := &auth2.Principal{
-		Kind:     auth2.PrincipalBypass,
-		Name:     "Local Admin",
-		IssuedBy: "local-admin@elara.internal",
-		Scope: auth2.Scope{
-			Namespaces: []string{"*"},
-			Role:       domain.RoleAdmin,
-		},
-	}
-
-	return auth2.WithPrincipal(ctx, principal)
+	return auth2.WithPrincipal(ctx, &domain.Principal{Kind: domain.PrincipalBypass})
 }
 
 // authenticate extracts and validates the bearer token, injecting the
@@ -138,12 +128,12 @@ func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, e
 		_ = i.tokens.UpdateLastUsed(context.Background(), hash, peerIP, time.Now())
 	}()
 
-	// A service token's scope is its own; IssuedBy only attributes it.
-	principal := &auth2.Principal{
-		Kind:     auth2.PrincipalServiceToken,
-		Name:     token.Name,
-		IssuedBy: token.IssuedBy,
-		Scope: auth2.Scope{
+	// A service token's grant is its own; IssuedBy only attributes it.
+	principal := &domain.Principal{
+		Kind: domain.PrincipalServiceToken,
+		Token: &domain.TokenGrant{
+			Name:       token.Name,
+			IssuedBy:   token.IssuedBy,
 			Namespaces: token.Namespaces,
 			Role:       token.Role,
 		},

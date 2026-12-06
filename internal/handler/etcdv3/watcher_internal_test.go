@@ -9,6 +9,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/service/authz/etcdauthz"
 	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 )
 
@@ -27,13 +28,13 @@ func makeWatcher(t *testing.T, key, rangeEnd []byte) *watcher {
 }
 
 // makeWatcherWithPrincipal builds on makeWatcher, additionally scoping the
-// watcher to principal through the token-scope authorizer — mirrors what
+// watcher to principal through the production authorizer — mirrors what
 // createWatcher does.
-func makeWatcherWithPrincipal(t *testing.T, key, rangeEnd []byte, principal *authctx.Principal) *watcher {
+func makeWatcherWithPrincipal(t *testing.T, key, rangeEnd []byte, principal *domain.Principal) *watcher {
 	t.Helper()
 
 	w := makeWatcher(t, key, rangeEnd)
-	s := &WatchServer{authz: tokenscope.New()}
+	s := &WatchServer{authz: etcdauthz.New(tokenscope.New())}
 	w.inScope = s.readScope(authctx.WithPrincipal(t.Context(), principal))
 
 	return w
@@ -44,7 +45,7 @@ func TestWatcher_MatchesKey_DeniedByScopedClaims(t *testing.T) {
 
 	// Boundary namespaces "a" and "z" are in scope; "m" lies between them in
 	// the byte range but was never granted — matchesKey must still reject it.
-	claims := &authctx.Principal{Scope: authctx.Scope{Namespaces: []string{"a", "z"}}}
+	claims := tokenPrincipal(domain.RoleReader, "a", "z")
 	w := makeWatcherWithPrincipal(t, []byte("/a/x"), []byte("/z/y"), claims)
 
 	assert.True(t, w.matchesKey("a", "/x"), "in-scope start namespace still matches")
@@ -55,7 +56,7 @@ func TestWatcher_MatchesKey_DeniedByScopedClaims(t *testing.T) {
 func TestWatcher_MatchesKey_ScanAll_WildcardClaimsStillMatchAll(t *testing.T) {
 	t.Parallel()
 
-	claims := &authctx.Principal{Scope: authctx.Scope{Namespaces: []string{"*"}}}
+	claims := tokenPrincipal(domain.RoleReader, "*")
 	w := makeWatcherWithPrincipal(t, []byte("/a/"), []byte{0}, claims)
 
 	assert.True(t, w.matchesKey("default", "/any"))
@@ -68,19 +69,32 @@ func TestWatcher_MatchesKey_ScanAll_ScopedClaimsDenyOtherNamespaces(t *testing.T
 	// scanAll watchers are only ever created for wildcard tokens (checkWatchAccess
 	// rejects the rest at creation time); this exercises the defense-in-depth
 	// path directly, independent of that creation-time gate.
-	claims := &authctx.Principal{Scope: authctx.Scope{Namespaces: []string{"prod"}}}
+	claims := tokenPrincipal(domain.RoleReader, "prod")
 	w := makeWatcherWithPrincipal(t, []byte("/a/"), []byte{0}, claims)
 
 	assert.True(t, w.matchesKey("prod", "/any"), "scoped namespace still matches")
 	assert.False(t, w.matchesKey("staging", "/any"), "out-of-scope namespace denied despite scanAll")
 }
 
-func TestWatcher_MatchesKey_NilClaimsAllowsAll(t *testing.T) {
+func TestWatcher_MatchesKey_AuthDisabledAllowsAll(t *testing.T) {
+	t.Parallel()
+
+	w := makeWatcherWithPrincipal(
+		t,
+		[]byte("/a/x"),
+		[]byte("/z/y"),
+		&domain.Principal{Kind: domain.PrincipalAuthDisabled},
+	)
+
+	assert.True(t, w.matchesKey("m", "/anything"), "auth disabled — no namespace restriction")
+}
+
+func TestWatcher_MatchesKey_NoPrincipalDeniesAll(t *testing.T) {
 	t.Parallel()
 
 	w := makeWatcherWithPrincipal(t, []byte("/a/x"), []byte("/z/y"), nil)
 
-	assert.True(t, w.matchesKey("m", "/anything"), "auth disabled (nil claims) — no namespace restriction")
+	assert.False(t, w.matchesKey("m", "/anything"), "an unauthenticated stream sees nothing")
 }
 
 func TestWatcher_MatchesKey_SingleKey(t *testing.T) {

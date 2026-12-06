@@ -16,14 +16,14 @@ type (
 // context, distinct from WithSession's user-session path (UI/ConnectRPC).
 // Both are live, not old-vs-new: use WithSession/UserFromContext for the
 // session path.
-func WithPrincipal(ctx context.Context, principal *Principal) context.Context {
+func WithPrincipal(ctx context.Context, principal *domain.Principal) context.Context {
 	return context.WithValue(ctx, principalKey{}, principal)
 }
 
 // PrincipalFromContext returns the principal stored by WithPrincipal. v2
 // handlers should call UserFromContext / AuthInfoFromContext instead.
-func PrincipalFromContext(ctx context.Context) (*Principal, bool) {
-	principal, ok := ctx.Value(principalKey{}).(*Principal)
+func PrincipalFromContext(ctx context.Context) (*domain.Principal, bool) {
+	principal, ok := ctx.Value(principalKey{}).(*domain.Principal)
 
 	return principal, ok
 }
@@ -54,8 +54,9 @@ func UserFromContext(ctx context.Context) (*domain.User, bool) {
 // AuthInfoFromContext resolves domain.AuthInfo from context.
 // It checks the session-based user first (UI/ConnectRPC path), then falls
 // back to the principal (etcd-compatible gRPC API path) — the two auth
-// surfaces are independent, not a migration fallback. A principal is
-// attributed to its issuer's email.
+// surfaces are independent, not a migration fallback. A service token is
+// attributed to its issuer's email; a principal without a grant naming a
+// person (bypass, auth disabled) has no AuthInfo.
 func AuthInfoFromContext(ctx context.Context) (domain.AuthInfo, error) {
 	if user, ok := UserFromContext(ctx); ok {
 		return domain.AuthInfo{
@@ -66,14 +67,12 @@ func AuthInfoFromContext(ctx context.Context) (domain.AuthInfo, error) {
 	}
 
 	principal, ok := PrincipalFromContext(ctx)
-	if !ok || principal == nil {
+	if !ok || principal == nil || principal.Token == nil {
 		return domain.AuthInfo{}, domain.ErrUnauthorized
 	}
 
 	return domain.AuthInfo{
-		Email:      principal.IssuedBy,
-		Name:       principal.Name,
-		Namespaces: principal.Scope.Namespaces,
-		Role:       string(principal.Scope.Role),
+		Email: principal.Token.IssuedBy,
+		Name:  principal.Token.Name,
 	}, nil
 }

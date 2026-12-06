@@ -16,17 +16,8 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
-	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
 )
-
-// scoped is a service-token principal confined to namespaces with role.
-func scoped(namespaces []string, role domain.Role) *authctx.Principal {
-	return &authctx.Principal{
-		Kind:  authctx.PrincipalServiceToken,
-		Scope: authctx.Scope{Namespaces: namespaces, Role: role},
-	}
-}
 
 // fakeKVUsecase stands in for usecase/config.Service — the KVUsecase surface,
 // not a repository, despite what the KV path's storage-shaped method names
@@ -309,7 +300,7 @@ func sortByKey(kvs []*domain.KVPair) {
 func TestKVServer_Put_CreatesNewKey(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 
 	resp, err := s.Put(t.Context(), &etcdserverpb.PutRequest{
 		Key:   []byte("/default/foo.json"),
@@ -323,7 +314,7 @@ func TestKVServer_Put_CreatesNewKey(t *testing.T) {
 func TestKVServer_Put_UpdatesExistingKey_WithPrevKv(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 	ctx := t.Context()
 
 	_, err := s.Put(ctx, &etcdserverpb.PutRequest{
@@ -344,7 +335,7 @@ func TestKVServer_Put_UpdatesExistingKey_WithPrevKv(t *testing.T) {
 func TestKVServer_Put_InvalidKey(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 
 	_, err := s.Put(t.Context(), &etcdserverpb.PutRequest{Key: []byte("bad")})
 	require.Error(t, err)
@@ -354,7 +345,7 @@ func TestKVServer_Put_InvalidKey(t *testing.T) {
 func TestKVServer_Put_IgnoreValueUnsupported(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 
 	_, err := s.Put(t.Context(), &etcdserverpb.PutRequest{
 		Key: []byte("/ns/x"), IgnoreValue: true,
@@ -368,7 +359,7 @@ func TestKVServer_Put_UsecaseError(t *testing.T) {
 
 	uc := newFakeKVUsecase()
 	uc.putErr = errors.New("boom")
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	_, err := s.Put(t.Context(), &etcdserverpb.PutRequest{
 		Key: []byte("/ns/x"), Value: []byte("v"),
@@ -380,7 +371,7 @@ func TestKVServer_Put_UsecaseError(t *testing.T) {
 func TestKVServer_Range_SingleKey(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 	ctx := t.Context()
 
 	_, err := s.Put(ctx, &etcdserverpb.PutRequest{
@@ -401,7 +392,7 @@ func TestKVServer_Range_SingleKey(t *testing.T) {
 func TestKVServer_Range_Prefix(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 	ctx := t.Context()
 
 	for _, k := range []string{"/default/a", "/default/b", "/default/c", "/prod/x"} {
@@ -422,7 +413,7 @@ func TestKVServer_Range_Prefix(t *testing.T) {
 func TestKVServer_Range_Limit_ReportsMore(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 	ctx := t.Context()
 
 	for _, k := range []string{"/ns/a", "/ns/b", "/ns/c"} {
@@ -443,7 +434,7 @@ func TestKVServer_Range_Limit_ReportsMore(t *testing.T) {
 func TestKVServer_Range_CountOnly(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 	ctx := t.Context()
 
 	for _, k := range []string{"/ns/a", "/ns/b"} {
@@ -462,7 +453,7 @@ func TestKVServer_Range_CountOnly(t *testing.T) {
 func TestKVServer_Range_KeysOnly(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 	ctx := t.Context()
 
 	_, err := s.Put(ctx, &etcdserverpb.PutRequest{Key: []byte("/ns/a"), Value: []byte("v1")})
@@ -479,7 +470,7 @@ func TestKVServer_Range_KeysOnly(t *testing.T) {
 func TestKVServer_Range_Sort_Descend(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 	ctx := t.Context()
 
 	for _, k := range []string{"/ns/a", "/ns/b", "/ns/c"} {
@@ -500,7 +491,7 @@ func TestKVServer_Range_Sort_Descend(t *testing.T) {
 func TestKVServer_Range_InvalidKey(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 
 	_, err := s.Range(t.Context(), &etcdserverpb.RangeRequest{Key: []byte("bad")})
 	require.Error(t, err)
@@ -512,7 +503,7 @@ func TestKVServer_Range_UsecaseError(t *testing.T) {
 
 	uc := newFakeKVUsecase()
 	uc.rangeErr = errors.New("boom")
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	_, err := s.Range(t.Context(), &etcdserverpb.RangeRequest{Key: []byte("/ns/x")})
 	require.Error(t, err)
@@ -523,7 +514,7 @@ func TestKVServer_Range_UsecaseError(t *testing.T) {
 func TestKVServer_DeleteRange_SingleKey(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 	ctx := t.Context()
 
 	_, err := s.Put(ctx, &etcdserverpb.PutRequest{Key: []byte("/ns/x"), Value: []byte("v")})
@@ -544,7 +535,7 @@ func TestKVServer_DeleteRange_Nothing_ReturnsCurrentRev(t *testing.T) {
 
 	uc := newFakeKVUsecase()
 	uc.rev = 7
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	resp, err := s.DeleteRange(t.Context(), &etcdserverpb.DeleteRangeRequest{
 		Key: []byte("/ns/missing"),
@@ -557,7 +548,7 @@ func TestKVServer_DeleteRange_Nothing_ReturnsCurrentRev(t *testing.T) {
 func TestKVServer_DeleteRange_Prefix(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 	ctx := t.Context()
 
 	for _, k := range []string{"/ns/a", "/ns/b", "/other/c"} {
@@ -575,7 +566,7 @@ func TestKVServer_DeleteRange_Prefix(t *testing.T) {
 func TestKVServer_DeleteRange_InvalidKey(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), tokenscope.New())
+	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
 
 	_, err := s.DeleteRange(
 		t.Context(),
@@ -591,7 +582,7 @@ func TestKVServer_DeleteRange_CurrentRevError(t *testing.T) {
 	// When no keys match AND CurrentRevisionValue errors, DeleteRange returns Internal.
 	uc := newFakeKVUsecase()
 	uc.currentErr = errors.New("boom")
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	_, err := s.DeleteRange(
 		t.Context(),
@@ -606,7 +597,7 @@ func TestKVServer_DeleteRange_UsecaseError(t *testing.T) {
 
 	uc := newFakeKVUsecase()
 	uc.deleteErr = errors.New("boom")
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	_, err := s.DeleteRange(
 		t.Context(),
@@ -621,7 +612,7 @@ func TestKVServer_Range_CurrentRevError(t *testing.T) {
 
 	uc := newFakeKVUsecase()
 	uc.currentErr = errors.New("boom")
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	_, err := s.Range(t.Context(), &etcdserverpb.RangeRequest{Key: []byte("/ns/x")})
 	require.Error(t, err)
@@ -633,7 +624,7 @@ func TestKVServer_Compact_IsNoOp(t *testing.T) {
 
 	uc := newFakeKVUsecase()
 	uc.rev = 42
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	resp, err := s.Compact(t.Context(), &etcdserverpb.CompactionRequest{Revision: 10})
 	require.NoError(t, err)
@@ -645,7 +636,7 @@ func TestKVServer_Compact_CurrentRevError(t *testing.T) {
 
 	uc := newFakeKVUsecase()
 	uc.currentErr = errors.New("boom")
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	_, err := s.Compact(t.Context(), &etcdserverpb.CompactionRequest{})
 	require.Error(t, err)
@@ -925,7 +916,7 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 				Revision:  1,
 				Responses: txnResultsFor(tt.req.GetSuccess()),
 			}
-			s := etcdv3.NewKVServer(uc, tokenscope.New())
+			s := etcdv3.NewKVServer(uc, testAuthz())
 
 			_, err := s.Txn(t.Context(), tt.req)
 			require.NoError(t, err)
@@ -1070,7 +1061,7 @@ func TestKVServer_Txn_RejectsInvalidRequest(t *testing.T) {
 			t.Parallel()
 
 			uc := newFakeKVUsecase()
-			s := etcdv3.NewKVServer(uc, tokenscope.New())
+			s := etcdv3.NewKVServer(uc, testAuthz())
 
 			_, err := s.Txn(t.Context(), tt.req)
 			require.Error(t, err)
@@ -1126,7 +1117,7 @@ func TestKVServer_Txn_PermissionDenied(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		claims *authctx.Principal
+		claims *domain.Principal
 		req    *etcdserverpb.TxnRequest
 	}{
 		{
@@ -1312,7 +1303,7 @@ func TestKVServer_Txn_PermissionDenied(t *testing.T) {
 			t.Parallel()
 
 			uc := newFakeKVUsecase()
-			s := etcdv3.NewKVServer(uc, tokenscope.New())
+			s := etcdv3.NewKVServer(uc, testAuthz())
 
 			ctx := authctx.WithPrincipal(t.Context(), tt.claims)
 
@@ -1335,7 +1326,7 @@ func TestKVServer_Txn_AuthorizedWriteReachesUsecase(t *testing.T) {
 			Put:  &configuc.KVPutResult{Revision: 4},
 		}},
 	}
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	ctx := authctx.WithPrincipal(
 		t.Context(),
@@ -1377,7 +1368,7 @@ func TestKVServer_Txn_NamespacePrefixRangeOpAllowed(t *testing.T) {
 
 	uc := newFakeKVUsecase()
 	uc.txnResult = configuc.KVTxnResult{Succeeded: true, Revision: 1, Responses: txnResultsFor(ops)}
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	ctx := authctx.WithPrincipal(
 		t.Context(),
@@ -1402,7 +1393,7 @@ func TestKVServer_RangeAccess(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		claims    *authctx.Principal
+		claims    *domain.Principal
 		key       []byte
 		rangeEnd  []byte
 		errIs     error
@@ -1527,7 +1518,7 @@ func newSeededKVServer(t *testing.T, seed []string) (*etcdv3.KVServer, *fakeKVUs
 	t.Helper()
 
 	uc := newFakeKVUsecase()
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	for _, k := range seed {
 		_, err := s.Put(t.Context(), &etcdserverpb.PutRequest{Key: []byte(k), Value: []byte("v")})
@@ -1770,7 +1761,7 @@ func TestKVServer_Txn_ConvertsResult(t *testing.T) {
 
 			uc := newFakeKVUsecase()
 			uc.txnResult = tt.result
-			s := etcdv3.NewKVServer(uc, tokenscope.New())
+			s := etcdv3.NewKVServer(uc, testAuthz())
 
 			resp, err := s.Txn(t.Context(), tt.req)
 			require.NoError(t, err)
@@ -1785,7 +1776,7 @@ func TestKVServer_Txn_UsecaseError(t *testing.T) {
 
 	uc := newFakeKVUsecase()
 	uc.txnErr = errors.New("boom")
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	_, err := s.Txn(t.Context(), &etcdserverpb.TxnRequest{
 		Success: []*etcdserverpb.RequestOp{{
@@ -1804,7 +1795,7 @@ func TestKVServer_Txn_LockedKeyIsFailedPrecondition(t *testing.T) {
 
 	uc := newFakeKVUsecase()
 	uc.txnErr = domain.ErrLocked
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	_, err := s.Txn(t.Context(), &etcdserverpb.TxnRequest{
 		Success: []*etcdserverpb.RequestOp{{
@@ -1825,7 +1816,7 @@ func TestKVServer_Txn_ResponseArityMismatch(t *testing.T) {
 	// rather than zipped over.
 	uc := newFakeKVUsecase()
 	uc.txnResult = configuc.KVTxnResult{Succeeded: true, Revision: 1}
-	s := etcdv3.NewKVServer(uc, tokenscope.New())
+	s := etcdv3.NewKVServer(uc, testAuthz())
 
 	_, err := s.Txn(t.Context(), &etcdserverpb.TxnRequest{
 		Success: []*etcdserverpb.RequestOp{{

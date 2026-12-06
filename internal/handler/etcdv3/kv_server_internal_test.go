@@ -5,81 +5,95 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	auth2 "github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/service/authz/etcdauthz"
 	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 )
+
+// prodAuthz is the authorizer production wires in.
+func prodAuthz() Authorizer {
+	return etcdauthz.New(tokenscope.New())
+}
+
+// authDisabledCtx is a request context as the interceptor leaves it with
+// client authentication off.
+func authDisabledCtx(t *testing.T) context.Context {
+	t.Helper()
+
+	return auth2.WithPrincipal(t.Context(), &domain.Principal{Kind: domain.PrincipalAuthDisabled})
+}
+
+func tokenPrincipal(role domain.Role, namespaces ...string) *domain.Principal {
+	return &domain.Principal{
+		Kind:  domain.PrincipalServiceToken,
+		Token: &domain.TokenGrant{Namespaces: namespaces, Role: role},
+	}
+}
 
 func TestKVServer_CheckAccess_ServiceToken(t *testing.T) {
 	t.Parallel()
 
-	s := &KVServer{authz: tokenscope.New()}
+	s := &KVServer{authz: etcdauthz.New(tokenscope.New())}
 
 	tests := []struct {
 		name      string
-		claims    *auth2.Principal
+		principal *domain.Principal
 		namespace string
 		action    domain.Action
 		wantCode  codes.Code
 	}{
 		{
-			name:      "allow all when no claims (auth disabled)",
-			claims:    nil,
+			name:      "allow all when auth is disabled",
+			principal: &domain.Principal{Kind: domain.PrincipalAuthDisabled},
 			namespace: "prod",
-			action:    "read",
+			action:    domain.ActionWrite,
 			wantCode:  codes.OK,
 		},
 		{
-			name: "allow matching namespace",
-			claims: &auth2.Principal{Scope: auth2.Scope{
-				Namespaces: []string{"prod"},
-				Role:       "reader",
-			}},
+			name:      "allow matching namespace",
+			principal: tokenPrincipal(domain.RoleReader, "prod"),
 			namespace: "prod",
-			action:    "read",
+			action:    domain.ActionRead,
 			wantCode:  codes.OK,
 		},
 		{
-			name: "allow star wildcard",
-			claims: &auth2.Principal{Scope: auth2.Scope{
-				Namespaces: []string{"*"},
-				Role:       "writer",
-			}},
+			name:      "allow star wildcard",
+			principal: tokenPrincipal(domain.RoleWriter, "*"),
 			namespace: "secret",
-			action:    "write",
+			action:    domain.ActionWrite,
 			wantCode:  codes.OK,
 		},
 		{
-			name: "deny non-matching namespace",
-			claims: &auth2.Principal{Scope: auth2.Scope{
-				Namespaces: []string{"prod"},
-				Role:       "reader",
-			}},
+			name:      "deny non-matching namespace",
+			principal: tokenPrincipal(domain.RoleReader, "prod"),
 			namespace: "staging",
-			action:    "read",
+			action:    domain.ActionRead,
 			wantCode:  codes.PermissionDenied,
 		},
 		{
-			name: "deny write for reader role",
-			claims: &auth2.Principal{Scope: auth2.Scope{
-				Namespaces: []string{"prod"},
-				Role:       "reader",
-			}},
+			name:      "deny write for reader role",
+			principal: tokenPrincipal(domain.RoleReader, "prod"),
 			namespace: "prod",
-			action:    "write",
+			action:    domain.ActionWrite,
 			wantCode:  codes.PermissionDenied,
 		},
 		{
-			name: "deny a principal with an empty scope",
-			claims: &auth2.Principal{
-				IssuedBy: "user@example.com",
-			},
+			name:      "deny a principal of no known kind",
+			principal: &domain.Principal{},
 			namespace: "prod",
-			action:    "read",
+			action:    domain.ActionRead,
 			wantCode:  codes.PermissionDenied,
+		},
+		{
+			name:      "deny a request without a principal",
+			namespace: "prod",
+			action:    domain.ActionRead,
+			wantCode:  status.Code(rpctypes.ErrGRPCUserEmpty),
 		},
 	}
 
@@ -87,9 +101,9 @@ func TestKVServer_CheckAccess_ServiceToken(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := context.Background()
-			if tt.claims != nil {
-				ctx = auth2.WithPrincipal(ctx, tt.claims)
+			ctx := t.Context()
+			if tt.principal != nil {
+				ctx = auth2.WithPrincipal(ctx, tt.principal)
 			}
 
 			err := s.checkAccess(ctx, tt.namespace, tt.action)

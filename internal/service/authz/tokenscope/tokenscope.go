@@ -1,7 +1,11 @@
-// Package tokenscope authorizes a principal of the etcd-compatible gRPC API
-// by the scope it carries — its namespaces and role — rather than by Casbin
-// policy. That is the rule for service tokens, whose rights are their own and
-// never their issuer's.
+// Package tokenscope authorizes a service token on the etcd-compatible gRPC
+// API by the grant it carries — its namespaces and role — rather than by
+// Casbin policy. A service token's rights are its own and never its issuer's.
+//
+// It accepts service-token principals only. Routing each principal kind to its
+// own rules is the caller's job (see etcdauthz); every other kind is refused
+// here, so these rules can never leak to a credential they were not written
+// for.
 package tokenscope
 
 import (
@@ -9,16 +13,12 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
-// allNamespaces is the scope entry that grants every namespace.
+// allNamespaces is the grant entry that covers every namespace.
 const allNamespaces = "*"
 
-// Authorizer checks a principal's Scope. A nil principal means authentication
-// is disabled, and a bypass principal means authorization is disabled
-// (dangerously.skip.permissions); every check passes for both.
 type Authorizer struct{}
 
 func New() *Authorizer {
@@ -30,10 +30,10 @@ func New() *Authorizer {
 // A range confined to one namespace (see domain.KeyRange.Namespace) needs
 // access to that namespace. Any other range may cover namespaces between its
 // bounds, which cannot be checked one by one, so it additionally requires an
-// unrestricted ("*") scope.
+// unrestricted ("*") grant.
 func (a *Authorizer) AuthorizeRange(
 	ctx context.Context,
-	principal *authctx.Principal,
+	principal *domain.Principal,
 	keys domain.KeyRange,
 	action domain.Action,
 ) error {
@@ -41,12 +41,12 @@ func (a *Authorizer) AuthorizeRange(
 		return a.AuthorizeNamespace(ctx, principal, ns, action)
 	}
 
-	if unrestricted(principal) {
-		return nil
+	grant, err := tokenGrant(principal)
+	if err != nil {
+		return err
 	}
 
-	if !slices.Contains(principal.Scope.Namespaces, allNamespaces) ||
-		!namespaceAllowed(principal.Scope, keys.Start().Namespace, action) {
+	if !slices.Contains(grant.Namespaces, allNamespaces) || !actionAllowed(grant, action) {
 		return forbidden("range spanning multiple namespaces requires an unrestricted token")
 	}
 
@@ -54,46 +54,77 @@ func (a *Authorizer) AuthorizeRange(
 }
 
 // AuthorizeNamespace reports whether principal may perform action in
-// namespace: the namespace must be in scope, and ActionWrite needs the writer
+// namespace: the namespace must be granted, and ActionWrite needs the writer
 // role.
 func (a *Authorizer) AuthorizeNamespace(
 	_ context.Context,
-	principal *authctx.Principal,
+	principal *domain.Principal,
 	namespace string,
 	action domain.Action,
 ) error {
-	if unrestricted(principal) || namespaceAllowed(principal.Scope, namespace, action) {
+	grant, err := tokenGrant(principal)
+	if err != nil {
+		return err
+	}
+
+	if !slices.Contains(grant.Namespaces, namespace) && !slices.Contains(grant.Namespaces, allNamespaces) {
+		return forbidden("namespace not in token scope")
+	}
+
+	if !actionAllowed(grant, action) {
+		return forbidden("write requires a writer token")
+	}
+
+	return nil
+}
+
+// AuthorizeOperation reports whether principal may run an RPC that carries no
+// key range. Leases are granted, renewed and revoked only by a writer; the
+// read-only cluster RPCs are open to any token; a snapshot copies every
+// namespace and is never open to a service token.
+func (a *Authorizer) AuthorizeOperation(
+	_ context.Context,
+	principal *domain.Principal,
+	op domain.EtcdOperation,
+) error {
+	grant, err := tokenGrant(principal)
+	if err != nil {
+		return err
+	}
+
+	switch op {
+	case domain.EtcdOpLeaseGrant, domain.EtcdOpLeaseKeepAlive, domain.EtcdOpLeaseRevoke:
+		if grant.Role != domain.RoleWriter {
+			return forbidden("lease operations require a writer token")
+		}
+
 		return nil
-	}
-
-	return forbidden("namespace not in token scope")
-}
-
-// AuthorizeWriter reports whether principal may write at all, in any
-// namespace — for operations that are not scoped to one, such as granting a
-// lease.
-func (a *Authorizer) AuthorizeWriter(_ context.Context, principal *authctx.Principal) error {
-	if unrestricted(principal) || principal.Scope.Role == domain.RoleWriter {
+	case domain.EtcdOpLeaseTimeToLive,
+		domain.EtcdOpLeaseList,
+		domain.EtcdOpCompact,
+		domain.EtcdOpMaintenanceStatus,
+		domain.EtcdOpMaintenanceAlarm,
+		domain.EtcdOpMemberList:
 		return nil
+	case domain.EtcdOpSnapshot:
+		return forbidden("snapshot is not available to a service token")
+	default:
+		return forbidden(fmt.Sprintf("unknown operation %q", op))
 	}
-
-	return forbidden("operation requires a writer token")
 }
 
-// unrestricted reports whether no authorization applies to principal: auth is
-// disabled (nil), or permissions are skipped. The bypass principal carries
-// RoleAdmin, which the scope rules deliberately never treat as a writer, so it
-// has to be recognised by kind rather than by scope.
-func unrestricted(principal *authctx.Principal) bool {
-	return principal == nil || principal.Kind == authctx.PrincipalBypass
-}
-
-func namespaceAllowed(scope authctx.Scope, namespace string, action domain.Action) bool {
-	if !slices.Contains(scope.Namespaces, namespace) && !slices.Contains(scope.Namespaces, allNamespaces) {
-		return false
+// tokenGrant returns principal's token grant, refusing any principal that is
+// not a service token.
+func tokenGrant(principal *domain.Principal) (*domain.TokenGrant, error) {
+	if principal == nil || principal.Kind != domain.PrincipalServiceToken || principal.Token == nil {
+		return nil, forbidden("not a service token")
 	}
 
-	return action != domain.ActionWrite || scope.Role == domain.RoleWriter
+	return principal.Token, nil
+}
+
+func actionAllowed(grant *domain.TokenGrant, action domain.Action) bool {
+	return action != domain.ActionWrite || grant.Role == domain.RoleWriter
 }
 
 func forbidden(reason string) error {
