@@ -128,7 +128,10 @@ namespace or lease ID are written to the server log, not sent to the client.
 
 Elara-specific conditions have no etcd equivalent and keep their own messages:
 a malformed `authorization: Bearer` header (`Unauthenticated`), a key that does
-not name a namespace (`InvalidArgument`), a locked config or namespace
+not name a namespace (`InvalidArgument`, `invalid key encoding`), a range bound
+outside the encodable keyspace — a `range_end` such as `/` or `.`, which etcd
+would simply match nothing with (`InvalidArgument`, `invalid range_end
+encoding`), a locked config or namespace
 (`FailedPrecondition`), a value that fails the namespace's JSON Schema
 (`InvalidArgument`), and a non-positive lease TTL (`OutOfRange`; etcd would
 raise it to its minimum instead). See
