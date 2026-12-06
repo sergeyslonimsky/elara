@@ -117,6 +117,42 @@ func TestCheckRangeAccess(t *testing.T) {
 			endNS:   "c",
 			action:  domain.ActionWrite,
 		},
+		{
+			name:    "full keyspace with wildcard reader read",
+			claims:  &authctx.Claims{Namespaces: []string{"*"}, Role: string(domain.RoleReader)},
+			startNS: "",
+			endNS:   "\x00",
+			action:  domain.ActionRead,
+		},
+		{
+			name:    "full keyspace with wildcard reader write denied",
+			claims:  &authctx.Claims{Namespaces: []string{"*"}, Role: string(domain.RoleReader)},
+			startNS: "",
+			endNS:   "\x00",
+			action:  domain.ActionWrite,
+			errIs:   rpctypes.ErrGRPCPermissionDenied,
+		},
+		{
+			name:    "full keyspace with wildcard writer write",
+			claims:  &authctx.Claims{Namespaces: []string{"*"}, Role: string(domain.RoleWriter)},
+			startNS: "",
+			endNS:   "\x00",
+			action:  domain.ActionWrite,
+		},
+		{
+			name:    "full keyspace with scoped token denied",
+			claims:  &authctx.Claims{Namespaces: []string{"prod"}, Role: string(domain.RoleWriter)},
+			startNS: "",
+			endNS:   "\x00",
+			action:  domain.ActionRead,
+			errIs:   rpctypes.ErrGRPCPermissionDenied,
+		},
+		{
+			name:    "nil claims full keyspace",
+			startNS: "",
+			endNS:   "\x00",
+			action:  domain.ActionWrite,
+		},
 	}
 
 	for _, tt := range tests {

@@ -613,20 +613,18 @@ func (w *watcher) matchesKey(namespace, path string) bool {
 		return false
 	}
 
-	if w.scanAll {
-		return true
-	}
-
 	if w.singleKey {
 		return namespace == w.namespace && path == w.exactPath
 	}
 
+	// The lower bound applies to an open-ended watch too: `watch --from-key k`
+	// must not report keys below k.
 	encoded := JoinKey(namespace, path)
 	if bytes.Compare(encoded, w.start) < 0 {
 		return false
 	}
 
-	if len(w.end) > 0 && bytes.Compare(encoded, w.end) >= 0 {
+	if !w.scanAll && len(w.end) > 0 && bytes.Compare(encoded, w.end) >= 0 {
 		return false
 	}
 
