@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { useMutation } from "@connectrpc/connect-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { UserSchema } from "@/gen/elara/user/v1/user_pb";
 import { TestProviders } from "@/test/test-utils";
 import { DeleteUserDialog } from "./delete-user-dialog";

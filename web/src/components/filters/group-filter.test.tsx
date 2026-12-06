@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { PermissionAction } from "@/gen/elara/common/v1/permission_pb";
 import { ItemSchema } from "@/gen/elara/filter/v1/filter_pb";
 import { getGroups } from "@/gen/elara/filter/v1/filter_service-FilterService_connectquery";

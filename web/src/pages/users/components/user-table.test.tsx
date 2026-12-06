@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vite-plus/test";
 import { UserSchema } from "@/gen/elara/user/v1/user_pb";
 import { TestProviders } from "@/test/test-utils";
 import { UserTable } from "./user-table";

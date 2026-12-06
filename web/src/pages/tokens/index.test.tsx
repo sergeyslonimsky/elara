@@ -3,7 +3,7 @@ import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { useQuery } from "@connectrpc/connect-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { PermissionAction } from "@/gen/elara/common/v1/permission_pb";
 import { TokenSchema } from "@/gen/elara/token/v1/token_pb";
 import { TestProviders } from "@/test/test-utils";

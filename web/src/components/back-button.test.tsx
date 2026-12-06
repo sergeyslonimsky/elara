@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "vite-plus/test";
 import { TestProviders } from "@/test/test-utils";
 import { BackButton } from "./back-button";
 

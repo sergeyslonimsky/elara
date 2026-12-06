@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useNavigate } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { Client } from "@/gen/elara/clients/v1/clients_pb";
 import { TestProviders } from "@/test/test-utils";
 import { ClientsTable } from "./clients-table";

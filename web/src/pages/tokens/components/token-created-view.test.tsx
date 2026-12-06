@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vite-plus/test";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { TestProviders } from "@/test/test-utils";
 import { buildEtcdctlExample, TokenCreatedView } from "./token-created-view";

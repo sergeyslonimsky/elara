@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { KpiCard } from "./kpi-card";
 
 // Mock Sparkline to avoid recharts issues in this test
