@@ -15,5 +15,5 @@ ignore:
   - "examples/**"
   - "test/**"
   - "internal/handler/ui/**"
-  - "web/src/components/ui/sidebar.tsx"
-  - "web/src/components/ui/chart.tsx"
+  - "web/src/components/ui/**"
+  - "web/*.config.ts"
