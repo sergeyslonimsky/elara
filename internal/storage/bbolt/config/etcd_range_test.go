@@ -145,3 +145,27 @@ func TestRepository_DeleteRangeKeys_LeavesSiblingOutsideTheRange(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, remaining, 2)
 }
+
+func TestRepository_RangeQuery_HistoricalAcrossNamespaces(t *testing.T) {
+	t.Parallel()
+
+	repo := seedSiblings(t)
+	ctx := t.Context()
+
+	before, err := repo.CurrentRevisionValue(ctx)
+	require.NoError(t, err)
+
+	_, _, err = repo.PutKey(ctx, "ns-x", "/k", []byte("new"), domain.LeaseAssignment{})
+	require.NoError(t, err)
+
+	_, _, err = repo.PutKey(ctx, "ns", "/later", []byte("new"), domain.LeaseAssignment{})
+	require.NoError(t, err)
+
+	got, _, err := repo.RangeQuery(ctx, domaintest.KeyRange([]byte("/ns"), []byte("/ns0")), 0, before, false)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"/ns-x/k", "/ns-x/z", "/ns/a", "/ns/k", "/ns/z"}, etcdKeys(got),
+		"a key created after the revision is absent")
+	require.NotEmpty(t, got)
+	assert.Equal(t, []byte("v"), got[0].Value, "the value as of the revision")
+}
