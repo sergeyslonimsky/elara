@@ -1,4 +1,3 @@
-import type { ColumnDef } from "@tanstack/react-table";
 import { History, Pencil } from "lucide-react";
 import { Link } from "react-router";
 import { Badge } from "@/components/ui/badge";
@@ -6,6 +5,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Webhook } from "@/gen/elara/webhook/v1/webhook_pb";
 import { WebhookEvent } from "@/gen/elara/webhook/v1/webhook_pb";
+import type { AppColumnDef } from "@/lib/table";
 import { cn } from "@/lib/utils";
 import { DeleteDialog } from "./delete-dialog";
 
@@ -24,7 +24,7 @@ interface ColumnOptions {
 export function makeColumns({
 	onEdit,
 	onToggleEnabled,
-}: ColumnOptions): ColumnDef<Webhook>[] {
+}: ColumnOptions): AppColumnDef<Webhook>[] {
 	return [
 		{
 			id: "url",

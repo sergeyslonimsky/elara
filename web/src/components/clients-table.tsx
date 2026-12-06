@@ -1,11 +1,4 @@
-import {
-	type ColumnDef,
-	flexRender,
-	getCoreRowModel,
-	getSortedRowModel,
-	type SortingState,
-	useReactTable,
-} from "@tanstack/react-table";
+import { flexRender, type SortingState, useTable } from "@tanstack/react-table";
 import { useNavigate } from "react-router";
 import { SkeletonList } from "@/components/skeleton-list";
 import { SortableHeader } from "@/components/sortable-header";
@@ -21,6 +14,7 @@ import {
 import type { Client } from "@/gen/elara/clients/v1/clients_pb";
 import { totalRequests } from "@/lib/client";
 import { isLive } from "@/lib/duration";
+import { type AppColumnDef, appTableFeatures } from "@/lib/table";
 import { timeAgo, tsToMs } from "@/lib/time";
 
 interface ClientsTableProps {
@@ -84,24 +78,24 @@ function errorsCell(c: Client): React.ReactNode {
 	);
 }
 
-const clientColumn: ColumnDef<Client> = {
+const clientColumn: AppColumnDef<Client> = {
 	accessorKey: "clientName",
 	header: ({ column }) => (
 		<SortableHeader column={column}>Client</SortableHeader>
 	),
 	cell: ({ row }) => nameCell(row.original),
-	sortingFn: (a, b) =>
+	sortFn: (a, b) =>
 		(a.original.clientName || "~").localeCompare(b.original.clientName || "~"),
 };
 
-const podColumn: ColumnDef<Client> = {
+const podColumn: AppColumnDef<Client> = {
 	id: "pod",
 	header: "Pod / Peer",
 	cell: ({ row }) => podCell(row.original),
 	enableSorting: false,
 };
 
-const requestsColumn: ColumnDef<Client> = {
+const requestsColumn: AppColumnDef<Client> = {
 	id: "requests",
 	accessorFn: (c) => totalRequests(c),
 	header: ({ column }) => (
@@ -110,7 +104,7 @@ const requestsColumn: ColumnDef<Client> = {
 	cell: ({ row }) => totalRequests(row.original).toLocaleString(),
 };
 
-const errorsColumn: ColumnDef<Client> = {
+const errorsColumn: AppColumnDef<Client> = {
 	accessorKey: "errorCount",
 	header: ({ column }) => (
 		<SortableHeader column={column}>Errors</SortableHeader>
@@ -118,7 +112,7 @@ const errorsColumn: ColumnDef<Client> = {
 	cell: ({ row }) => errorsCell(row.original),
 };
 
-const statusColumn: ColumnDef<Client> = {
+const statusColumn: AppColumnDef<Client> = {
 	id: "status",
 	header: "",
 	cell: ({ row }) => {
@@ -136,7 +130,7 @@ const statusColumn: ColumnDef<Client> = {
 	enableSorting: false,
 };
 
-const connectedAtColumn: ColumnDef<Client> = {
+const connectedAtColumn: AppColumnDef<Client> = {
 	accessorKey: "connectedAt",
 	header: ({ column }) => (
 		<SortableHeader column={column}>Connected</SortableHeader>
@@ -145,11 +139,11 @@ const connectedAtColumn: ColumnDef<Client> = {
 		const ms = tsToMs(row.original.connectedAt);
 		return ms ? timeAgo(new Date(ms)) : "—";
 	},
-	sortingFn: (a, b) =>
+	sortFn: (a, b) =>
 		tsToMs(a.original.connectedAt) - tsToMs(b.original.connectedAt),
 };
 
-const lastActivityColumn: ColumnDef<Client> = {
+const lastActivityColumn: AppColumnDef<Client> = {
 	accessorKey: "lastActivityAt",
 	header: ({ column }) => (
 		<SortableHeader column={column}>Last activity</SortableHeader>
@@ -158,11 +152,11 @@ const lastActivityColumn: ColumnDef<Client> = {
 		const ms = tsToMs(row.original.lastActivityAt);
 		return ms ? timeAgo(new Date(ms)) : "—";
 	},
-	sortingFn: (a, b) =>
+	sortFn: (a, b) =>
 		tsToMs(a.original.lastActivityAt) - tsToMs(b.original.lastActivityAt),
 };
 
-const watchesColumn: ColumnDef<Client> = {
+const watchesColumn: AppColumnDef<Client> = {
 	accessorKey: "activeWatches",
 	header: ({ column }) => (
 		<SortableHeader column={column}>Watches</SortableHeader>
@@ -170,7 +164,7 @@ const watchesColumn: ColumnDef<Client> = {
 	cell: ({ row }) => row.original.activeWatches,
 };
 
-const disconnectedAtColumn: ColumnDef<Client> = {
+const disconnectedAtColumn: AppColumnDef<Client> = {
 	accessorKey: "disconnectedAt",
 	header: ({ column }) => (
 		<SortableHeader column={column}>Disconnected</SortableHeader>
@@ -179,11 +173,11 @@ const disconnectedAtColumn: ColumnDef<Client> = {
 		const ms = tsToMs(row.original.disconnectedAt);
 		return ms ? timeAgo(new Date(ms)) : "—";
 	},
-	sortingFn: (a, b) =>
+	sortFn: (a, b) =>
 		tsToMs(a.original.disconnectedAt) - tsToMs(b.original.disconnectedAt),
 };
 
-const durationColumn: ColumnDef<Client> = {
+const durationColumn: AppColumnDef<Client> = {
 	id: "duration",
 	header: "Duration",
 	cell: ({ row }) => {
@@ -199,7 +193,7 @@ const durationColumn: ColumnDef<Client> = {
 	enableSorting: false,
 };
 
-const activeColumns: ColumnDef<Client>[] = [
+const activeColumns: AppColumnDef<Client>[] = [
 	statusColumn,
 	clientColumn,
 	podColumn,
@@ -210,7 +204,7 @@ const activeColumns: ColumnDef<Client>[] = [
 	errorsColumn,
 ];
 
-const historyColumns: ColumnDef<Client>[] = [
+const historyColumns: AppColumnDef<Client>[] = [
 	clientColumn,
 	podColumn,
 	disconnectedAtColumn,
@@ -229,7 +223,8 @@ export function ClientsTable({
 }: Readonly<ClientsTableProps>) {
 	const navigate = useNavigate();
 
-	const table = useReactTable({
+	const table = useTable({
+		features: appTableFeatures,
 		data: clients,
 		columns: mode === "active" ? activeColumns : historyColumns,
 		state: { sorting },
@@ -237,8 +232,6 @@ export function ClientsTable({
 			const next = typeof updater === "function" ? updater(sorting) : updater;
 			onSortingChange(next);
 		},
-		getCoreRowModel: getCoreRowModel(),
-		getSortedRowModel: getSortedRowModel(),
 	});
 
 	if (isLoading) {
@@ -273,7 +266,6 @@ export function ClientsTable({
 						key={row.id}
 						className="cursor-pointer hover:bg-muted/50"
 						tabIndex={0}
-						role="link"
 						onClick={(e) => {
 							// Cmd/Ctrl+click → new tab via Link semantics
 							const url = `/clients/${row.original.id}`;
@@ -281,16 +273,16 @@ export function ClientsTable({
 								window.open(url, "_blank");
 								return;
 							}
-							navigate(url);
+							void navigate(url);
 						}}
 						onKeyDown={(e) => {
 							if (e.key === "Enter" || e.key === " ") {
 								e.preventDefault();
-								navigate(`/clients/${row.original.id}`);
+								void navigate(`/clients/${row.original.id}`);
 							}
 						}}
 					>
-						{row.getVisibleCells().map((cell) => (
+						{row.getAllCells().map((cell) => (
 							<TableCell key={cell.id}>
 								{flexRender(cell.column.columnDef.cell, cell.getContext())}
 							</TableCell>

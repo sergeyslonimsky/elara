@@ -1,5 +1,4 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import type { ColumnDef } from "@tanstack/react-table";
 import { format } from "date-fns";
 import { User as UserIcon } from "lucide-react";
 import { DataTable } from "@/components/data-table";
@@ -12,6 +11,7 @@ import {
 	EmptyTitle,
 } from "@/components/ui/empty";
 import { type User, UserStatus } from "@/gen/elara/user/v1/user_pb";
+import type { AppColumnDef } from "@/lib/table";
 
 interface UserTableProps {
 	users: User[];
@@ -32,7 +32,7 @@ export function UserTable({
 		? users
 		: users.filter((u) => u.status !== UserStatus.DEACTIVATED);
 
-	const columns: ColumnDef<User>[] = [
+	const columns: AppColumnDef<User>[] = [
 		{
 			accessorKey: "email",
 			header: "Email",
