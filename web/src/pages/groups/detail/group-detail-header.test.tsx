@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { render, screen } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "vite-plus/test";
 import { GroupSchema } from "@/gen/elara/group/v1/group_pb";
 import { TestProviders } from "@/test/test-utils";
 import { GroupDetailHeader } from "./group-detail-header";

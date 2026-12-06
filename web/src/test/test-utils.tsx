@@ -4,7 +4,7 @@ import { TransportProvider } from "@connectrpc/connect-query";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
-import { vi } from "vitest";
+import { vi } from "vite-plus/test";
 import type { AppAbility } from "@/auth/ability";
 import { AbilityProvider } from "@/auth/ability-context";
 import { type AuthContextType, AuthProvider } from "@/components/auth-provider";

@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { AbilityBuilder, createMongoAbility, subject } from "@casl/ability";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import {
 	PermissionAction,
 	PermissionAssignmentSchema,

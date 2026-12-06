@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { Webhook } from "@/gen/elara/webhook/v1/webhook_pb";
 import { WebhookEvent } from "@/gen/elara/webhook/v1/webhook_pb";
 import { WebhookSheet } from "./webhook-sheet";

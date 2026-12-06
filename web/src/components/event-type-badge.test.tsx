@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { EventType } from "@/gen/elara/config/v1/config_pb";
 import { EventTypeBadge } from "./event-type-badge";
 

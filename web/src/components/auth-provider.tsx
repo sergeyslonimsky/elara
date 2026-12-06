@@ -9,13 +9,13 @@ import { createContext, useCallback, useContext, useMemo } from "react";
 import { type AppAbility, buildAbility } from "@/auth/ability";
 import { AuthType } from "@/gen/elara/auth/v1/auth_pb";
 import { getAuthInfo } from "@/gen/elara/auth/v1/auth_service-AuthService_connectquery";
-import type { GetCapabilitiesResponse } from "@/gen/elara/capabilities/v1/capabilities_service_pb";
 import { getCapabilities } from "@/gen/elara/capabilities/v1/capabilities_service-CapabilitiesService_connectquery";
-import type { MeResponse } from "@/gen/elara/profile/v1/profile_service_pb";
+import type { GetCapabilitiesResponse } from "@/gen/elara/capabilities/v1/capabilities_service_pb";
 import {
 	logout as logoutRpc,
 	me,
 } from "@/gen/elara/profile/v1/profile_service-ProfileService_connectquery";
+import type { MeResponse } from "@/gen/elara/profile/v1/profile_service_pb";
 
 export type AuthState =
 	| { status: "loading" }
