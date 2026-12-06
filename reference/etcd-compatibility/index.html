@@ -1399,10 +1399,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#authentication-and-error-mapping" class="md-nav__link">
+  <a href="#where-the-write-path-diverges" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Authentication and error mapping
+        Where the write path diverges
       
     </span>
   </a>
@@ -1410,10 +1410,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#where-the-write-path-diverges" class="md-nav__link">
+  <a href="#authentication-and-error-mapping" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Where the write path diverges
+        Authentication and error mapping
       
     </span>
   </a>
@@ -1880,10 +1880,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#authentication-and-error-mapping" class="md-nav__link">
+  <a href="#where-the-write-path-diverges" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Authentication and error mapping
+        Where the write path diverges
       
     </span>
   </a>
@@ -1891,10 +1891,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#where-the-write-path-diverges" class="md-nav__link">
+  <a href="#authentication-and-error-mapping" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Where the write path diverges
+        Authentication and error mapping
       
     </span>
   </a>
@@ -2116,7 +2116,6 @@ lease checkpointing is off. The benefit is measurable — see
 <p>Lock and leader-election recipes from <code>clientv3/concurrency</code> work against Elara:
 <code>Session</code>, <code>Mutex</code>, and <code>Election</code> (including a leader's lease expiring and
 leadership moving to a waiting candidate) are covered by the integration suite.</p>
-<h2 id="authentication-and-error-mapping">Authentication and error mapping</h2>
 <h2 id="where-the-write-path-diverges">Where the write path diverges</h2>
 <p>A key written through <code>Put</code> is stored differently from the same key written
 through the ConnectRPC <code>ConfigService</code>:</p>
@@ -2131,20 +2130,70 @@ through the ConnectRPC <code>ConfigService</code>:</p>
 </ul>
 <p>Schema validation is the one management-path rule that <em>does</em> apply — see the
 <code>Put</code> row above.</p>
+<h2 id="authentication-and-error-mapping">Authentication and error mapping</h2>
 <p>Requests are authenticated with a service token — either through etcd's own
 login (<code>Auth.Authenticate</code> with the token's username and the raw token, then
 <code>token</code> metadata), or as <code>authorization: Bearer</code> metadata (or unauthenticated
 if <code>client.auth.enabled=false</code>) — see
 <a href="../../auth/sessions-tokens/#tokens-service-credentials-for-etcd-clients">Sessions &amp; Tokens → Tokens</a>.
-Authentication errors use etcd's own messages so stock clients react to them
-correctly: a failed login is <code>InvalidArgument</code> <code>etcdserver: authentication
-failed, invalid user ID or password</code>; an invalid or expired token on a call is
-<code>Unauthenticated</code> <code>etcdserver: invalid auth token</code> (which makes <code>clientv3</code>
-log in again on its own); missing credentials are <code>Unauthenticated</code>. Beyond
-authentication, the etcd wire protocol returns plain gRPC status codes:
-<code>PermissionDenied</code> for a namespace or role check failure,
-<code>FailedPrecondition</code> for a locked config/namespace, and <code>InvalidArgument</code> for a
-value that fails the namespace's attached JSON Schema. See
+Every error that has an etcd equivalent is returned as etcd's own canonical
+value (<code>go.etcd.io/etcd/api/v3/v3rpc/rpctypes</code>), byte for byte. <code>clientv3</code>
+recognises server errors by their exact message, so this is what makes
+<code>errors.Is(err, rpctypes.ErrPermissionDenied)</code>, <code>rpctypes.ErrLeaseNotFound</code>
+and friends work, and what drives its automatic re-login. Details such as the
+namespace or lease ID are written to the server log, not sent to the client.</p>
+<table>
+<thead>
+<tr>
+<th>Condition</th>
+<th>gRPC code</th>
+<th>Message</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Login with a wrong user name or token</td>
+<td><code>InvalidArgument</code></td>
+<td><code>etcdserver: authentication failed, invalid user ID or password</code></td>
+</tr>
+<tr>
+<td>Invalid or expired token on a call</td>
+<td><code>Unauthenticated</code></td>
+<td><code>etcdserver: invalid auth token</code> — <code>clientv3</code> logs in again on its own</td>
+</tr>
+<tr>
+<td>No credentials at all (auth enabled)</td>
+<td><code>InvalidArgument</code></td>
+<td><code>etcdserver: user name is empty</code> — <code>clientv3</code> logs in again if it holds credentials</td>
+</tr>
+<tr>
+<td>Namespace outside the token's scope, a range spanning namespaces with a scoped token, a write with a reader token</td>
+<td><code>PermissionDenied</code></td>
+<td><code>etcdserver: permission denied</code></td>
+</tr>
+<tr>
+<td>Empty key on <code>Range</code> / <code>Put</code> / <code>DeleteRange</code> (also inside <code>Txn</code>)</td>
+<td><code>InvalidArgument</code></td>
+<td><code>etcdserver: key is not provided</code></td>
+</tr>
+<tr>
+<td>Unknown or expired lease</td>
+<td><code>NotFound</code></td>
+<td><code>etcdserver: requested lease not found</code></td>
+</tr>
+<tr>
+<td><code>LeaseGrant</code> with an ID already in use</td>
+<td><code>FailedPrecondition</code></td>
+<td><code>etcdserver: lease already exists</code></td>
+</tr>
+</tbody>
+</table>
+<p>Elara-specific conditions have no etcd equivalent and keep their own messages:
+a malformed <code>authorization: Bearer</code> header (<code>Unauthenticated</code>), a key that does
+not name a namespace (<code>InvalidArgument</code>), a locked config or namespace
+(<code>FailedPrecondition</code>), a value that fails the namespace's JSON Schema
+(<code>InvalidArgument</code>), and a non-positive lease TTL (<code>OutOfRange</code>; etcd would
+raise it to its minimum instead). See
 <a href="../errors-catalog/">Reference → Errors catalog</a> for the full domain-error
 mapping.</p>
 
