@@ -278,8 +278,10 @@ func (s *WatchServer) createWatcher(
 ) (*watcher, error) {
 	keys, ok := parseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
+		bound, value := rejectedBound(req.GetKey(), req.GetRangeEnd())
+
 		return nil, &watchRejectedError{
-			err: status.Errorf(codes.InvalidArgument, "invalid watch key: %q", string(req.GetKey())),
+			err: status.Errorf(codes.InvalidArgument, "invalid watch %s: %q", bound, string(value)),
 		}
 	}
 
