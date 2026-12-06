@@ -1,6 +1,7 @@
 package conformance_test
 
 import (
+	"slices"
 	"time"
 
 	pb "go.etcd.io/etcd/api/v3/etcdserverpb"
@@ -78,7 +79,10 @@ func (e *env) timeToLive(step string, id clientv3.LeaseID) {
 	switch {
 	case resp.TTL == -1:
 		o.Remaining = "expired"
-	case resp.TTL > 0 && resp.TTL <= resp.GrantedTTL:
+	// 0 is live too: a server may round the remaining time down, and the
+	// sub-second remainder of a just-renewed short lease is timing, not
+	// semantics (-1 is the expired answer).
+	case resp.TTL >= 0 && resp.TTL <= resp.GrantedTTL:
 		o.Remaining = "live"
 	default:
 		o.Remaining = time.Duration(resp.TTL * int64(time.Second)).String()
@@ -87,6 +91,9 @@ func (e *env) timeToLive(step string, id clientv3.LeaseID) {
 	for _, k := range resp.Keys {
 		o.Keys = append(o.Keys, string(k))
 	}
+
+	// etcd returns attached keys in map order: the set is the contract.
+	slices.Sort(o.Keys)
 
 	e.record(step, o)
 }
@@ -163,16 +170,36 @@ func leaseScenarios() []scenario {
 			e.revoke("revoke_again", id)
 			e.leaseList("leases_after_revoke")
 		}},
+		{name: "lease_revoke_watch", run: func(e *env) {
+			id := e.grant("grant", leaseTTL)
+			e.mustPut("/conf/lease/a", "a", clientv3.WithLease(id))
+			e.mustPut("/conf/lease/b", "b", clientv3.WithLease(id))
+			wch := e.watch(e.ctx, "create", "/conf/lease/", clientv3.WithPrefix(), clientv3.WithPrevKV())
+			e.revoke("revoke", id)
+			e.sync("events", wch, "/conf/lease/~sentinel", "DELETE")
+		}},
 		{name: "lease_expiry", run: func(e *env) {
 			id := e.grant("grant", expiryTTL)
+			granted := time.Now()
+
 			e.put("put_with_lease", "/conf/lease/exp", "x", clientv3.WithLease(id))
+			wch := e.watch(e.ctx, "create", "/conf/lease/", clientv3.WithPrefix(), clientv3.WithPrevKV())
+			e.get("before_expiry", "/conf/lease/exp")
 
-			// etcd's lessor checks expiry every 500ms and the revoke then goes
-			// through raft; Elara's harness sweeps every 20ms.
-			time.Sleep(time.Duration(expiryTTL)*time.Second + 2*time.Second)
+			// Poll until the key is gone. "early" catches a lease that expires
+			// before its TTL (measured from the grant response, which is after
+			// the server's own grant time, so the margin only covers clock
+			// granularity).
+			expired := e.poll(func() bool {
+				resp, err := e.cli.Get(e.ctx, "/conf/lease/exp", clientv3.WithCountOnly())
 
-			e.get("after_expiry", "/conf/lease/exp")
+				return err == nil && resp.Count == 0
+			})
+			early := time.Since(granted) < time.Duration(expiryTTL)*time.Second-200*time.Millisecond
+			e.record("expiry", map[string]bool{"expired": expired, "early": early})
+
 			e.timeToLive("ttl_after_expiry", id)
+			e.sync("events", wch, "/conf/lease/~sentinel", "DELETE")
 		}},
 		{name: "lease_errors", run: func(e *env) {
 			e.revoke("revoke_missing", missingLease)

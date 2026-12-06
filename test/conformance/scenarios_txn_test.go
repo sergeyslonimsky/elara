@@ -62,6 +62,62 @@ func txnScenarios() []scenario {
 				nil)
 			e.get("after_nested", "/conf/txn/n")
 		}},
+		{name: "txn_compares", run: func(e *env) {
+			id := e.grant("grant", leaseTTL)
+			e.mustPut("/conf/txn/k", "v1")                        // +1
+			e.mustPut("/conf/txn/k", "v2")                        // +2
+			e.mustPut("/conf/txn/l", "l", clientv3.WithLease(id)) // +3
+
+			k, l, none := "/conf/txn/k", "/conf/txn/l", "/conf/txn/none"
+			get := []clientv3.Op{clientv3.OpGet(k)}
+			cases := []struct {
+				step string
+				cmp  clientv3.Cmp
+			}{
+				{"lease_equal", clientv3.Compare(clientv3.LeaseValue(l), "=", id)},
+				{"lease_not_equal", clientv3.Compare(clientv3.LeaseValue(l), "!=", id)},
+				{"lease_zero_unleased_key", clientv3.Compare(clientv3.LeaseValue(k), "=", clientv3.NoLease)},
+				{"value_not_equal", clientv3.Compare(clientv3.Value(k), "!=", "v1")},
+				{"value_greater", clientv3.Compare(clientv3.Value(k), ">", "v1")},
+				{"mod_less", clientv3.Compare(clientv3.ModRevision(k), "<", e.rev(3))},
+				{"mod_greater", clientv3.Compare(clientv3.ModRevision(k), ">", e.rev(2))},
+				{"mod_not_equal", clientv3.Compare(clientv3.ModRevision(k), "!=", e.rev(2))},
+				{"create_less", clientv3.Compare(clientv3.CreateRevision(k), "<", e.rev(2))},
+				{"create_greater", clientv3.Compare(clientv3.CreateRevision(k), ">", e.rev(1))},
+				{"version_equal", clientv3.Compare(clientv3.Version(k), "=", 2)},
+				{"version_less", clientv3.Compare(clientv3.Version(k), "<", 2)},
+				{"missing_version_zero", clientv3.Compare(clientv3.Version(none), "=", 0)},
+				{"missing_mod_zero", clientv3.Compare(clientv3.ModRevision(none), "=", 0)},
+				{"missing_create_greater", clientv3.Compare(clientv3.CreateRevision(none), ">", 0)},
+				{"missing_lease_zero", clientv3.Compare(clientv3.LeaseValue(none), "=", clientv3.NoLease)},
+				{"missing_value_equal_empty", clientv3.Compare(clientv3.Value(none), "=", "")},
+			}
+
+			for _, c := range cases {
+				e.txn(c.step, []clientv3.Cmp{c.cmp}, get, nil)
+			}
+
+			e.txn("failing_compare_empty_else",
+				[]clientv3.Cmp{clientv3.Compare(clientv3.Value(k), "=", "nope")},
+				[]clientv3.Op{clientv3.OpPut(k, "never")},
+				nil)
+			e.txn("multiple_compares_one_false",
+				[]clientv3.Cmp{
+					clientv3.Compare(clientv3.Value(k), "=", "v2"),
+					clientv3.Compare(clientv3.Version(k), "=", 1),
+				},
+				get,
+				[]clientv3.Op{clientv3.OpGet(l)})
+			e.txn("nested_txn_failure_branch",
+				nil,
+				[]clientv3.Op{clientv3.OpTxn(
+					[]clientv3.Cmp{clientv3.Compare(clientv3.Value(k), "=", "nope")},
+					nil,
+					[]clientv3.Op{clientv3.OpGet(k)},
+				)},
+				nil)
+			e.get("final", "/conf/txn/", clientv3.WithPrefix())
+		}},
 		{name: "txn_errors", run: func(e *env) {
 			e.txn("duplicate_put",
 				nil,

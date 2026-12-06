@@ -1,25 +1,65 @@
 package conformance_test
 
 import (
+	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
+// goldenEnv names a file; when set, every differing step appends a
+// tab-separated line "server, scenario/step, Go string literal of Elara's
+// observation" to it — the value an allowlist entry pins. Use it to (re)build
+// entries after an intended change:
+//
+//	CONFORMANCE_GOLDEN=/tmp/golden.tsv go test -count=1 ./...
+const goldenEnv = "CONFORMANCE_GOLDEN"
+
+var goldenMu sync.Mutex
+
+func writeGolden(t *testing.T, srv server, key, elara string) {
+	t.Helper()
+
+	path := os.Getenv(goldenEnv)
+	if path == "" {
+		return
+	}
+
+	goldenMu.Lock()
+	defer goldenMu.Unlock()
+
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+
+	_, err = fmt.Fprintf(f, "%s\t%s\t%s\n", srv, key, strconv.Quote(elara))
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+}
+
 // scenario is one clientv3 script. run must be deterministic and must only
-// record observations — it runs once per server and the two observation
-// lists are compared step by step.
+// record observations — it runs once per server and the observation lists
+// are compared step by step.
 type scenario struct {
 	name string
-	run  func(e *env)
+	// noAuth skips the auth-enabled Elara variant (APIs whose behaviour under
+	// the token interceptor is not a wire-conformance question).
+	noAuth bool
+	run    func(e *env)
 }
 
 // allScenarios is the full table, grouped by API area in scenarios_*_test.go.
 func allScenarios() []scenario {
-	groups := [][]scenario{kvScenarios(), txnScenarios(), leaseScenarios(), watchScenarios(), miscScenarios()}
+	groups := [][]scenario{
+		kvScenarios(), kvOptionScenarios(), namespaceScenarios(),
+		txnScenarios(), leaseScenarios(), watchScenarios(),
+		concurrencyScenarios(), miscScenarios(),
+	}
 
 	var n int
 	for _, g := range groups {
@@ -34,9 +74,11 @@ func allScenarios() []scenario {
 	return out
 }
 
-// TestConformance runs every scenario against a fresh embedded etcd and a
-// fresh Elara and requires identical normalised observations, except where
-// the allowlist says otherwise.
+// TestConformance runs every scenario against a fresh embedded etcd, a fresh
+// Elara without client auth and (unless noAuth) a fresh Elara with the
+// production auth interceptor and a wildcard writer token, and requires each
+// Elara variant's normalised observations to equal etcd's, except where the
+// allowlist pins a known difference.
 func TestConformance(t *testing.T) {
 	t.Parallel()
 
@@ -62,16 +104,20 @@ func TestConformance(t *testing.T) {
 		defer mu.Unlock()
 
 		for key := range allowlist {
-			scenarioName, _, _ := strings.Cut(key, "/")
+			_, plain, _ := strings.Cut(key, ":")
+			if !strings.Contains(key, ":") {
+				plain = key
+			}
+
+			scenarioName, _, _ := strings.Cut(plain, "/")
 			if !ran[scenarioName] {
-				// Filtered out with -run, or misspelt; a misspelt scenario
-				// is caught by the names check below.
+				// Filtered out with -run, or misspelt.
 				assert.Truef(t, names[scenarioName], "allowlist entry %q names no scenario", key)
 
 				continue
 			}
 
-			assert.Truef(t, seen[key], "allowlist entry %q matches no scenario step: remove or rename it", key)
+			assert.Truef(t, seen[key], "allowlist entry %q matches no compared step: remove or rename it", key)
 		}
 	})
 
@@ -79,33 +125,67 @@ func TestConformance(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			t.Parallel()
 
+			type side struct {
+				srv server
+				cli *clientv3.Client
+			}
+
 			elaraCli := startElara(t)
 			etcdCli := startEtcd(t)
 			mirrorFixture(t, elaraCli, etcdCli)
 
+			sides := []side{{serverElara, elaraCli}}
+			if !sc.noAuth {
+				sides = append(sides, side{serverElaraAuth, startElaraAuth(t)})
+			}
+
 			etcdEnv := newEnv(t, serverEtcd, etcdCli)
 			sc.run(etcdEnv)
 
-			elaraEnv := newEnv(t, serverElara, elaraCli)
-			sc.run(elaraEnv)
+			for _, sd := range sides {
+				elaraEnv := newEnv(t, sd.srv, sd.cli)
+				sc.run(elaraEnv)
 
-			steps := mergeSteps(etcdEnv.obs, elaraEnv.obs)
+				steps := mergeSteps(etcdEnv.obs, elaraEnv.obs)
 
-			mu.Lock()
-			ran[sc.name] = true
-			for _, s := range steps {
-				seen[sc.name+"/"+s.step] = true
-			}
-			mu.Unlock()
+				mu.Lock()
+				ran[sc.name] = true
+				for _, s := range steps {
+					key := sc.name + "/" + s.step
+					seen[key] = true
+					seen[string(sd.srv)+":"+key] = true
+				}
+				mu.Unlock()
 
-			for _, s := range steps {
-				t.Run(s.step, func(t *testing.T) {
+				t.Run(string(sd.srv), func(t *testing.T) {
 					t.Parallel()
 
-					compareStep(t, sc.name+"/"+s.step, s.etcd, s.elara)
+					for _, s := range steps {
+						t.Run(s.step, func(t *testing.T) {
+							t.Parallel()
+
+							compareStep(t, sd.srv, sc.name+"/"+s.step, s.etcd, s.elara)
+						})
+					}
 				})
 			}
 		})
+	}
+}
+
+// TestAllowlistPinned keeps the allowlist and testdata/pinned.json in step:
+// every entry pins an answer and every pinned answer belongs to an entry.
+func TestAllowlistPinned(t *testing.T) {
+	t.Parallel()
+
+	for key := range allowlist {
+		_, ok := pinned[key]
+		assert.Truef(t, ok, "allowlist entry %q has no pinned Elara answer in testdata/pinned.json", key)
+	}
+
+	for key := range pinned {
+		_, ok := allowlist[key]
+		assert.Truef(t, ok, "pinned answer %q has no allowlist entry", key)
 	}
 }
 
@@ -148,28 +228,53 @@ func mergeSteps(etcdObs, elaraObs []observation) []stepPair {
 	return out
 }
 
+// lookup finds the allowlist entry for a step on a server variant: a
+// variant-specific entry ("elara_auth:scenario/step") wins over the shared one.
+func lookup(srv server, key string) (expectedDiff, string, bool) {
+	if exp, ok := allowlist[string(srv)+":"+key]; ok {
+		return exp, string(srv) + ":" + key, true
+	}
+
+	exp, ok := allowlist[key]
+
+	return exp, key, ok
+}
+
 // compareStep applies the allowlist to one step:
 //   - equal and not listed: pass;
 //   - different and not listed: fail;
-//   - different and listed: pass (deliberate) or skip with the gap reason;
+//   - listed: Elara must answer exactly the pinned value — a different answer
+//     fails ("difference changed"), so an entry never hides a new regression
+//     at the same step; then pass (deliberate) or skip with the gap reason;
 //   - equal but listed: fail — the expected difference did not occur, so the
 //     entry is stale (typically: a gap was fixed) and must be removed.
-func compareStep(t *testing.T, key, etcd, elara string) {
+func compareStep(t *testing.T, srv server, key, etcd, elara string) {
 	t.Helper()
 
-	exp, listed := allowlist[key]
+	exp, entry, listed := lookup(srv, key)
+
+	if etcd != elara {
+		writeGolden(t, srv, key, elara)
+	}
 
 	if etcd == elara {
 		if listed {
 			t.Errorf("expected difference did not occur — allowlist entry %q (%s) is stale, remove it\n"+
-				"both servers: %s", key, exp.kind, etcd)
+				"both servers: %s", entry, exp.kind, etcd)
 		}
 
 		return
 	}
 
 	if !listed {
-		t.Errorf("Elara differs from etcd (not on the allowlist)\netcd:  %s\nelara: %s", etcd, elara)
+		t.Errorf("%s differs from etcd (not on the allowlist)\netcd:  %s\nelara: %s", srv, etcd, elara)
+
+		return
+	}
+
+	if want := pinned[entry]; elara != want {
+		t.Errorf("difference changed — allowlist entry %q pins a different Elara answer\n"+
+			"etcd:   %s\npinned: %s\nelara:  %s", entry, etcd, want, elara)
 
 		return
 	}

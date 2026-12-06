@@ -83,6 +83,13 @@ linters:
           - goconst
           - gochecknoglobals
           - mnd
+      # test/conformance is a separate Go module (it pulls in the etcd server,
+      # which the main module must not depend on) and builds against this
+      # checkout through a local `replace … => ../..`. Only its go.mod is
+      # exempt; the root module's replace rules stay strict.
+      - path: ^test/conformance/go\.mod$
+        linters:
+          - gomoddirectives
       # pkg/bbolt is a generic transaction-orchestration library (extract-ready).
       # Returning interfaces from constructors / getters is the core design;
       # named returns in runTx are required by the defer-based rollback path.
@@ -95,12 +102,6 @@ linters:
       - web/
 
   settings:
-    # test/conformance is a separate Go module (it pulls in the etcd server,
-    # which the main module must not depend on) and builds against this
-    # checkout through `replace github.com/sergeyslonimsky/elara => ../..`.
-    gomoddirectives:
-      replace-local: true
-
     # depguard locks in DDD-layering invariants that are currently clean.
     # Add new rules as more layers are refactored to respect their seam.
     depguard:
