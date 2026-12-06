@@ -35,7 +35,7 @@ underlying domain fields this maps to.
 
 | RPC | Support | Notes |
 |---|---|---|
-| `Watch` | ✅ Full | Bidirectional streaming, `CreateRequest`/`CancelRequest`, `StartRevision` for resumable watches (history replay then live), `PrevKv`. See [Watch & Revisions](../concepts/watch-revisions.md). |
+| `Watch` | ✅ Full | Bidirectional streaming, `CreateRequest`/`CancelRequest`, `StartRevision` for resumable watches (history replay then live), `PrevKv`, `filters` (`NOPUT`/`NODELETE`, applied to replayed and live events). See [Watch & Revisions](../concepts/watch-revisions.md). |
 
 ### Maintenance (`maintenance_server.go`)
 
