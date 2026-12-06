@@ -169,3 +169,67 @@ func TestRepository_RangeQuery_HistoricalAcrossNamespaces(t *testing.T) {
 	require.NotEmpty(t, got)
 	assert.Equal(t, []byte("v"), got[0].Value, "the value as of the revision")
 }
+
+func TestRepository_DeleteRangeKeys_LockOnlyWhereKeysAreTouched(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		keys        domain.KeyRange
+		errIs       error
+		wantDeleted []string
+	}{
+		{
+			// "/ns" decodes to namespace ns, but the range only reaches
+			// "/ns-x/…", which sorts below "/ns/".
+			name:        "range from a bare locked namespace reaching only its sibling",
+			keys:        domaintest.KeyRange([]byte("/ns"), []byte("/ns/")),
+			wantDeleted: []string{"/ns-x/k", "/ns-x/z"},
+		},
+		{
+			name:  "range reaching a key of the locked namespace",
+			keys:  domaintest.KeyRange([]byte("/ns"), []byte("/ns/b")),
+			errIs: domain.ErrNamespaceLocked,
+		},
+		{
+			name:  "range confined to the locked namespace and holding no key",
+			keys:  domaintest.KeyRange([]byte("/ns/x"), []byte("/ns/y")),
+			errIs: domain.ErrNamespaceLocked,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo, nsr, _ := newRepo(t)
+			ctx := t.Context()
+
+			for _, ns := range []string{"ns", "ns-x"} {
+				seedNamespace(t, nsr, ns)
+
+				for _, path := range []string{"/a", "/k", "/z"} {
+					if ns == "ns-x" && path == "/a" {
+						continue
+					}
+
+					_, _, err := repo.PutKey(ctx, ns, path, []byte("v"), domain.LeaseAssignment{})
+					require.NoError(t, err)
+				}
+			}
+
+			require.NoError(t, nsr.LockNamespace(ctx, "ns"))
+
+			deleted, _, err := repo.DeleteRangeKeys(ctx, tt.keys, false)
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
+				assert.Empty(t, deleted)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantDeleted, etcdKeys(deleted))
+		})
+	}
+}
