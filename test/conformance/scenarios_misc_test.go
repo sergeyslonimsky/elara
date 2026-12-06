@@ -34,14 +34,16 @@ func miscScenarios() []scenario {
 			e.mustPut("/conf/c/k", "v3") // +3
 
 			_, err := e.cli.Compact(e.ctx, e.rev(2))
-			e.record("compact", errObs(err))
+			e.record("compact", map[string]string{"err": errObs(err)})
 
 			e.get("get_compacted_rev", "/conf/c/k", clientv3.WithRev(e.rev(1)))
 			e.get("get_at_compact_rev", "/conf/c/k", clientv3.WithRev(e.rev(2)))
 			wch := e.watch(e.ctx, "watch_from_compacted_rev", "/conf/c/k", clientv3.WithRev(e.rev(1)))
-			e.drain("watch_from_compacted_rev_events", wch, watchQuiet)
+			// etcd cancels the watch (the channel closes); otherwise the
+			// sentinel ends the read.
+			e.sync("watch_from_compacted_rev_events", wch, "/conf/c/k", "DELETE")
 		}},
-		{name: "maintenance", run: func(e *env) {
+		{name: "maintenance", noAuth: true, run: func(e *env) {
 			endpoint := e.cli.Endpoints()[0]
 
 			st, err := e.cli.Status(e.ctx, endpoint)
@@ -75,7 +77,7 @@ func miscScenarios() []scenario {
 				e.record("member_list", o)
 			}
 		}},
-		{name: "auth_api", run: func(e *env) {
+		{name: "auth_api", noAuth: true, run: func(e *env) {
 			st, err := e.cli.AuthStatus(e.ctx)
 			if err != nil {
 				e.record("auth_status", map[string]string{"err": errObs(err)})

@@ -30,6 +30,13 @@ test-integration:
 .PHONY: test-all
 test-all: test-react test-integration
 
+# Differential etcd conformance (separate module under test/conformance):
+# the same clientv3 scenarios against an embedded etcd and Elara. Needs
+# web/dist like any build of the main module.
+.PHONY: conformance
+conformance:
+	@cd test/conformance && go vet ./... && golangci-lint run ./... && go test -race -count=1 ./...
+
 .PHONY: test-react
 test-react:
 	@npm --prefix ./web run test

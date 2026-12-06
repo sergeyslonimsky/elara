@@ -18,13 +18,13 @@ import (
 )
 
 const (
-	// watchQuiet is how long a watch must stay silent before a drain decides
-	// no more responses are coming.
-	watchQuiet = 400 * time.Millisecond
-	// watchMax caps a single drain so a chatty watch cannot hang a scenario.
-	watchMax = 5 * time.Second
-	// createdTimeout bounds the wait for a watch's created (or refused) response.
-	createdTimeout = 3 * time.Second
+	// syncTimeout bounds every wait for an expected server reaction (a
+	// sentinel event, a created response, a progress notification, a lease
+	// expiry). It is a ceiling, never a pause: waits end as soon as the
+	// awaited thing happens.
+	syncTimeout = 10 * time.Second
+	// pollInterval is the step of the deadline-bounded polling loops.
+	pollInterval = 25 * time.Millisecond
 )
 
 // observation is one named, normalised result of a scenario step. Value is a
@@ -39,18 +39,20 @@ type observation struct {
 // normalisation state for that run.
 //
 // Scenarios never assert; they record observations and the runner compares
-// the two sides. Revisions are reported relative to base (the store revision
-// when the scenario started), lease IDs as L1, L2, … in order of first
-// appearance, so differences in absolute numbers between the servers vanish.
+// the sides. Revisions are reported relative to base (the store revision when
+// the scenario started), lease IDs as L1, L2, … in order of first appearance,
+// so differences in absolute numbers between the servers vanish.
 type env struct {
 	t *testing.T
-	// ctx is t.Context(), kept as a field because every scenario line uses it.
+	// ctx is t.Context(), kept as a field because nearly every scenario line
+	// uses it.
 	ctx    context.Context //nolint:containedctx // same lifetime as env: one scenario run
 	cli    *clientv3.Client
 	server server
 	base   int64
 	leases map[clientv3.LeaseID]string
 	obs    []observation
+	steps  map[string]bool
 }
 
 func newEnv(t *testing.T, srv server, cli *clientv3.Client) *env {
@@ -66,29 +68,133 @@ func newEnv(t *testing.T, srv server, cli *clientv3.Client) *env {
 		server: srv,
 		base:   resp.Header.GetRevision(),
 		leases: map[clientv3.LeaseID]string{},
+		steps:  map[string]bool{},
 	}
 }
 
-// record stores v under step. A step name must be unique within a scenario.
+// facetOf maps a JSON field name to the facet it is recorded under. Every
+// recorded value is split into up to four steps so a known difference in one
+// aspect does not mask the rest:
+//   - "<step>" — everything not listed here;
+//   - "<step>.revs" — revision fields (rev, create, mod, compactRev);
+//   - "<step>.count" — count and more;
+//   - "<step>.ids" — raw watch IDs.
+var facetOf = map[string]string{
+	"rev": ".revs", "create": ".revs", "mod": ".revs", "compactRev": ".revs",
+	"count": ".count", "more": ".count",
+	"watchId": ".ids",
+}
+
+// facetOrder fixes the order facets are recorded in.
+var facetOrder = []string{".revs", ".count", ".ids"}
+
+// record stores v under step (split into facets). A step name must be unique
+// within a scenario.
 func (e *env) record(step string, v any) {
 	e.t.Helper()
 
 	b, err := json.Marshal(v)
 	require.NoError(e.t, err)
 
-	for _, o := range e.obs {
-		require.NotEqualf(e.t, step, o.step, "duplicate step %q", step)
+	var tree any
+	require.NoError(e.t, json.Unmarshal(b, &tree))
+
+	main, facets := splitFacets(tree)
+
+	e.add(step, main)
+
+	for _, suffix := range facetOrder {
+		if f, ok := facets[suffix]; ok {
+			e.add(step+suffix, f)
+		}
 	}
+}
+
+func (e *env) add(step string, v any) {
+	e.t.Helper()
+
+	require.Falsef(e.t, e.steps[step], "duplicate step %q", step)
+	e.steps[step] = true
+
+	b, err := json.Marshal(v)
+	require.NoError(e.t, err)
 
 	e.obs = append(e.obs, observation{step: step, value: string(b)})
+}
+
+// splitFacets separates facet fields from the rest of a JSON tree, keeping
+// their position (map keys, array indexes) so each facet stays readable. A
+// facet with no fields at all is absent from the returned map.
+func splitFacets(v any) (any, map[string]any) {
+	switch x := v.(type) {
+	case map[string]any:
+		main := map[string]any{}
+		facets := map[string]map[string]any{}
+
+		put := func(suffix, k string, val any) {
+			if facets[suffix] == nil {
+				facets[suffix] = map[string]any{}
+			}
+
+			facets[suffix][k] = val
+		}
+
+		for k, child := range x {
+			if suffix, ok := facetOf[k]; ok {
+				put(suffix, k, child)
+
+				continue
+			}
+
+			m, sub := splitFacets(child)
+			main[k] = m
+
+			for suffix, f := range sub {
+				put(suffix, k, f)
+			}
+		}
+
+		out := make(map[string]any, len(facets))
+		for suffix, f := range facets {
+			out[suffix] = f
+		}
+
+		return main, out
+	case []any:
+		main := make([]any, len(x))
+		facets := map[string][]any{}
+
+		for i, child := range x {
+			m, sub := splitFacets(child)
+			main[i] = m
+
+			for suffix, f := range sub {
+				if facets[suffix] == nil {
+					facets[suffix] = make([]any, len(x))
+				}
+
+				facets[suffix][i] = f
+			}
+		}
+
+		out := make(map[string]any, len(facets))
+		for suffix, f := range facets {
+			out[suffix] = f
+		}
+
+		return main, out
+	default:
+		return v, nil
+	}
 }
 
 // rev returns the absolute revision n writes after the scenario baseline.
 func (e *env) rev(n int64) int64 { return e.base + n }
 
-// normRev renders an absolute revision relative to the baseline: "0" for the
-// zero revision (absent), "pre" for anything at or before the baseline (seed
-// data, whose absolute revision differs between servers), "+N" otherwise.
+// normRev renders a key's create/mod revision relative to the baseline: "0"
+// for the zero revision (absent), "pre" for anything at or before the
+// baseline (seed data, whose absolute revisions and write order differ
+// between servers), "+N" otherwise.
 func (e *env) normRev(r int64) string {
 	switch {
 	case r == 0:
@@ -100,15 +206,14 @@ func (e *env) normRev(r int64) string {
 	}
 }
 
-// headerRev is normRev for a response header revision, which may legitimately
-// equal the baseline ("+0").
+// headerRev is normRev for a response header, where the baseline itself is a
+// meaningful answer ("+0": nothing written since the scenario started).
 func (e *env) headerRev(h *pb.ResponseHeader) string {
-	r := h.GetRevision()
-	if r == e.base {
+	if r := h.GetRevision(); r == e.base {
 		return "+0"
 	}
 
-	return e.normRev(r)
+	return e.normRev(h.GetRevision())
 }
 
 func (e *env) leaseName(id clientv3.LeaseID) string {
@@ -182,7 +287,7 @@ type rangeObs struct {
 	Rev   string   `json:"rev,omitempty"`
 	Kvs   []*kvObs `json:"kvs,omitempty"`
 	More  bool     `json:"more,omitempty"`
-	Count int64    `json:"count"`
+	Count int64    `json:"count,omitempty"`
 }
 
 func (e *env) rangeResp(r *pb.RangeResponse) rangeObs {
@@ -218,7 +323,12 @@ type txnObs struct {
 }
 
 func (e *env) txnResp(r *pb.TxnResponse) txnObs {
-	out := txnObs{Rev: e.headerRev(r.GetHeader()), Succeeded: r.GetSucceeded()}
+	out := txnObs{Succeeded: r.GetSucceeded()}
+	if r.GetHeader() != nil {
+		out.Rev = e.headerRev(r.GetHeader())
+	} else {
+		out.Rev = "no header"
+	}
 
 	for _, op := range r.GetResponses() {
 		switch {
@@ -301,119 +411,31 @@ func (e *env) mustPut(key, val string, opts ...clientv3.OpOption) {
 	require.NoErrorf(e.t, err, "%s: setup put %q", e.server, key)
 }
 
-type eventObs struct {
-	Type   string `json:"type"`
-	Kv     *kvObs `json:"kv"`
-	PrevKv *kvObs `json:"prevKv,omitempty"`
-}
-
-// watchObs is the flattened content of every response a watch delivered in a
-// drain window. Events are flattened because servers may batch them into
-// responses differently, which is not observable through the etcd contract.
-type watchObs struct {
-	Created      bool       `json:"created,omitempty"`
-	Canceled     bool       `json:"canceled,omitempty"`
-	CancelReason string     `json:"cancelReason,omitempty"`
-	CompactRev   string     `json:"compactRev,omitempty"`
-	Err          string     `json:"err,omitempty"`
-	Progress     bool       `json:"progress,omitempty"`
-	ProgressRev  string     `json:"progressRev,omitempty"`
-	Events       []eventObs `json:"events,omitempty"`
-	Closed       bool       `json:"closed,omitempty"`
-	TimedOut     bool       `json:"timedOut,omitempty"`
-}
-
-func (e *env) addWatchResp(o *watchObs, r *clientv3.WatchResponse) {
-	if r.Created {
-		o.Created = true
-	}
-
-	if r.Canceled {
-		o.Canceled = true
-		o.CancelReason = r.CancelReason
-	}
-
-	if r.CompactRevision != 0 {
-		o.CompactRev = e.normRev(r.CompactRevision)
-	}
-
-	if err := r.Err(); err != nil {
-		o.Err = errObs(err)
-	}
-
-	if r.IsProgressNotify() {
-		o.Progress = true
-		o.ProgressRev = e.headerRev(r.Header)
-	}
-
-	for _, ev := range r.Events {
-		o.Events = append(o.Events, eventObs{
-			Type:   ev.GetType().String(),
-			Kv:     e.kv(ev.GetKv()),
-			PrevKv: e.kv(ev.GetPrevKv()),
-		})
-	}
-}
-
-// watch opens a watch with a created notification and records the first
-// response under step (normally {created:true}; a refused watch shows up here
-// as canceled). Waiting for the created response guarantees later writes are
-// seen by the watch.
-func (e *env) watch(
-	ctx context.Context,
-	step, key string,
-	opts ...clientv3.OpOption,
-) clientv3.WatchChan {
+func (e *env) mustDelete(key string, opts ...clientv3.OpOption) {
 	e.t.Helper()
 
-	wch := e.cli.Watch(ctx, key, append(opts, clientv3.WithCreatedNotify())...)
-
-	var o watchObs
-
-	select {
-	case r, ok := <-wch:
-		if !ok {
-			o.Closed = true
-
-			break
-		}
-
-		e.addWatchResp(&o, &r)
-	case <-time.After(createdTimeout):
-		o.TimedOut = true
-	}
-
-	e.record(step, o)
-
-	return wch
+	_, err := e.cli.Delete(e.ctx, key, opts...)
+	require.NoErrorf(e.t, err, "%s: setup delete %q", e.server, key)
 }
 
-// drain collects watch responses until the watch stays quiet for quiet (or
-// the channel closes) and records them under step.
-func (e *env) drain(step string, wch clientv3.WatchChan, quiet time.Duration) {
-	e.t.Helper()
+// poll calls cond every pollInterval until it returns true or syncTimeout
+// passes, and reports whether cond became true.
+func (e *env) poll(cond func() bool) bool {
+	deadline := time.Now().Add(syncTimeout)
 
-	var o watchObs
-
-	deadline := time.After(watchMax)
-
-loop:
 	for {
+		if cond() {
+			return true
+		}
+
+		if time.Now().After(deadline) {
+			return false
+		}
+
 		select {
-		case r, ok := <-wch:
-			if !ok {
-				o.Closed = true
-
-				break loop
-			}
-
-			e.addWatchResp(&o, &r)
-		case <-time.After(quiet):
-			break loop
-		case <-deadline:
-			break loop
+		case <-e.ctx.Done():
+			return false
+		case <-time.After(pollInterval):
 		}
 	}
-
-	e.record(step, o)
 }

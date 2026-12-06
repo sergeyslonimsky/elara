@@ -171,6 +171,20 @@ jobs:
           cache: true
           cache-dependency-path: test/conformance/go.sum
 
+      - name: go mod verify
+        working-directory: test/conformance
+        run: go mod verify
+
+      - name: go mod tidy leaves go.mod/go.sum unchanged
+        working-directory: test/conformance
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+
+      - name: go vet
+        working-directory: test/conformance
+        run: go vet ./...
+
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
