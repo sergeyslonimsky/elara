@@ -17,7 +17,8 @@ import (
 const allNamespaces = "*"
 
 // Authorizer checks a principal's Scope. A nil principal means authentication
-// is disabled, and every check passes.
+// is disabled, and a bypass principal means authorization is disabled
+// (dangerously.skip.permissions); every check passes for both.
 type Authorizer struct{}
 
 func New() *Authorizer {
@@ -40,7 +41,7 @@ func (a *Authorizer) AuthorizeRange(
 		return a.AuthorizeNamespace(ctx, principal, ns, action)
 	}
 
-	if principal == nil {
+	if unrestricted(principal) {
 		return nil
 	}
 
@@ -61,7 +62,7 @@ func (a *Authorizer) AuthorizeNamespace(
 	namespace string,
 	action domain.Action,
 ) error {
-	if principal == nil || namespaceAllowed(principal.Scope, namespace, action) {
+	if unrestricted(principal) || namespaceAllowed(principal.Scope, namespace, action) {
 		return nil
 	}
 
@@ -72,11 +73,19 @@ func (a *Authorizer) AuthorizeNamespace(
 // namespace — for operations that are not scoped to one, such as granting a
 // lease.
 func (a *Authorizer) AuthorizeWriter(_ context.Context, principal *authctx.Principal) error {
-	if principal == nil || principal.Scope.Role == domain.RoleWriter {
+	if unrestricted(principal) || principal.Scope.Role == domain.RoleWriter {
 		return nil
 	}
 
 	return forbidden("operation requires a writer token")
+}
+
+// unrestricted reports whether no authorization applies to principal: auth is
+// disabled (nil), or permissions are skipped. The bypass principal carries
+// RoleAdmin, which the scope rules deliberately never treat as a writer, so it
+// has to be recognised by kind rather than by scope.
+func unrestricted(principal *authctx.Principal) bool {
+	return principal == nil || principal.Kind == authctx.PrincipalBypass
 }
 
 func namespaceAllowed(scope authctx.Scope, namespace string, action domain.Action) bool {
