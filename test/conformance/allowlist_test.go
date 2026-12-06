@@ -106,16 +106,6 @@ const (
 		"sends nothing"
 	gapFragment = "watch fragment is not applied: a response over the size limit is not " +
 		"split into fragment responses"
-	gapNsOrder = "a range spanning sibling namespaces is ordered by (namespace, path) " +
-		"instead of by key bytes: '/ns/a' sorts before '/ns-x/a' although '-' < '/'"
-	gapNsRange = "a range whose bounds lie in different namespaces covers the wrong keys: " +
-		"keys of namespaces between the bounds in byte order are missed ('/ns/' inside " +
-		"['/ns-x/', '/ns0/')) and keys outside the bounds are included ('/ns-x/*' in " +
-		"['/ns/x', '/ns0/'))"
-	gapNsDelete = "a DeleteRange whose bounds lie in different namespaces deletes nothing " +
-		"(['/ns-x/b', '/ns/b') must delete /ns-x/b and /ns/a)"
-	gapNsFollowUp = "follows from the cross-namespace DeleteRange gap: the keys it failed " +
-		"to delete are still there, and the later revisions shift by one"
 )
 
 func entries(kind diffKind, reason string, keys ...string) map[string]expectedDiff {
@@ -211,22 +201,6 @@ var allowlist = func() map[string]expectedDiff {
 			"watch_raw_cancel/cancel_unknown_then_create.revs"),
 		entries(gap, gapFragment+"; "+gapWatchSameRevision+"; "+gapWatchPrevKv,
 			"watch_raw_fragment/events", "watch_raw_fragment/events.revs"),
-		entries(gap, gapNsOrder,
-			"ns_ranges/bare_prefix", "ns_ranges/bare_prefix.revs",
-			"ns_ranges/from_bare_key", "ns_ranges/from_bare_key.revs"),
-		entries(gap, gapNsRange,
-			"ns_ranges/cross_namespace", "ns_ranges/cross_namespace.count", "ns_ranges/cross_namespace.revs",
-			"ns_ranges/sibling_to_sibling", "ns_ranges/sibling_to_sibling.count", "ns_ranges/sibling_to_sibling.revs",
-			"ns_ranges/inside_to_next_namespace", "ns_ranges/inside_to_next_namespace.count",
-			"ns_ranges/inside_to_next_namespace.revs"),
-		entries(gap, gapNsDelete, "ns_delete_ranges/cross_namespace", "ns_delete_ranges/cross_namespace.revs"),
-		entries(gap, gapNsFollowUp+"; "+gapNsOrder,
-			"ns_delete_ranges/after_cross", "ns_delete_ranges/after_cross.count", "ns_delete_ranges/after_cross.revs",
-			"ns_delete_ranges/after_bare_prefix", "ns_delete_ranges/after_bare_prefix.count",
-			"ns_delete_ranges/after_bare_prefix.revs", "ns_delete_ranges/bare_prefix.revs",
-			"ns_delete_ranges/slash_prefix", "ns_delete_ranges/slash_prefix.revs",
-			"ns_delete_ranges/after_slash_prefix", "ns_delete_ranges/after_slash_prefix.count",
-			"ns_delete_ranges/after_slash_prefix.revs"),
 	}
 
 	out := map[string]expectedDiff{}
