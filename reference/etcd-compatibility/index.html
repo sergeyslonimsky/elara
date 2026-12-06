@@ -1986,7 +1986,7 @@ underlying domain fields this maps to.</p>
 <tr>
 <td><code>Watch</code></td>
 <td>✅ Full</td>
-<td>Bidirectional streaming, <code>CreateRequest</code>/<code>CancelRequest</code>, <code>StartRevision</code> for resumable watches (history replay then live), <code>PrevKv</code>, <code>filters</code> (<code>NOPUT</code>/<code>NODELETE</code>, applied to replayed and live events). See <a href="../../concepts/watch-revisions/">Watch &amp; Revisions</a>.</td>
+<td>Bidirectional streaming, <code>CreateRequest</code>/<code>CancelRequest</code>, <code>StartRevision</code> for resumable watches (history replay then live), <code>PrevKv</code>, <code>filters</code> (<code>NOPUT</code>/<code>NODELETE</code>, applied to replayed and live events). A create request that is refused (out-of-scope key range, undecodable key) cancels only that watch, as etcd does — <code>Created</code> + <code>Canceled</code> with the error as <code>CancelReason</code> — and the stream with every other watch on it stays up. See <a href="../../concepts/watch-revisions/">Watch &amp; Revisions</a>.</td>
 </tr>
 </tbody>
 </table>
