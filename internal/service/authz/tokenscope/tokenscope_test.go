@@ -17,6 +17,15 @@ func scoped(role domain.Role, namespaces ...string) *authctx.Principal {
 	}
 }
 
+// bypass mirrors the principal the etcd interceptor injects under
+// dangerously.skip.permissions: wildcard scope with RoleAdmin.
+func bypass() *authctx.Principal {
+	return &authctx.Principal{
+		Kind:  authctx.PrincipalBypass,
+		Scope: authctx.Scope{Namespaces: []string{"*"}, Role: domain.RoleAdmin},
+	}
+}
+
 func TestAuthorizer_AuthorizeRange(t *testing.T) {
 	t.Parallel()
 
@@ -157,6 +166,25 @@ func TestAuthorizer_AuthorizeRange(t *testing.T) {
 			keys:   fullKeySpan,
 			action: domain.ActionWrite,
 		},
+		{
+			name:      "bypass principal writes full keyspace",
+			principal: bypass(),
+			keys:      fullKeySpan,
+			action:    domain.ActionWrite,
+		},
+		{
+			name:      "bypass principal writes single key",
+			principal: bypass(),
+			keys:      singleKey,
+			action:    domain.ActionWrite,
+		},
+		{
+			name:      "token with admin role cannot write",
+			principal: scoped(domain.RoleAdmin, "*"),
+			keys:      singleKey,
+			action:    domain.ActionWrite,
+			errIs:     domain.ErrForbidden,
+		},
 	}
 
 	for _, tt := range tests {
@@ -172,6 +200,82 @@ func TestAuthorizer_AuthorizeRange(t *testing.T) {
 			}
 
 			require.NoError(t, err)
+		})
+	}
+}
+
+func TestAuthorizer_AuthorizeNamespaceAndWriter(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		principal    *authctx.Principal
+		namespace    string
+		action       domain.Action
+		namespaceErr error
+		writerErr    error
+	}{
+		{
+			name:      "nil principal",
+			namespace: "ns",
+			action:    domain.ActionWrite,
+		},
+		{
+			name:      "bypass principal",
+			principal: bypass(),
+			namespace: "ns",
+			action:    domain.ActionWrite,
+		},
+		{
+			name:      "writer in scope",
+			principal: scoped(domain.RoleWriter, "ns"),
+			namespace: "ns",
+			action:    domain.ActionWrite,
+		},
+		{
+			name:         "writer out of scope",
+			principal:    scoped(domain.RoleWriter, "other"),
+			namespace:    "ns",
+			action:       domain.ActionRead,
+			namespaceErr: domain.ErrForbidden,
+		},
+		{
+			name:         "reader writing",
+			principal:    scoped(domain.RoleReader, "*"),
+			namespace:    "ns",
+			action:       domain.ActionWrite,
+			namespaceErr: domain.ErrForbidden,
+			writerErr:    domain.ErrForbidden,
+		},
+		{
+			name:         "token with admin role",
+			principal:    scoped(domain.RoleAdmin, "*"),
+			namespace:    "ns",
+			action:       domain.ActionWrite,
+			namespaceErr: domain.ErrForbidden,
+			writerErr:    domain.ErrForbidden,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			authz := tokenscope.New()
+
+			err := authz.AuthorizeNamespace(t.Context(), tt.principal, tt.namespace, tt.action)
+			if tt.namespaceErr != nil {
+				require.ErrorIs(t, err, tt.namespaceErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			err = authz.AuthorizeWriter(t.Context(), tt.principal)
+			if tt.writerErr != nil {
+				require.ErrorIs(t, err, tt.writerErr)
+			} else {
+				require.NoError(t, err)
+			}
 		})
 	}
 }
