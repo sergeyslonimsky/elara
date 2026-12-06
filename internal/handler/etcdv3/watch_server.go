@@ -85,11 +85,13 @@ type watcher struct {
 	// StartRevision replay alike, exactly as etcd does.
 	noPut, noDelete bool
 
-	// inScope reports whether the caller, as authenticated at creation time,
-	// may read a namespace. nil allows every namespace. Re-checked per event
-	// in matchesKey as defense-in-depth against the publisher-side subscribe
-	// filter drifting from the originally granted scope.
-	inScope func(namespace string) bool
+	// readable asks whether the caller, as authenticated at creation time, may
+	// read a key: nil if so, a domain.ErrForbidden refusal if not, any other
+	// error if the question could not be answered. Re-checked per event in
+	// matchesKey as defense-in-depth against the publisher-side subscribe
+	// filter drifting from the originally granted scope. Required: a watcher
+	// without it matches nothing.
+	readable func(ref domain.KeyRef) error
 
 	// tracked carries the connID this watcher was registered against, or "" if
 	// not tracked. release() is idempotent against this state — cleared after
@@ -112,6 +114,25 @@ type watchRejectedError struct {
 func (e *watchRejectedError) Error() string { return e.err.Error() }
 
 func (e *watchRejectedError) Unwrap() error { return e.err }
+
+// errNoReadScope is a watcher built without its per-event read check — a
+// wiring bug, treated like an authorizer that cannot answer.
+var errNoReadScope = errors.New("watcher has no read scope")
+
+// watchAuthzCancelReason is what a client sees when its watch is ended because
+// an event could not be authorized; the cause goes to the server log.
+const watchAuthzCancelReason = "etcdserver: watch cancelled: authorization unavailable"
+
+// watchAuthzError marks an event the server could not authorize — not a
+// refusal, which merely filters the event, but a failure to decide. It ends
+// that one watch.
+type watchAuthzError struct {
+	err error
+}
+
+func (e *watchAuthzError) Error() string { return "authorize watch event: " + e.err.Error() }
+
+func (e *watchAuthzError) Unwrap() error { return e.err }
 
 func (s *WatchServer) Watch(stream etcdserverpb.Watch_WatchServer) error {
 	ctx := stream.Context()
@@ -299,7 +320,7 @@ func (s *WatchServer) createWatcher(
 		noDelete:    noDelete,
 		cancel:      cancel,
 		unsubscribe: unsubscribe,
-		inScope:     s.readScope(ctx),
+		readable:    s.readScope(ctx),
 	}
 
 	s.trackWatcher(ctx, w, req)
@@ -383,12 +404,52 @@ func (s *WatchServer) trackWatcher(
 
 // readScope captures the caller's read scope for a watcher's per-event
 // re-check. The principal is the stream's, fixed for its lifetime.
-func (s *WatchServer) readScope(ctx context.Context) func(namespace string) bool {
+func (s *WatchServer) readScope(ctx context.Context) func(ref domain.KeyRef) error {
 	principal, _ := authctx.PrincipalFromContext(ctx)
 
-	return func(namespace string) bool {
-		return s.authz.AuthorizeNamespace(ctx, principal, namespace, domain.ActionRead) == nil
+	return func(ref domain.KeyRef) error {
+		keys, err := domain.SingleKeyRange(ref)
+		if err != nil {
+			return fmt.Errorf("event key: %w", err)
+		}
+
+		return s.authz.AuthorizeRange(ctx, principal, keys, domain.ActionRead)
 	}
+}
+
+// cancelOnAuthzError ends watcher w when err is a watchAuthzError: it logs the
+// cause, tells the client the watch is cancelled and stops its subscription.
+// The watcher stays registered on the stream until the client cancels it or
+// the stream ends, as any watch does. It reports whether err was such an
+// error.
+func (s *WatchServer) cancelOnAuthzError(
+	ctx context.Context,
+	w *watcher,
+	err error,
+	send func(*etcdserverpb.WatchResponse) error,
+) bool {
+	if _, ok := errors.AsType[*watchAuthzError](err); !ok {
+		return false
+	}
+
+	slog.ErrorContext(ctx, "etcd watch cancelled: event could not be authorized", "watch_id", w.id, "error", err)
+
+	rev, _ := s.repo.CurrentRevisionValue(ctx)
+
+	if sendErr := send(&etcdserverpb.WatchResponse{
+		Header:       newHeader(rev),
+		WatchId:      w.id,
+		Canceled:     true,
+		CancelReason: watchAuthzCancelReason,
+	}); sendErr != nil {
+		slog.DebugContext(ctx, "watch cancel send failed", "error", sendErr, "watch_id", w.id)
+	}
+
+	if w.cancel != nil {
+		w.cancel()
+	}
+
+	return true
 }
 
 // releaseWatcher is the single point of teardown for a watcher. Idempotent
@@ -428,7 +489,9 @@ func (s *WatchServer) runWatcher(
 	if startRevision > 0 && startRevision <= currentRev {
 		lastRev, err := s.replayHistory(ctx, w, startRevision, send)
 		if err != nil {
-			slog.Warn("watch replay failed", "error", err, "watch_id", w.id)
+			if !s.cancelOnAuthzError(ctx, w, err, send) {
+				slog.Warn("watch replay failed", "error", err, "watch_id", w.id)
+			}
 
 			return
 		}
@@ -436,7 +499,18 @@ func (s *WatchServer) runWatcher(
 		lastSent = lastRev
 	}
 
-	// Realtime loop.
+	s.forwardRealtime(ctx, w, events, lastSent, send)
+}
+
+// forwardRealtime forwards live events until the watch ends, the stream
+// fails, or an event cannot be authorized.
+func (s *WatchServer) forwardRealtime(
+	ctx context.Context,
+	w *watcher,
+	events <-chan domain.WatchEvent,
+	lastSent int64,
+	send func(*etcdserverpb.WatchResponse) error,
+) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -449,7 +523,9 @@ func (s *WatchServer) runWatcher(
 
 			newLastSent, err := s.forwardEvent(w, ev, lastSent, send)
 			if err != nil {
-				slog.Debug("watch send failed", "error", err, "watch_id", w.id)
+				if !s.cancelOnAuthzError(ctx, w, err, send) {
+					slog.Debug("watch send failed", "error", err, "watch_id", w.id)
+				}
 
 				return
 			}
@@ -467,8 +543,9 @@ func (s *WatchServer) forwardEvent(
 	lastSent int64,
 	send func(*etcdserverpb.WatchResponse) error,
 ) (int64, error) {
-	if !w.matchesEvent(ev) {
-		return lastSent, nil
+	matched, err := w.matchEvent(ev)
+	if err != nil || !matched {
+		return lastSent, err
 	}
 
 	rev := revisionOfEvent(ev)
@@ -549,8 +626,9 @@ func (s *WatchServer) replayEntry(
 	lastSent int64,
 	send func(*etcdserverpb.WatchResponse) error,
 ) (int64, error) {
-	if !w.matchesChangelog(e) {
-		return lastSent, nil
+	matched, err := w.matchChangelog(e)
+	if err != nil || !matched {
+		return lastSent, err
 	}
 
 	var value []byte
@@ -585,12 +663,20 @@ func (s *WatchServer) replayEntry(
 	return lastSent, nil
 }
 
-func (w *watcher) matchesEvent(ev domain.WatchEvent) bool {
-	return w.acceptsType(ev.Type) && w.matchesKey(ev.Namespace, ev.Path)
+func (w *watcher) matchEvent(ev domain.WatchEvent) (bool, error) {
+	if !w.acceptsType(ev.Type) {
+		return false, nil
+	}
+
+	return w.matchKey(domain.KeyRef{Namespace: ev.Namespace, Path: ev.Path})
 }
 
-func (w *watcher) matchesChangelog(e *domain.ChangelogEntry) bool {
-	return w.acceptsType(e.Type) && w.matchesKey(e.Namespace, e.Path)
+func (w *watcher) matchChangelog(e *domain.ChangelogEntry) (bool, error) {
+	if !w.acceptsType(e.Type) {
+		return false, nil
+	}
+
+	return w.matchKey(domain.KeyRef{Namespace: e.Namespace, Path: e.Path})
 }
 
 // acceptsType applies the NOPUT / NODELETE filters. Every non-delete event
@@ -604,14 +690,29 @@ func (w *watcher) acceptsType(t domain.EventType) bool {
 	return !w.noPut
 }
 
-// matchesKey rejects keys outside the originally requested [key, range_end)
-// range, and keys the watcher's claims no longer cover.
-func (w *watcher) matchesKey(namespace, path string) bool {
-	if w.inScope != nil && !w.inScope(namespace) {
-		return false
+// matchKey rejects keys outside the originally requested [key, range_end)
+// range, and keys the caller may not read. A key the authorizer refuses is
+// filtered; an authorizer that cannot answer is an error, which ends the
+// watch rather than silently dropping events.
+func (w *watcher) matchKey(ref domain.KeyRef) (bool, error) {
+	if !w.keys.Contains(ref) {
+		return false, nil
 	}
 
-	return w.keys.Contains(domain.KeyRef{Namespace: namespace, Path: path})
+	if w.readable == nil {
+		return false, &watchAuthzError{err: errNoReadScope}
+	}
+
+	err := w.readable(ref)
+
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, domain.ErrForbidden):
+		return false, nil
+	default:
+		return false, &watchAuthzError{err: err}
+	}
 }
 
 // commonPathPrefix returns the longest shared prefix of two paths.

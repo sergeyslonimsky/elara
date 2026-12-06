@@ -33,5 +33,5 @@ func (i *AuthDisabledInterceptor) Stream() grpc.StreamServerInterceptor {
 }
 
 func withAuthDisabled(ctx context.Context) context.Context {
-	return auth2.WithPrincipal(ctx, &domain.Principal{Kind: domain.PrincipalAuthDisabled})
+	return auth2.WithPrincipal(ctx, domain.AuthDisabledPrincipal())
 }

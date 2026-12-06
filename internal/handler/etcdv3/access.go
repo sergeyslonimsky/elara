@@ -19,13 +19,18 @@ import (
 // never branch on who is calling.
 //
 // A refusal wraps domain.ErrForbidden with the reason; a caller that was never
-// authenticated gets domain.ErrUnauthorized. Range, DeleteRange, every Txn
-// compare/op and Watch creation all go through AuthorizeRange, so every RPC
-// family scopes a caller identically; an RPC with no key range goes through
+// authenticated gets domain.ErrUnauthorized. Every key an RPC touches goes
+// through AuthorizeRange — a single key as a single-key range — so every RPC
+// family scopes a caller identically and a rule can look at the path, not
+// only the namespace. An RPC with no key range goes through
 // AuthorizeOperation.
+//
+// The principal is fixed when a request or stream is admitted; a watch or a
+// keep-alive stream keeps the one it started with. Re-validating a credential
+// during a call (revoked, expired, rights changed) is the job of the
+// authorizer for that principal kind, not of the servers.
 type Authorizer interface {
 	AuthorizeRange(ctx context.Context, principal *domain.Principal, keys domain.KeyRange, action domain.Action) error
-	AuthorizeNamespace(ctx context.Context, principal *domain.Principal, namespace string, action domain.Action) error
 	AuthorizeOperation(ctx context.Context, principal *domain.Principal, op domain.EtcdOperation) error
 }
 
@@ -48,16 +53,14 @@ func authorizeRange(ctx context.Context, authz Authorizer, keys domain.KeyRange,
 	return denied(ctx, err, "start_namespace", keys.Start().Namespace, "end_namespace", end.Namespace, "action", action)
 }
 
-// authorizeNamespace checks the caller in ctx for action in namespace, the
-// way authorizeRange does.
-func authorizeNamespace(ctx context.Context, authz Authorizer, namespace string, action domain.Action) error {
-	principal, _ := authctx.PrincipalFromContext(ctx)
-
-	if err := authz.AuthorizeNamespace(ctx, principal, namespace, action); err != nil {
-		return denied(ctx, err, "namespace", namespace, "action", action)
+// authorizeKey checks the caller in ctx for action on the single key ref.
+func authorizeKey(ctx context.Context, authz Authorizer, ref domain.KeyRef, action domain.Action) error {
+	keys, err := domain.SingleKeyRange(ref)
+	if err != nil {
+		return denied(ctx, err, "namespace", ref.Namespace, "action", action)
 	}
 
-	return nil
+	return authorizeRange(ctx, authz, keys, action)
 }
 
 // authorizeOperation checks the caller in ctx for an RPC with no key range.
@@ -77,16 +80,23 @@ func authorizeOperation(ctx context.Context, authz Authorizer, op domain.EtcdOpe
 //   - an unauthenticated caller is ErrGRPCUserEmpty, which is what etcd answers
 //     a request without credentials, and what makes clientv3 re-run
 //     Authenticate when it holds a user and password;
-//   - anything else is a failure to decide, not a denial, and is Internal.
+//   - anything else is a failure to decide, not a denial, and is Internal with
+//     a fixed message: the cause is logged, never sent.
+//
+// A request reaching a handler without a principal means an interceptor is
+// missing — a wiring bug, not a client mistake — so it is logged as an error.
 func denied(ctx context.Context, err error, attrs ...any) error {
 	switch {
 	case errors.Is(err, domain.ErrForbidden):
 		return permissionDenied(ctx, err.Error(), attrs...)
 	case errors.Is(err, domain.ErrUnauthorized):
-		slog.InfoContext(ctx, "etcd request without an authenticated principal", attrs...)
+		slog.ErrorContext(ctx, "etcd request reached a handler without an authenticated principal",
+			append([]any{"error", err}, attrs...)...)
 
 		return rpctypes.ErrGRPCUserEmpty
 	default:
-		return status.Errorf(codes.Internal, "authorize: %v", err)
+		slog.ErrorContext(ctx, "etcd authorization failed", append([]any{"error", err}, attrs...)...)
+
+		return status.Errorf(codes.Internal, "etcdserver: authorization failed")
 	}
 }

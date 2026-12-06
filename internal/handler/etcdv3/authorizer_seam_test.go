@@ -28,10 +28,9 @@ import (
 
 // authzCall is one question a server asked its Authorizer.
 type authzCall struct {
-	method    string // "range", "namespace" or "operation"
+	method    string // "range" or "operation"
 	principal *domain.Principal
 	keys      domain.KeyRange
-	namespace string
 	action    domain.Action
 	op        domain.EtcdOperation
 }
@@ -50,15 +49,6 @@ func (r *recordingAuthz) AuthorizeRange(
 	action domain.Action,
 ) error {
 	return r.record(authzCall{method: "range", principal: principal, keys: keys, action: action})
-}
-
-func (r *recordingAuthz) AuthorizeNamespace(
-	_ context.Context,
-	principal *domain.Principal,
-	namespace string,
-	action domain.Action,
-) error {
-	return r.record(authzCall{method: "namespace", principal: principal, namespace: namespace, action: action})
 }
 
 func (r *recordingAuthz) AuthorizeOperation(
@@ -97,8 +87,9 @@ func rangeCall(keys domain.KeyRange, action domain.Action) authzCall {
 	return authzCall{method: "range", principal: seamPrincipal, keys: keys, action: action}
 }
 
-func namespaceCall(ns string, action domain.Action) authzCall {
-	return authzCall{method: "namespace", principal: seamPrincipal, namespace: ns, action: action}
+// keyCall is the question asked about the single key /{ns}{path}.
+func keyCall(ns, path string, action domain.Action) authzCall {
+	return rangeCall(key(ns, path), action)
 }
 
 func operationCall(op domain.EtcdOperation) authzCall {
@@ -150,7 +141,7 @@ func TestAuthorizerSeam_KV(t *testing.T) {
 
 				return err
 			},
-			want: []authzCall{namespaceCall("ns", domain.ActionWrite)},
+			want: []authzCall{keyCall("ns", "/k", domain.ActionWrite)},
 		},
 		{
 			name: "Compact asks about the operation",
@@ -191,10 +182,10 @@ func TestAuthorizerSeam_KV(t *testing.T) {
 			want: []authzCall{
 				rangeCall(key("ns", "/c"), domain.ActionRead),
 				rangeCall(key("ns", "/r"), domain.ActionRead),
-				namespaceCall("ns", domain.ActionWrite),
+				keyCall("ns", "/p", domain.ActionWrite),
 				rangeCall(key("ns", "/d"), domain.ActionWrite),
-				namespaceCall("other", domain.ActionWrite),
-				namespaceCall("f", domain.ActionWrite),
+				keyCall("other", "/q", domain.ActionWrite),
+				keyCall("f", "/x", domain.ActionWrite),
 			},
 		},
 	}
@@ -255,8 +246,8 @@ func TestAuthorizerSeam_Lease(t *testing.T) {
 			},
 			want: []authzCall{
 				operationCall(domain.EtcdOpLeaseRevoke),
-				namespaceCall("a", domain.ActionWrite),
-				namespaceCall("b", domain.ActionWrite),
+				keyCall("a", "/k", domain.ActionWrite),
+				keyCall("b", "/k", domain.ActionWrite),
 			},
 		},
 		{
@@ -268,8 +259,8 @@ func TestAuthorizerSeam_Lease(t *testing.T) {
 			},
 			want: []authzCall{
 				operationCall(domain.EtcdOpLeaseTimeToLive),
-				namespaceCall("a", domain.ActionRead),
-				namespaceCall("b", domain.ActionRead),
+				keyCall("a", "/k", domain.ActionRead),
+				keyCall("b", "/k", domain.ActionRead),
 			},
 		},
 		{
@@ -362,7 +353,7 @@ func TestAuthorizerSeam_Watch(t *testing.T) {
 
 	assert.Equal(t, []authzCall{
 		rangeCall(domaintest.NamespaceKeyRange("ns"), domain.ActionRead),
-		namespaceCall("ns", domain.ActionRead),
+		keyCall("ns", "/k", domain.ActionRead),
 	}, authz.snapshot(), "creation asks about the range, each event about its namespace")
 }
 

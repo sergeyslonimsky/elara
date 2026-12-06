@@ -141,7 +141,7 @@ func (s *KVServer) Put(
 		return nil, invalidKey(req.GetKey())
 	}
 
-	if err := s.checkAccess(ctx, ref.Namespace, domain.ActionWrite); err != nil {
+	if err := s.checkAccess(ctx, ref, domain.ActionWrite); err != nil {
 		return nil, err
 	}
 
@@ -410,6 +410,6 @@ func toKVStatus(err error, op, path string) error {
 	return status.Errorf(codes.Internal, "%s: %v", op, err)
 }
 
-func (s *KVServer) checkAccess(ctx context.Context, namespace string, action domain.Action) error {
-	return authorizeNamespace(ctx, s.authz, namespace, action)
+func (s *KVServer) checkAccess(ctx context.Context, ref domain.KeyRef, action domain.Action) error {
+	return authorizeKey(ctx, s.authz, ref, action)
 }

@@ -71,7 +71,7 @@ func (s *KVServer) checkOpsAccess(ctx context.Context, ops []configuc.KVOp) erro
 		case configuc.KVOpRange:
 			err = authorizeRange(ctx, s.authz, op.Range.Range, domain.ActionRead)
 		case configuc.KVOpPut:
-			err = s.checkAccess(ctx, op.Put.Namespace, domain.ActionWrite)
+			err = s.checkAccess(ctx, domain.KeyRef{Namespace: op.Put.Namespace, Path: op.Put.Path}, domain.ActionWrite)
 		case configuc.KVOpDeleteRange:
 			err = authorizeRange(ctx, s.authz, op.DeleteRange.Range, domain.ActionWrite)
 		case configuc.KVOpTxn:
