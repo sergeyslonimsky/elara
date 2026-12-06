@@ -75,7 +75,7 @@ func TestTokenHandler_CreateToken(t *testing.T) {
 
 			h := New(az, uc)
 
-			ctx := auth2.WithClaims(t.Context(), &auth2.Claims{Email: "user@example.com"})
+			ctx := auth2.WithPrincipal(t.Context(), &auth2.Principal{IssuedBy: "user@example.com"})
 			resp, err := h.CreateToken(ctx, connect.NewRequest(&tokenv1.CreateTokenRequest{
 				Name:       "my-token",
 				Namespaces: []string{"ns1"},
@@ -152,7 +152,7 @@ func TestTokenHandler_ListTokens(t *testing.T) {
 
 			h := New(az, uc)
 
-			ctx := auth2.WithClaims(t.Context(), &auth2.Claims{Email: "caller@example.com"})
+			ctx := auth2.WithPrincipal(t.Context(), &auth2.Principal{IssuedBy: "caller@example.com"})
 			resp, err := h.ListTokens(ctx, connect.NewRequest(tc.req))
 
 			if tc.wantErr {
@@ -208,7 +208,7 @@ func TestTokenHandler_GetToken(t *testing.T) {
 
 			h := New(az, uc)
 
-			ctx := auth2.WithClaims(t.Context(), &auth2.Claims{Email: "caller@example.com"})
+			ctx := auth2.WithPrincipal(t.Context(), &auth2.Principal{IssuedBy: "caller@example.com"})
 			resp, err := h.GetToken(
 				ctx,
 				connect.NewRequest(&tokenv1.GetTokenRequest{Id: tc.id}),
@@ -256,7 +256,7 @@ func TestTokenHandler_RevokeToken(t *testing.T) {
 
 			h := New(az, uc)
 
-			ctx := auth2.WithClaims(t.Context(), &auth2.Claims{Email: "caller@example.com"})
+			ctx := auth2.WithPrincipal(t.Context(), &auth2.Principal{IssuedBy: "caller@example.com"})
 			_, err := h.RevokeToken(
 				ctx,
 				connect.NewRequest(&tokenv1.RevokeTokenRequest{Id: tc.id}),
@@ -304,7 +304,7 @@ func TestTokenHandler_CreateToken_InvalidPermission(t *testing.T) {
 
 	h := New(az, uc)
 
-	ctx := auth2.WithClaims(t.Context(), &auth2.Claims{Email: "user@example.com"})
+	ctx := auth2.WithPrincipal(t.Context(), &auth2.Principal{IssuedBy: "user@example.com"})
 	_, err := h.CreateToken(ctx, connect.NewRequest(&tokenv1.CreateTokenRequest{
 		Name:       "my-token",
 		Namespaces: []string{"ns1"},
@@ -336,7 +336,7 @@ func TestTokenHandler_CreateToken_WithExpiresAt(t *testing.T) {
 
 	h := New(az, uc)
 
-	ctx := auth2.WithClaims(t.Context(), &auth2.Claims{Email: "user@example.com"})
+	ctx := auth2.WithPrincipal(t.Context(), &auth2.Principal{IssuedBy: "user@example.com"})
 	_, err := h.CreateToken(ctx, connect.NewRequest(&tokenv1.CreateTokenRequest{
 		Name:       "my-token",
 		Namespaces: []string{"ns1"},
@@ -418,7 +418,7 @@ func TestTokenHandler_ListTokens_Pagination(t *testing.T) {
 
 			h := New(az, uc)
 
-			ctx := auth2.WithClaims(t.Context(), &auth2.Claims{Email: "caller@example.com"})
+			ctx := auth2.WithPrincipal(t.Context(), &auth2.Principal{IssuedBy: "caller@example.com"})
 			_, err := h.ListTokens(ctx, connect.NewRequest(tc.req))
 
 			if tc.wantErr != "" {
@@ -442,7 +442,7 @@ func TestTokenHandler_ListTokens_UsecaseError(t *testing.T) {
 
 	h := New(az, uc)
 
-	ctx := auth2.WithClaims(t.Context(), &auth2.Claims{Email: "caller@example.com"})
+	ctx := auth2.WithPrincipal(t.Context(), &auth2.Principal{IssuedBy: "caller@example.com"})
 	_, err := h.ListTokens(ctx, connect.NewRequest(&tokenv1.ListTokensRequest{}))
 
 	require.ErrorIs(t, err, domain.ErrUnauthorized)
@@ -486,7 +486,7 @@ func TestTokenHandler_RevokeToken_UsecaseError(t *testing.T) {
 
 	h := New(az, uc)
 
-	ctx := auth2.WithClaims(t.Context(), &auth2.Claims{Email: "caller@example.com"})
+	ctx := auth2.WithPrincipal(t.Context(), &auth2.Principal{IssuedBy: "caller@example.com"})
 	_, err := h.RevokeToken(ctx, connect.NewRequest(&tokenv1.RevokeTokenRequest{Id: "t1"}))
 
 	require.ErrorIs(t, err, domain.ErrForbidden)

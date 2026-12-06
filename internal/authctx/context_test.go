@@ -10,20 +10,20 @@ import (
 	auth2 "github.com/sergeyslonimsky/elara/internal/authctx"
 )
 
-func TestWithClaims_And_ClaimsFromContext(t *testing.T) {
+func TestWithPrincipal_And_PrincipalFromContext(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		claims *auth2.Claims
+		name      string
+		principal *auth2.Principal
 	}{
 		{
-			name:   "with claims",
-			claims: &auth2.Claims{Email: "alice@example.com", Name: "Alice"},
+			name:      "with principal",
+			principal: &auth2.Principal{IssuedBy: "alice@example.com", Name: "Alice"},
 		},
 		{
-			name:   "nil claims",
-			claims: nil,
+			name:      "nil principal",
+			principal: nil,
 		},
 	}
 
@@ -31,19 +31,19 @@ func TestWithClaims_And_ClaimsFromContext(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := auth2.WithClaims(context.Background(), tc.claims)
-			got, ok := auth2.ClaimsFromContext(ctx)
+			ctx := auth2.WithPrincipal(context.Background(), tc.principal)
+			got, ok := auth2.PrincipalFromContext(ctx)
 
 			require.True(t, ok)
-			assert.Equal(t, tc.claims, got)
+			assert.Equal(t, tc.principal, got)
 		})
 	}
 }
 
-func TestClaimsFromContext_Missing(t *testing.T) {
+func TestPrincipalFromContext_Missing(t *testing.T) {
 	t.Parallel()
 
-	got, ok := auth2.ClaimsFromContext(context.Background())
+	got, ok := auth2.PrincipalFromContext(context.Background())
 
 	assert.False(t, ok)
 	assert.Nil(t, got)

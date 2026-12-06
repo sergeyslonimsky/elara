@@ -51,12 +51,13 @@ type WatchServer struct {
 
 	repo      WatchRepo
 	publisher WatchPublisher
+	authz     Authorizer
 	tracker   WatchTracker
 	connID    ConnIDExtractor
 }
 
-func NewWatchServer(repo WatchRepo, publisher WatchPublisher) *WatchServer {
-	return &WatchServer{repo: repo, publisher: publisher}
+func NewWatchServer(repo WatchRepo, publisher WatchPublisher, authz Authorizer) *WatchServer {
+	return &WatchServer{repo: repo, publisher: publisher, authz: authz}
 }
 
 // WithTracker enables per-connection active-watch tracking via the supplied
@@ -84,11 +85,11 @@ type watcher struct {
 	// StartRevision replay alike, exactly as etcd does.
 	noPut, noDelete bool
 
-	// claims is the caller's service-token scope, captured at creation time.
-	// nil means auth is disabled (allow all). Re-checked per event in
-	// matchesKey as defense-in-depth against the publisher-side subscribe
+	// inScope reports whether the caller, as authenticated at creation time,
+	// may read a namespace. nil allows every namespace. Re-checked per event
+	// in matchesKey as defense-in-depth against the publisher-side subscribe
 	// filter drifting from the originally granted scope.
-	claims *authctx.Claims
+	inScope func(namespace string) bool
 
 	// tracked carries the connID this watcher was registered against, or "" if
 	// not tracked. release() is idempotent against this state — cleared after
@@ -261,8 +262,7 @@ func (s *WatchServer) createWatcher(
 		}
 	}
 
-	claims, _ := authctx.ClaimsFromContext(ctx)
-	if err := checkRangeAccess(ctx, claims, keys, domain.ActionRead); err != nil {
+	if err := authorizeRange(ctx, s.authz, keys, domain.ActionRead); err != nil {
 		return nil, &watchRejectedError{err: err}
 	}
 
@@ -299,7 +299,7 @@ func (s *WatchServer) createWatcher(
 		noDelete:    noDelete,
 		cancel:      cancel,
 		unsubscribe: unsubscribe,
-		claims:      claims,
+		inScope:     s.readScope(ctx),
 	}
 
 	s.trackWatcher(ctx, w, req)
@@ -377,6 +377,20 @@ func (s *WatchServer) trackWatcher(
 		ProgressNotify: req.GetProgressNotify(),
 	})
 	w.tracked = cid
+}
+
+// readScope captures the caller's read scope for a watcher's per-event
+// re-check; nil when no caller was authenticated. The principal is the
+// stream's, fixed for its lifetime.
+func (s *WatchServer) readScope(ctx context.Context) func(namespace string) bool {
+	principal, _ := authctx.PrincipalFromContext(ctx)
+	if principal == nil {
+		return nil
+	}
+
+	return func(namespace string) bool {
+		return s.authz.AuthorizeNamespace(ctx, principal, namespace, domain.ActionRead) == nil
+	}
 }
 
 // releaseWatcher is the single point of teardown for a watcher. Idempotent
@@ -595,7 +609,7 @@ func (w *watcher) acceptsType(t domain.EventType) bool {
 // matchesKey rejects keys outside the originally requested [key, range_end)
 // range, and keys the watcher's claims no longer cover.
 func (w *watcher) matchesKey(namespace, path string) bool {
-	if !namespaceAllowed(w.claims, namespace, domain.ActionRead) {
+	if w.inScope != nil && !w.inScope(namespace) {
 		return false
 	}
 

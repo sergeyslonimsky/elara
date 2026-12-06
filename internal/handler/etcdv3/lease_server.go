@@ -36,17 +36,18 @@ type LeaseServer struct {
 
 	usecase  LeaseUsecase
 	revision MaintenanceRepo
+	authz    Authorizer
 }
 
-func NewLeaseServer(usecase LeaseUsecase, revision MaintenanceRepo) *LeaseServer {
-	return &LeaseServer{usecase: usecase, revision: revision}
+func NewLeaseServer(usecase LeaseUsecase, revision MaintenanceRepo, authz Authorizer) *LeaseServer {
+	return &LeaseServer{usecase: usecase, revision: revision, authz: authz}
 }
 
 func (s *LeaseServer) LeaseGrant(
 	ctx context.Context,
 	req *etcdserverpb.LeaseGrantRequest,
 ) (*etcdserverpb.LeaseGrantResponse, error) {
-	if err := checkLeaseWriteAccess(ctx); err != nil {
+	if err := s.checkLeaseWriteAccess(ctx); err != nil {
 		return nil, err
 	}
 
@@ -90,7 +91,7 @@ func (s *LeaseServer) LeaseRevoke(
 func (s *LeaseServer) LeaseKeepAlive(stream etcdserverpb.Lease_LeaseKeepAliveServer) error {
 	ctx := stream.Context()
 
-	if err := checkLeaseWriteAccess(ctx); err != nil {
+	if err := s.checkLeaseWriteAccess(ctx); err != nil {
 		return err
 	}
 
@@ -194,13 +195,14 @@ func (s *LeaseServer) LeaseLeases(
 // there is nothing to scope it by, and refusing would make a client unable to
 // revoke the lease it just created.
 func (s *LeaseServer) checkLeaseKeyAccess(ctx context.Context, id int64, action domain.Action) error {
-	claims, _ := authctx.ClaimsFromContext(ctx)
-	if claims == nil {
+	// Without a principal every check passes; skip the key lookup altogether.
+	principal, _ := authctx.PrincipalFromContext(ctx)
+	if principal == nil {
 		return nil
 	}
 
 	if action == domain.ActionWrite {
-		if err := checkLeaseWriteAccess(ctx); err != nil {
+		if err := s.checkLeaseWriteAccess(ctx); err != nil {
 			return err
 		}
 	}
@@ -217,9 +219,8 @@ func (s *LeaseServer) checkLeaseKeyAccess(ctx context.Context, id int64, action 
 	}
 
 	for _, ref := range refs {
-		if !namespaceAllowed(claims, ref.Namespace, action) {
-			return permissionDenied(ctx, "lease holds a key outside the token scope",
-				"lease_id", id, "namespace", ref.Namespace, "action", action)
+		if err := s.authz.AuthorizeNamespace(ctx, principal, ref.Namespace, action); err != nil {
+			return denied(ctx, err, "lease_id", id, "namespace", ref.Namespace, "action", action)
 		}
 	}
 
@@ -235,17 +236,14 @@ func (s *LeaseServer) currentRevision(ctx context.Context) int64 {
 	return rev
 }
 
-// checkLeaseWriteAccess requires a token that may write somewhere. Granting and
-// renewing are not scoped to a namespace — the keys are, and they are checked
-// when they are written.
-func checkLeaseWriteAccess(ctx context.Context) error {
-	claims, _ := authctx.ClaimsFromContext(ctx)
-	if claims == nil {
-		return nil
-	}
+// checkLeaseWriteAccess requires a caller that may write somewhere. Granting
+// and renewing are not scoped to a namespace — the keys are, and they are
+// checked when they are written.
+func (s *LeaseServer) checkLeaseWriteAccess(ctx context.Context) error {
+	principal, _ := authctx.PrincipalFromContext(ctx)
 
-	if domain.Role(claims.Role) != domain.RoleWriter {
-		return permissionDenied(ctx, "lease operations require a writer token")
+	if err := s.authz.AuthorizeWriter(ctx, principal); err != nil {
+		return denied(ctx, err, "operation", "lease")
 	}
 
 	return nil

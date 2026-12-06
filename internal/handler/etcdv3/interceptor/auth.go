@@ -86,23 +86,27 @@ func (i *TokenInterceptor) Stream() grpc.StreamServerInterceptor {
 	}
 }
 
-func (i *TokenInterceptor) injectBypassClaims(ctx context.Context) context.Context {
-	claims := &auth2.Claims{
-		Email:      "local-admin@elara.internal",
-		Name:       "Local Admin",
-		Namespaces: []string{"*"},
-		Role:       "admin",
+func (i *TokenInterceptor) injectBypassPrincipal(ctx context.Context) context.Context {
+	principal := &auth2.Principal{
+		Kind:     auth2.PrincipalBypass,
+		Name:     "Local Admin",
+		IssuedBy: "local-admin@elara.internal",
+		Scope: auth2.Scope{
+			Namespaces: []string{"*"},
+			Role:       domain.RoleAdmin,
+		},
 	}
 
-	return auth2.WithClaims(ctx, claims)
+	return auth2.WithPrincipal(ctx, principal)
 }
 
-// authenticate extracts and validates the bearer token, injecting claims into the context.
+// authenticate extracts and validates the bearer token, injecting the
+// principal into the context.
 func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, error) {
 	rawToken, err := extractRawToken(ctx)
 	if err != nil {
 		if i.skipPermissions {
-			return i.injectBypassClaims(ctx), nil
+			return i.injectBypassPrincipal(ctx), nil
 		}
 
 		return ctx, err
@@ -113,7 +117,7 @@ func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, e
 	token, err := i.tokens.GetByHash(ctx, hash)
 	if err != nil {
 		if i.skipPermissions {
-			return i.injectBypassClaims(ctx), nil
+			return i.injectBypassPrincipal(ctx), nil
 		}
 
 		// The etcd-specific message is what makes clientv3 re-run
@@ -123,7 +127,7 @@ func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, e
 
 	if token.IsExpired() {
 		if i.skipPermissions {
-			return i.injectBypassClaims(ctx), nil
+			return i.injectBypassPrincipal(ctx), nil
 		}
 
 		return ctx, rpctypes.ErrGRPCInvalidAuthToken
@@ -134,15 +138,18 @@ func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, e
 		_ = i.tokens.UpdateLastUsed(context.Background(), hash, peerIP, time.Now())
 	}()
 
-	// Inject claims so usecases/handlers can check namespace/role scope.
-	claims := &auth2.Claims{
-		Email:      token.IssuedBy,
-		Name:       token.Name,
-		Namespaces: token.Namespaces,
-		Role:       string(token.Role),
+	// A service token's scope is its own; IssuedBy only attributes it.
+	principal := &auth2.Principal{
+		Kind:     auth2.PrincipalServiceToken,
+		Name:     token.Name,
+		IssuedBy: token.IssuedBy,
+		Scope: auth2.Scope{
+			Namespaces: token.Namespaces,
+			Role:       token.Role,
+		},
 	}
 
-	return auth2.WithClaims(ctx, claims), nil
+	return auth2.WithPrincipal(ctx, principal), nil
 }
 
 //nolint:wrapcheck // gRPC status errors are terminal; wrapping corrupts the status code

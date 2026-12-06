@@ -10,16 +10,17 @@ import (
 
 	auth2 "github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 )
 
 func TestKVServer_CheckAccess_ServiceToken(t *testing.T) {
 	t.Parallel()
 
-	s := &KVServer{}
+	s := &KVServer{authz: tokenscope.New()}
 
 	tests := []struct {
 		name      string
-		claims    *auth2.Claims
+		claims    *auth2.Principal
 		namespace string
 		action    domain.Action
 		wantCode  codes.Code
@@ -33,48 +34,48 @@ func TestKVServer_CheckAccess_ServiceToken(t *testing.T) {
 		},
 		{
 			name: "allow matching namespace",
-			claims: &auth2.Claims{
+			claims: &auth2.Principal{Scope: auth2.Scope{
 				Namespaces: []string{"prod"},
 				Role:       "reader",
-			},
+			}},
 			namespace: "prod",
 			action:    "read",
 			wantCode:  codes.OK,
 		},
 		{
 			name: "allow star wildcard",
-			claims: &auth2.Claims{
+			claims: &auth2.Principal{Scope: auth2.Scope{
 				Namespaces: []string{"*"},
 				Role:       "writer",
-			},
+			}},
 			namespace: "secret",
 			action:    "write",
 			wantCode:  codes.OK,
 		},
 		{
 			name: "deny non-matching namespace",
-			claims: &auth2.Claims{
+			claims: &auth2.Principal{Scope: auth2.Scope{
 				Namespaces: []string{"prod"},
 				Role:       "reader",
-			},
+			}},
 			namespace: "staging",
 			action:    "read",
 			wantCode:  codes.PermissionDenied,
 		},
 		{
 			name: "deny write for reader role",
-			claims: &auth2.Claims{
+			claims: &auth2.Principal{Scope: auth2.Scope{
 				Namespaces: []string{"prod"},
 				Role:       "reader",
-			},
+			}},
 			namespace: "prod",
 			action:    "write",
 			wantCode:  codes.PermissionDenied,
 		},
 		{
-			name: "deny user claims (not service token)",
-			claims: &auth2.Claims{
-				Email: "user@example.com",
+			name: "deny a principal with an empty scope",
+			claims: &auth2.Principal{
+				IssuedBy: "user@example.com",
 			},
 			namespace: "prod",
 			action:    "read",
@@ -88,7 +89,7 @@ func TestKVServer_CheckAccess_ServiceToken(t *testing.T) {
 
 			ctx := context.Background()
 			if tt.claims != nil {
-				ctx = auth2.WithClaims(ctx, tt.claims)
+				ctx = auth2.WithPrincipal(ctx, tt.claims)
 			}
 
 			err := s.checkAccess(ctx, tt.namespace, tt.action)

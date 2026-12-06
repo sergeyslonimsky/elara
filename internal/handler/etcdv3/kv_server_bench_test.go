@@ -10,6 +10,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
+	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 	"github.com/sergeyslonimsky/elara/internal/service/schemavalidator"
 	"github.com/sergeyslonimsky/elara/internal/storage/bbolt"
 	configrepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/config"
@@ -311,7 +312,7 @@ func newBenchKVServerSync(b *testing.B, noSync bool) (*etcdv3.KVServer, context.
 	pub := benchWatcher{}
 
 	// pdp is nil deliberately. The etcd-compatible KV path authorises in the
-	// handler through authctx.Claims (access.go); service_kv.go never
+	// handler through its Authorizer (access.go); service_kv.go never
 	// consults the policy decision point. A permissive stub would silently
 	// absorb it if that ever changed — nil makes the benchmark panic instead
 	// of quietly measuring a different code path.
@@ -325,9 +326,9 @@ func newBenchKVServerSync(b *testing.B, noSync bool) (*etcdv3.KVServer, context.
 		schemavalidator.New(schemarepo.NewRepository(pkgMgr)),
 	)
 
-	// A context carrying no claims is what namespaceAllowed treats as "auth
+	// A context carrying no principal is what the Authorizer treats as "auth
 	// disabled, allowed" — the interceptor is not part of what is measured.
-	return etcdv3.NewKVServer(usecase), b.Context()
+	return etcdv3.NewKVServer(usecase, tokenscope.New()), b.Context()
 }
 
 // benchCASRequest builds the compare-and-swap request once. Txn does not

@@ -23,7 +23,7 @@ import (
 const actorEmail = "u@example.com"
 
 func withActor(ctx context.Context) context.Context {
-	return auth2.WithClaims(ctx, &auth2.Claims{Email: actorEmail})
+	return auth2.WithPrincipal(ctx, &auth2.Principal{IssuedBy: actorEmail})
 }
 
 func TestHandler_GetNamespaces(t *testing.T) {
