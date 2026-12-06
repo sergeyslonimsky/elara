@@ -68,16 +68,19 @@ func TestAuthInfoFromContext(t *testing.T) {
 		}, got)
 	})
 
-	t.Run("from claims fallback", func(t *testing.T) {
+	t.Run("from principal fallback", func(t *testing.T) {
 		t.Parallel()
 
-		claims := &auth2.Claims{
-			Email:      "bob@example.com",
-			Name:       "Bob",
-			Namespaces: []string{"ns1"},
-			Role:       "reader",
+		principal := &auth2.Principal{
+			Kind:     auth2.PrincipalServiceToken,
+			Name:     "Bob",
+			IssuedBy: "bob@example.com",
+			Scope: auth2.Scope{
+				Namespaces: []string{"ns1"},
+				Role:       domain.RoleReader,
+			},
 		}
-		ctx := auth2.WithClaims(t.Context(), claims)
+		ctx := auth2.WithPrincipal(t.Context(), principal)
 
 		got, err := auth2.AuthInfoFromContext(ctx)
 
@@ -90,7 +93,7 @@ func TestAuthInfoFromContext(t *testing.T) {
 		}, got)
 	})
 
-	t.Run("no session and no claims returns unauthorized", func(t *testing.T) {
+	t.Run("no session and no principal returns unauthorized", func(t *testing.T) {
 		t.Parallel()
 
 		got, err := auth2.AuthInfoFromContext(t.Context())
@@ -99,12 +102,12 @@ func TestAuthInfoFromContext(t *testing.T) {
 		assert.Equal(t, domain.AuthInfo{}, got)
 	})
 
-	t.Run("session user takes priority over claims", func(t *testing.T) {
+	t.Run("session user takes priority over principal", func(t *testing.T) {
 		t.Parallel()
 
 		user := &domain.User{ID: userID, Email: "alice@example.com", DisplayName: "Alice"}
 		ctx := auth2.WithSession(t.Context(), &domain.Session{ID: "sess-1"}, user)
-		ctx = auth2.WithClaims(ctx, &auth2.Claims{Email: "bob@example.com", Name: "Bob"})
+		ctx = auth2.WithPrincipal(ctx, &auth2.Principal{IssuedBy: "bob@example.com", Name: "Bob"})
 
 		got, err := auth2.AuthInfoFromContext(ctx)
 

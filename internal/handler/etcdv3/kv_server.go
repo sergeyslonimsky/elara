@@ -11,7 +11,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
 )
@@ -58,11 +57,12 @@ type KVServer struct {
 	etcdserverpb.UnimplementedKVServer
 
 	usecase KVUsecase
+	authz   Authorizer
 	metrics *kvMetrics
 }
 
-func NewKVServer(usecase KVUsecase) *KVServer {
-	return &KVServer{usecase: usecase, metrics: newKVMetrics()}
+func NewKVServer(usecase KVUsecase, authz Authorizer) *KVServer {
+	return &KVServer{usecase: usecase, authz: authz, metrics: newKVMetrics()}
 }
 
 func (s *KVServer) Range(
@@ -74,8 +74,7 @@ func (s *KVServer) Range(
 		return nil, invalidKey(req.GetKey())
 	}
 
-	claims, _ := authctx.ClaimsFromContext(ctx)
-	if err := checkRangeAccess(ctx, claims, kr, domain.ActionRead); err != nil {
+	if err := authorizeRange(ctx, s.authz, kr, domain.ActionRead); err != nil {
 		return nil, err
 	}
 
@@ -177,8 +176,7 @@ func (s *KVServer) DeleteRange(
 		return nil, invalidKey(req.GetKey())
 	}
 
-	claims, _ := authctx.ClaimsFromContext(ctx)
-	if err := checkRangeAccess(ctx, claims, kr, domain.ActionWrite); err != nil {
+	if err := authorizeRange(ctx, s.authz, kr, domain.ActionWrite); err != nil {
 		return nil, err
 	}
 
@@ -409,11 +407,5 @@ func toKVStatus(err error, op, path string) error {
 }
 
 func (s *KVServer) checkAccess(ctx context.Context, namespace string, action domain.Action) error {
-	claims, _ := authctx.ClaimsFromContext(ctx)
-
-	if !namespaceAllowed(claims, namespace, action) {
-		return permissionDenied(ctx, "namespace not in token scope", "namespace", namespace, "action", action)
-	}
-
-	return nil
+	return authorizeNamespace(ctx, s.authz, namespace, action)
 }

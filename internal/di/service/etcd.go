@@ -7,6 +7,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
 	etcdinterceptor "github.com/sergeyslonimsky/elara/internal/handler/etcdv3/interceptor"
+	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 	grpctransport "github.com/sergeyslonimsky/elara/internal/transport/grpc"
 )
 
@@ -27,19 +28,21 @@ type EtcdHandlers struct {
 // authEnabled mirrors client.auth.enabled: when off, Auth.Authenticate answers
 // "auth not enabled" so credential-configured clients still connect.
 func NewEtcdHandlers(adapters *Adapters, services *Services, authEnabled bool) *EtcdHandlers {
+	authz := tokenscope.New()
+
 	// WatchServer integrates with the connected-clients monitor: each create/cancel
 	// adjusts the active-watches counter on the originating connection. The conn
 	// ID is stashed by the gRPC stats.Handler at TagConn time.
-	watchServer := etcdv3.NewWatchServer(adapters.ConfigRepo, adapters.Watch).
+	watchServer := etcdv3.NewWatchServer(adapters.ConfigRepo, adapters.Watch, authz).
 		WithTracker(adapters.ClientRegistry, grpctransport.ConnIDFromContext)
 
 	return &EtcdHandlers{
 		Auth:        etcdv3.NewAuthServer(services.Token, authEnabled),
-		KV:          etcdv3.NewKVServer(services.Config),
+		KV:          etcdv3.NewKVServer(services.Config, authz),
 		Watch:       watchServer,
 		Maintenance: etcdv3.NewMaintenanceServer(adapters.ConfigRepo),
 		Cluster:     etcdv3.NewClusterServer(adapters.ConfigRepo),
-		Lease:       etcdv3.NewLeaseServer(services.Lease, adapters.ConfigRepo),
+		Lease:       etcdv3.NewLeaseServer(services.Lease, adapters.ConfigRepo, authz),
 	}
 }
 

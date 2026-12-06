@@ -7,26 +7,25 @@ import (
 )
 
 type (
-	claimsKey  struct{}
-	userKey    struct{}
-	sessionKey struct{}
+	principalKey struct{}
+	userKey      struct{}
+	sessionKey   struct{}
 )
 
-// WithClaims stores service-token claims in context — the etcd-compatible
-// gRPC API's auth path (a 3rd-party service credential), distinct from
-// WithSession's user-session path (UI/ConnectRPC). Both are live, not
-// old-vs-new: use WithSession/UserFromContext for the session path.
-func WithClaims(ctx context.Context, claims *Claims) context.Context {
-	return context.WithValue(ctx, claimsKey{}, claims)
+// WithPrincipal stores the etcd-compatible gRPC API's authenticated caller in
+// context, distinct from WithSession's user-session path (UI/ConnectRPC).
+// Both are live, not old-vs-new: use WithSession/UserFromContext for the
+// session path.
+func WithPrincipal(ctx context.Context, principal *Principal) context.Context {
+	return context.WithValue(ctx, principalKey{}, principal)
 }
 
-// ClaimsFromContext returns claims stored by WithClaims. Used by the etcd v3
-// token interceptor (service-credential auth path). v2 handlers should call
-// UserFromContext / AuthInfoFromContext instead.
-func ClaimsFromContext(ctx context.Context) (*Claims, bool) {
-	claims, ok := ctx.Value(claimsKey{}).(*Claims)
+// PrincipalFromContext returns the principal stored by WithPrincipal. v2
+// handlers should call UserFromContext / AuthInfoFromContext instead.
+func PrincipalFromContext(ctx context.Context) (*Principal, bool) {
+	principal, ok := ctx.Value(principalKey{}).(*Principal)
 
-	return claims, ok
+	return principal, ok
 }
 
 // WithSession stores the authenticated domain.Session and domain.User in context.
@@ -54,8 +53,9 @@ func UserFromContext(ctx context.Context) (*domain.User, bool) {
 
 // AuthInfoFromContext resolves domain.AuthInfo from context.
 // It checks the session-based user first (UI/ConnectRPC path), then falls
-// back to service-token claims (etcd-compatible gRPC API path) — the two
-// auth surfaces are independent, not a migration fallback.
+// back to the principal (etcd-compatible gRPC API path) — the two auth
+// surfaces are independent, not a migration fallback. A principal is
+// attributed to its issuer's email.
 func AuthInfoFromContext(ctx context.Context) (domain.AuthInfo, error) {
 	if user, ok := UserFromContext(ctx); ok {
 		return domain.AuthInfo{
@@ -65,15 +65,15 @@ func AuthInfoFromContext(ctx context.Context) (domain.AuthInfo, error) {
 		}, nil
 	}
 
-	claims, ok := ClaimsFromContext(ctx)
-	if !ok {
+	principal, ok := PrincipalFromContext(ctx)
+	if !ok || principal == nil {
 		return domain.AuthInfo{}, domain.ErrUnauthorized
 	}
 
 	return domain.AuthInfo{
-		Email:      claims.Email,
-		Name:       claims.Name,
-		Namespaces: claims.Namespaces,
-		Role:       claims.Role,
+		Email:      principal.IssuedBy,
+		Name:       principal.Name,
+		Namespaces: principal.Scope.Namespaces,
+		Role:       string(principal.Scope.Role),
 	}, nil
 }

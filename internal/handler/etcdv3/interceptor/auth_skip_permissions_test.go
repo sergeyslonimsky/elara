@@ -63,12 +63,13 @@ func TestTokenInterceptor_SkipPermissions(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, capturedCtx)
 
-			claims, ok := authctx.ClaimsFromContext(*capturedCtx)
+			principal, ok := authctx.PrincipalFromContext(*capturedCtx)
 			require.True(t, ok)
-			assert.Equal(t, "local-admin@elara.internal", claims.Email)
-			assert.Equal(t, "Local Admin", claims.Name)
-			assert.Equal(t, []string{"*"}, claims.Namespaces)
-			assert.Equal(t, "admin", claims.Role)
+			assert.Equal(t, authctx.PrincipalBypass, principal.Kind)
+			assert.Equal(t, "local-admin@elara.internal", principal.IssuedBy)
+			assert.Equal(t, "Local Admin", principal.Name)
+			assert.Equal(t, []string{"*"}, principal.Scope.Namespaces)
+			assert.Equal(t, domain.RoleAdmin, principal.Scope.Role)
 		})
 	}
 }

@@ -262,9 +262,10 @@ func TestTokenInterceptor_Unary(t *testing.T) {
 
 			if tc.wantClaims {
 				require.NotNil(t, capturedCtx)
-				claims, ok := authctx.ClaimsFromContext(*capturedCtx)
+				principal, ok := authctx.PrincipalFromContext(*capturedCtx)
 				require.True(t, ok)
-				assert.Equal(t, "user@example.com", claims.Email)
+				assert.Equal(t, authctx.PrincipalServiceToken, principal.Kind)
+				assert.Equal(t, "user@example.com", principal.IssuedBy)
 			}
 
 			if tc.wantUpdated {
@@ -362,9 +363,10 @@ func TestTokenInterceptor_Stream(t *testing.T) {
 
 			if tc.wantClaims {
 				require.NotNil(t, capturedCtx)
-				claims, ok := authctx.ClaimsFromContext(*capturedCtx)
+				principal, ok := authctx.PrincipalFromContext(*capturedCtx)
 				require.True(t, ok)
-				assert.Equal(t, "user@example.com", claims.Email)
+				assert.Equal(t, authctx.PrincipalServiceToken, principal.Kind)
+				assert.Equal(t, "user@example.com", principal.IssuedBy)
 			}
 
 			if tc.wantUpdated {

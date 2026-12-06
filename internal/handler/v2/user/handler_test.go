@@ -20,10 +20,10 @@ import (
 	useruc "github.com/sergeyslonimsky/elara/internal/usecase/user"
 )
 
-// withActor returns a context carrying claims so authctx.AuthInfoFromContext
-// resolves a valid domain.AuthInfo.
+// withActor returns a context carrying a principal so
+// authctx.AuthInfoFromContext resolves a valid domain.AuthInfo.
 func withActor(ctx context.Context, email string) context.Context {
-	return authctx.WithClaims(ctx, &authctx.Claims{Email: email})
+	return authctx.WithPrincipal(ctx, &authctx.Principal{IssuedBy: email})
 }
 
 func TestHandler_ListUsers(t *testing.T) {

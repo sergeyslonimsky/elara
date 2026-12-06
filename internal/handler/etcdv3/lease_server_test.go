@@ -17,6 +17,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
+	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 )
 
 // fakeLeaseUsecase is a hand-written stub, matching how the rest of this package
@@ -140,7 +141,7 @@ func liveLease(id int64, ttl, remaining time.Duration) *domain.Lease {
 }
 
 func newLeaseServer(uc *fakeLeaseUsecase) *etcdv3.LeaseServer {
-	return etcdv3.NewLeaseServer(uc, fakeRevisionRepo{rev: 42})
+	return etcdv3.NewLeaseServer(uc, fakeRevisionRepo{rev: 42}, tokenscope.New())
 }
 
 func TestLeaseServer_LeaseGrant(t *testing.T) {
@@ -182,10 +183,7 @@ func TestLeaseServer_LeaseGrant(t *testing.T) {
 		t.Parallel()
 
 		srv := newLeaseServer(&fakeLeaseUsecase{lease: liveLease(7, time.Minute, time.Minute)})
-		ctx := authctx.WithClaims(t.Context(), &authctx.Claims{
-			Namespaces: []string{"*"},
-			Role:       "reader",
-		})
+		ctx := authctx.WithPrincipal(t.Context(), scoped([]string{"*"}, domain.RoleReader))
 
 		_, err := srv.LeaseGrant(ctx, &etcdserverpb.LeaseGrantRequest{TTL: 30})
 		require.ErrorIs(t, err, rpctypes.ErrGRPCPermissionDenied)
@@ -292,10 +290,7 @@ func TestLeaseServer_LeaseRevoke(t *testing.T) {
 			keys:  []domain.KeyRef{{Namespace: "other", Path: "/lock"}},
 		}
 		srv := newLeaseServer(uc)
-		ctx := authctx.WithClaims(t.Context(), &authctx.Claims{
-			Namespaces: []string{"allowed"},
-			Role:       "writer",
-		})
+		ctx := authctx.WithPrincipal(t.Context(), scoped([]string{"allowed"}, domain.RoleWriter))
 
 		_, err := srv.LeaseRevoke(ctx, &etcdserverpb.LeaseRevokeRequest{ID: 7})
 		require.ErrorIs(t, err, rpctypes.ErrGRPCPermissionDenied)
@@ -310,10 +305,7 @@ func TestLeaseServer_LeaseRevoke(t *testing.T) {
 			keys:  []domain.KeyRef{{Namespace: "allowed", Path: "/lock"}},
 		}
 		srv := newLeaseServer(uc)
-		ctx := authctx.WithClaims(t.Context(), &authctx.Claims{
-			Namespaces: []string{"allowed"},
-			Role:       "writer",
-		})
+		ctx := authctx.WithPrincipal(t.Context(), scoped([]string{"allowed"}, domain.RoleWriter))
 
 		_, err := srv.LeaseRevoke(ctx, &etcdserverpb.LeaseRevokeRequest{ID: 7})
 		require.NoError(t, err)
