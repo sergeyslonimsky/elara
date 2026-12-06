@@ -51,28 +51,20 @@ func UserFromContext(ctx context.Context) (*domain.User, bool) {
 	return user, ok
 }
 
-// AuthInfoFromContext resolves domain.AuthInfo from context.
-// It checks the session-based user first (UI/ConnectRPC path), then falls
-// back to the principal (etcd-compatible gRPC API path) — the two auth
-// surfaces are independent, not a migration fallback. A service token is
-// attributed to its issuer's email; a principal without a grant naming a
-// person (bypass, auth disabled) has no AuthInfo.
+// AuthInfoFromContext resolves the session user (UI/ConnectRPC path) as a
+// domain.AuthInfo. It never answers for an etcd principal: a service token
+// is not a user, and its issuer's identity must not stand in for one in an
+// authorization decision (authz.Require* runs on this). Etcd authorization
+// goes through the etcd Authorizer, which reads PrincipalFromContext.
 func AuthInfoFromContext(ctx context.Context) (domain.AuthInfo, error) {
-	if user, ok := UserFromContext(ctx); ok {
-		return domain.AuthInfo{
-			UserID: user.ID.String(),
-			Email:  user.Email,
-			Name:   user.DisplayName,
-		}, nil
-	}
-
-	principal, ok := PrincipalFromContext(ctx)
-	if !ok || principal == nil || principal.Token == nil {
+	user, ok := UserFromContext(ctx)
+	if !ok {
 		return domain.AuthInfo{}, domain.ErrUnauthorized
 	}
 
 	return domain.AuthInfo{
-		Email: principal.Token.IssuedBy,
-		Name:  principal.Token.Name,
+		UserID: user.ID.String(),
+		Email:  user.Email,
+		Name:   user.DisplayName,
 	}, nil
 }

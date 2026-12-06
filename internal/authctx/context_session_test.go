@@ -68,36 +68,24 @@ func TestAuthInfoFromContext(t *testing.T) {
 		}, got)
 	})
 
-	t.Run("from principal fallback", func(t *testing.T) {
-		t.Parallel()
+	// An etcd principal is never a user: a service token's issuer must not
+	// stand in for one in an authorization decision.
+	for _, principal := range []*domain.Principal{
+		domain.ServiceTokenPrincipal(domain.TokenGrant{
+			Name: "Bob", IssuedBy: "bob@example.com", Namespaces: []string{"*"}, Role: domain.RoleWriter,
+		}),
+		domain.BypassPrincipal(),
+		domain.AuthDisabledPrincipal(),
+	} {
+		t.Run("etcd principal "+string(principal.Kind)+" returns unauthorized", func(t *testing.T) {
+			t.Parallel()
 
-		principal := &domain.Principal{
-			Kind: domain.PrincipalServiceToken,
-			Token: &domain.TokenGrant{
-				Name:       "Bob",
-				IssuedBy:   "bob@example.com",
-				Namespaces: []string{"ns1"},
-				Role:       domain.RoleReader,
-			},
-		}
-		ctx := auth2.WithPrincipal(t.Context(), principal)
+			got, err := auth2.AuthInfoFromContext(auth2.WithPrincipal(t.Context(), principal))
 
-		got, err := auth2.AuthInfoFromContext(ctx)
-
-		require.NoError(t, err)
-		assert.Equal(t, domain.AuthInfo{Email: "bob@example.com", Name: "Bob"}, got)
-	})
-
-	t.Run("principal without a token grant returns unauthorized", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := auth2.WithPrincipal(t.Context(), &domain.Principal{Kind: domain.PrincipalAuthDisabled})
-
-		got, err := auth2.AuthInfoFromContext(ctx)
-
-		require.ErrorIs(t, err, domain.ErrUnauthorized)
-		assert.Equal(t, domain.AuthInfo{}, got)
-	})
+			require.ErrorIs(t, err, domain.ErrUnauthorized)
+			assert.Equal(t, domain.AuthInfo{}, got)
+		})
+	}
 
 	t.Run("no session and no principal returns unauthorized", func(t *testing.T) {
 		t.Parallel()

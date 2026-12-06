@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -19,13 +20,14 @@ import (
 	groupuc "github.com/sergeyslonimsky/elara/internal/usecase/group"
 )
 
-// withActor returns a context carrying a principal so
-// authctx.AuthInfoFromContext resolves a valid domain.AuthInfo.
+// withActor returns a context carrying a session user, which
+// authctx.AuthInfoFromContext resolves to actorInfo(email).
 func withActor(ctx context.Context, email string) context.Context {
-	return authctx.WithPrincipal(ctx, &domain.Principal{
-		Kind:  domain.PrincipalServiceToken,
-		Token: &domain.TokenGrant{IssuedBy: email},
-	})
+	return authctx.WithSession(ctx, &domain.Session{}, &domain.User{Email: email})
+}
+
+func actorInfo(email string) domain.AuthInfo {
+	return domain.AuthInfo{UserID: uuid.Nil.String(), Email: email}
 }
 
 func TestHandler_CreateGroup(t *testing.T) {
@@ -40,7 +42,7 @@ func TestHandler_CreateGroup(t *testing.T) {
 			name: "success",
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*group.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
-				actor := domain.AuthInfo{Email: "actor@example.com"}
+				actor := actorInfo("actor@example.com")
 
 				az := group_mock.NewMockauthz(ctrl)
 				az.EXPECT().RequireUser(actor, domain.ObjectGroup, domain.ActionCreate, domain.DomainAll).Return(nil)
@@ -131,7 +133,7 @@ func TestHandler_GetGroup(t *testing.T) {
 			name: "success",
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*group.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
-				actor := domain.AuthInfo{Email: "actor@example.com"}
+				actor := actorInfo("actor@example.com")
 
 				az := group_mock.NewMockauthz(ctrl)
 				az.EXPECT().RequireUser(actor, domain.ObjectGroup, domain.ActionRead, domain.GroupResource("team-a")).
@@ -209,7 +211,7 @@ func TestHandler_UpdateGroup(t *testing.T) {
 			name: "success",
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*group.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
-				actor := domain.AuthInfo{Email: "actor@example.com"}
+				actor := actorInfo("actor@example.com")
 
 				az := group_mock.NewMockauthz(ctrl)
 				az.EXPECT().RequireUser(actor, domain.ObjectGroup, domain.ActionWrite, domain.GroupResource("team-a")).
@@ -280,7 +282,7 @@ func TestHandler_UpdateGroupMembers(t *testing.T) {
 			name: "success",
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*group.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
-				actor := domain.AuthInfo{Email: "actor@example.com"}
+				actor := actorInfo("actor@example.com")
 
 				az := group_mock.NewMockauthz(ctrl)
 				az.EXPECT().
@@ -355,7 +357,7 @@ func TestHandler_UpdateGroupPermissions(t *testing.T) {
 			name: "success",
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*group.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
-				actor := domain.AuthInfo{Email: "actor@example.com"}
+				actor := actorInfo("actor@example.com")
 
 				az := group_mock.NewMockauthz(ctrl)
 				az.EXPECT().
@@ -425,7 +427,7 @@ func TestHandler_DeleteGroup(t *testing.T) {
 			name: "success",
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*group.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
-				actor := domain.AuthInfo{Email: "actor@example.com"}
+				actor := actorInfo("actor@example.com")
 
 				az := group_mock.NewMockauthz(ctrl)
 				az.EXPECT().RequireUser(actor, domain.ObjectGroup, domain.ActionWrite, domain.GroupResource("team-a")).
@@ -489,7 +491,7 @@ func TestHandler_ListGroups(t *testing.T) {
 			name: "success",
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*group.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
-				actor := domain.AuthInfo{Email: "actor@example.com"}
+				actor := actorInfo("actor@example.com")
 
 				uc := group_mock.NewMockgroupUsecase(ctrl)
 				uc.EXPECT().List(ctx, actor, groupuc.ListParams{

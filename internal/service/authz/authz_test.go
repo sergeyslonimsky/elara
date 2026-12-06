@@ -137,6 +137,18 @@ func TestAuthz_RequireAuthenticated(t *testing.T) {
 			wantErr: "unauthenticated",
 			errCode: connect.CodeUnauthenticated,
 		},
+		{
+			name: "an etcd service token is not an authenticated user",
+			mockFunc: func(ctx context.Context, _ *gomock.Controller) (*authz.Authz, context.Context) {
+				ctx = auth2.WithPrincipal(ctx, domain.ServiceTokenPrincipal(domain.TokenGrant{
+					IssuedBy: "admin@example.com", Namespaces: []string{"*"}, Role: domain.RoleWriter,
+				}))
+
+				return authz.NewAuthz(nil), ctx
+			},
+			wantErr: "unauthenticated",
+			errCode: connect.CodeUnauthenticated,
+		},
 	}
 
 	for _, tt := range tests {

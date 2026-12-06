@@ -52,13 +52,7 @@ func TestProfileHandler_Me(t *testing.T) {
 
 			ctx := t.Context()
 			if tc.email != "" {
-				ctx = authctx.WithPrincipal(
-					ctx,
-					&domain.Principal{
-						Kind:  domain.PrincipalServiceToken,
-						Token: &domain.TokenGrant{IssuedBy: tc.email, Name: "Alice"},
-					},
-				)
+				ctx = authctx.WithSession(ctx, &domain.Session{}, &domain.User{Email: tc.email, DisplayName: "Alice"})
 			}
 
 			resp, err := h.Me(ctx, connect.NewRequest(&profilev1.MeRequest{}))
@@ -92,12 +86,10 @@ func TestProfileHandler_Me_permissions_mapping(t *testing.T) {
 
 	h := New(uc, domain.AuthTypeOIDC, false)
 
-	ctx := authctx.WithPrincipal(
+	ctx := authctx.WithSession(
 		t.Context(),
-		&domain.Principal{
-			Kind:  domain.PrincipalServiceToken,
-			Token: &domain.TokenGrant{IssuedBy: "alice@example.com", Name: "Alice"},
-		},
+		&domain.Session{},
+		&domain.User{Email: "alice@example.com", DisplayName: "Alice"},
 	)
 
 	resp, err := h.Me(ctx, connect.NewRequest(&profilev1.MeRequest{}))
