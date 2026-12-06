@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -22,12 +23,13 @@ import (
 
 const actorEmail = "u@example.com"
 
+// withActor returns a context carrying a session user, which
+// authctx.AuthInfoFromContext resolves to actor.
 func withActor(ctx context.Context) context.Context {
-	return auth2.WithPrincipal(ctx, &domain.Principal{
-		Kind:  domain.PrincipalServiceToken,
-		Token: &domain.TokenGrant{IssuedBy: actorEmail},
-	})
+	return auth2.WithSession(ctx, &domain.Session{}, &domain.User{Email: actorEmail})
 }
+
+var actor = domain.AuthInfo{UserID: uuid.Nil.String(), Email: actorEmail}
 
 func TestHandler_GetNamespaces(t *testing.T) {
 	t.Parallel()
@@ -52,7 +54,7 @@ func TestHandler_GetNamespaces(t *testing.T) {
 				ctx = withActor(ctx)
 				uc := filtermock.NewMockfilterUsecase(ctrl)
 				uc.EXPECT().
-					Namespaces(ctx, domain.AuthInfo{Email: actorEmail}, filteruc.Query{
+					Namespaces(ctx, actor, filteruc.Query{
 						Actions: []domain.Action{domain.ActionRead},
 						Search:  "pr",
 					}).
@@ -148,7 +150,7 @@ func TestHandler_GetGroups(t *testing.T) {
 				ctx = withActor(ctx)
 				uc := filtermock.NewMockfilterUsecase(ctrl)
 				uc.EXPECT().
-					Groups(ctx, domain.AuthInfo{Email: actorEmail}, filteruc.Query{
+					Groups(ctx, actor, filteruc.Query{
 						Actions: []domain.Action{domain.ActionWrite},
 					}).
 					Return([]filteruc.Item{
@@ -238,7 +240,7 @@ func TestHandler_GetUsers(t *testing.T) {
 				ctx = withActor(ctx)
 				uc := filtermock.NewMockfilterUsecase(ctrl)
 				uc.EXPECT().
-					Users(ctx, domain.AuthInfo{Email: actorEmail}, filteruc.Query{
+					Users(ctx, actor, filteruc.Query{
 						Actions: []domain.Action{domain.ActionAll},
 					}).
 					Return([]filteruc.Item{

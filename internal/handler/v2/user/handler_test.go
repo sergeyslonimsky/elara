@@ -20,13 +20,14 @@ import (
 	useruc "github.com/sergeyslonimsky/elara/internal/usecase/user"
 )
 
-// withActor returns a context carrying a principal so
-// authctx.AuthInfoFromContext resolves a valid domain.AuthInfo.
+// withActor returns a context carrying a session user, which
+// authctx.AuthInfoFromContext resolves to actorInfo(email).
 func withActor(ctx context.Context, email string) context.Context {
-	return authctx.WithPrincipal(ctx, &domain.Principal{
-		Kind:  domain.PrincipalServiceToken,
-		Token: &domain.TokenGrant{IssuedBy: email},
-	})
+	return authctx.WithSession(ctx, &domain.Session{}, &domain.User{Email: email})
+}
+
+func actorInfo(email string) domain.AuthInfo {
+	return domain.AuthInfo{UserID: uuid.Nil.String(), Email: email}
 }
 
 func TestHandler_ListUsers(t *testing.T) {
@@ -44,7 +45,7 @@ func TestHandler_ListUsers(t *testing.T) {
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*user.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
 				uc := user_mock.NewMockusecase(ctrl)
-				uc.EXPECT().List(ctx, domain.AuthInfo{Email: "actor@example.com"}, useruc.ListParams{
+				uc.EXPECT().List(ctx, actorInfo("actor@example.com"), useruc.ListParams{
 					Limit:  10,
 					Offset: 0,
 					Query:  "bob",
@@ -124,7 +125,7 @@ func TestHandler_GetUser(t *testing.T) {
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*user.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
 				uc := user_mock.NewMockusecase(ctrl)
-				uc.EXPECT().Get(ctx, domain.AuthInfo{Email: "actor@example.com"}, id).
+				uc.EXPECT().Get(ctx, actorInfo("actor@example.com"), id).
 					Return(&useruc.GetResult{
 						User:              &domain.User{ID: id, Email: "target@example.com"},
 						VisibleGroupIDs:   []string{"g1"},
@@ -201,7 +202,7 @@ func TestHandler_CreateUser(t *testing.T) {
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*user.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
 				uc := user_mock.NewMockusecase(ctrl)
-				uc.EXPECT().Create(ctx, domain.AuthInfo{Email: "actor@example.com"}, useruc.CreateData{
+				uc.EXPECT().Create(ctx, actorInfo("actor@example.com"), useruc.CreateData{
 					Email:           "new@example.com",
 					DisplayName:     "New User",
 					InitialPassword: "secret",
@@ -304,7 +305,7 @@ func TestHandler_ResetUserPassword(t *testing.T) {
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*user.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
 				uc := user_mock.NewMockusecase(ctrl)
-				uc.EXPECT().ResetPassword(ctx, domain.AuthInfo{Email: "actor@example.com"}, id, "newpass").
+				uc.EXPECT().ResetPassword(ctx, actorInfo("actor@example.com"), id, "newpass").
 					Return(nil)
 
 				return user.New(uc, domain.AuthTypeBasicAuth), ctx
@@ -386,7 +387,7 @@ func TestHandler_DeleteUser(t *testing.T) {
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*user.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
 				uc := user_mock.NewMockusecase(ctrl)
-				uc.EXPECT().Delete(ctx, domain.AuthInfo{Email: "actor@example.com"}, id).Return(nil)
+				uc.EXPECT().Delete(ctx, actorInfo("actor@example.com"), id).Return(nil)
 
 				return user.New(uc, domain.AuthTypeBasicAuth), ctx
 			},
@@ -463,7 +464,7 @@ func TestHandler_UpdateUserGroups(t *testing.T) {
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*user.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
 				uc := user_mock.NewMockusecase(ctrl)
-				uc.EXPECT().UpdateGroups(ctx, domain.AuthInfo{Email: "actor@example.com"}, useruc.UpdateGroupsData{
+				uc.EXPECT().UpdateGroups(ctx, actorInfo("actor@example.com"), useruc.UpdateGroupsData{
 					UserID:         id,
 					AddGroupIDs:    []string{"g1"},
 					RemoveGroupIDs: []string{"g2"},
@@ -544,7 +545,7 @@ func TestHandler_DeactivateUser(t *testing.T) {
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*user.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
 				uc := user_mock.NewMockusecase(ctrl)
-				uc.EXPECT().Deactivate(ctx, domain.AuthInfo{Email: "actor@example.com"}, id).
+				uc.EXPECT().Deactivate(ctx, actorInfo("actor@example.com"), id).
 					Return(&useruc.DeactivateResult{User: &domain.User{ID: id, Status: domain.UserStatusDeactivated}}, nil)
 
 				return user.New(uc, domain.AuthTypeBasicAuth), ctx
@@ -612,7 +613,7 @@ func TestHandler_ReactivateUser(t *testing.T) {
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*user.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
 				uc := user_mock.NewMockusecase(ctrl)
-				uc.EXPECT().Reactivate(ctx, domain.AuthInfo{Email: "actor@example.com"}, id).
+				uc.EXPECT().Reactivate(ctx, actorInfo("actor@example.com"), id).
 					Return(&useruc.ReactivateResult{User: &domain.User{ID: id, Status: domain.UserStatusActive}}, nil)
 
 				return user.New(uc, domain.AuthTypeBasicAuth), ctx
