@@ -118,7 +118,9 @@ func (s *Service) dropLeaseClaims(ctx context.Context, deleted []*domain.KVPair)
 
 // keyExists reports whether a single key is present, without reading its value.
 func (s *Service) keyExists(ctx context.Context, namespace, path string) (bool, error) {
-	kvs, _, err := s.kv.RangeQuery(ctx, namespace, path, "", "", 1, 0, true)
+	kr := domain.SingleKeyRange(domain.KeyRef{Namespace: namespace, Path: path})
+
+	kvs, _, err := s.kv.RangeQuery(ctx, kr, 1, 0, true)
 	if err != nil {
 		return false, fmt.Errorf("check key exists: %w", err)
 	}

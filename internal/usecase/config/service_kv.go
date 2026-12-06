@@ -10,8 +10,7 @@ import (
 )
 
 // KVRangeOpts configures RangeQuery — the etcd-compatible gRPC API's Range
-// RPC, translated into namespace/path bounds by the handler
-// (see etcdv3.SplitRange).
+// RPC.
 type KVRangeOpts struct {
 	Limit    int64
 	Revision int64 // > 0 selects a point-in-time read from the history bucket.
@@ -29,8 +28,8 @@ func (s *Service) CurrentRevisionValue(ctx context.Context) (int64, error) {
 	return rev, nil
 }
 
-// RangeKVs returns the KV pairs in [startNS/startPath, endNS/endPath)
-// without fetching the current revision — for callers that only need the
+// RangeKVs returns the KV pairs in kr without fetching the current
+// revision — for callers that only need the
 // matched pairs (e.g. Txn's compare evaluation). Use RangeQuery instead when
 // the current revision is actually needed (e.g. the Range RPC's response
 // header) — fetching it is a second bbolt read transaction, wasted on the
@@ -45,14 +44,10 @@ func (s *Service) CurrentRevisionValue(ctx context.Context) (int64, error) {
 // correctly instead of opening a second one.
 func (s *Service) RangeKVs(
 	ctx context.Context,
-	startNS, startPath, endNS, endPath string,
+	kr domain.KeyRange,
 	opts KVRangeOpts,
 ) ([]*domain.KVPair, bool, error) {
-	kvs, more, err := s.kv.RangeQuery(
-		ctx,
-		startNS, startPath, endNS, endPath,
-		opts.Limit, opts.Revision, opts.KeysOnly,
-	)
+	kvs, more, err := s.kv.RangeQuery(ctx, kr, opts.Limit, opts.Revision, opts.KeysOnly)
 	if err != nil {
 		return nil, false, fmt.Errorf("range query: %w", err)
 	}
@@ -64,10 +59,10 @@ func (s *Service) RangeKVs(
 // gRPC API's Range RPC (whose response header needs it).
 func (s *Service) RangeQuery(
 	ctx context.Context,
-	startNS, startPath, endNS, endPath string,
+	kr domain.KeyRange,
 	opts KVRangeOpts,
 ) ([]*domain.KVPair, int64, bool, error) {
-	kvs, more, err := s.RangeKVs(ctx, startNS, startPath, endNS, endPath, opts)
+	kvs, more, err := s.RangeKVs(ctx, kr, opts)
 	if err != nil {
 		return nil, 0, false, err
 	}
@@ -82,8 +77,7 @@ func (s *Service) RangeQuery(
 
 // PutKey validates value against the namespace's attached JSON Schema (if
 // any) and writes it at namespace/path — the etcd-compatible gRPC API's Put
-// RPC, translated into namespace/path by the handler (see
-// etcdv3.SplitKey).
+// RPC, decoded into namespace/path by the handler (see domain.DecodeKey).
 //
 // Deliberately does NOT run content.Normalize or domain.ValidatePath: etcd
 // values are opaque bytes (locks, leader-election payloads), not
@@ -157,51 +151,16 @@ func (s *Service) PutKey(
 	return prev, newRev, nil
 }
 
-// DeleteRangeKeys deletes the KV pairs in [startNS/startPath,
-// endNS/endPath) — the etcd-compatible gRPC API's DeleteRange RPC.
+// DeleteRangeKeys deletes the KV pairs in kr — the etcd-compatible gRPC
+// API's DeleteRange RPC.
 func (s *Service) DeleteRangeKeys(
 	ctx context.Context,
-	startNS, startPath, endNS, endPath string,
+	kr domain.KeyRange,
 	returnPrev bool,
 ) ([]*domain.KVPair, int64, error) {
-	outer, pending, owner := txevents.Install(ctx)
-
-	var (
-		deleted []*domain.KVPair
-		newRev  int64
-	)
-
-	err := s.txm.WithTx(outer, func(ctx context.Context) error {
-		d, rev, err := s.kv.DeleteRangeKeys(ctx, startNS, startPath, endNS, endPath, returnPrev)
-		deleted = d
-		newRev = rev
-
-		if err != nil {
-			return fmt.Errorf("delete range keys: %w", err)
-		}
-
-		if err := s.dropLeaseClaims(ctx, d); err != nil {
-			return err
-		}
-
-		for _, kv := range d {
-			deletedPath, deletedNS := kv.Path, kv.Namespace
-			pending.Add(func(ctx context.Context) {
-				s.watcher.NotifyDeleted(ctx, deletedPath, deletedNS, rev)
-			})
-		}
-
-		return nil
+	return s.deleteAndNotify(ctx, "delete range keys", func(ctx context.Context) ([]*domain.KVPair, int64, error) {
+		return s.kv.DeleteRangeKeys(ctx, kr, returnPrev)
 	})
-	if err != nil {
-		return nil, 0, fmt.Errorf("delete range keys tx: %w", err)
-	}
-
-	if owner {
-		pending.Flush(ctx)
-	}
-
-	return deleted, newRev, nil
 }
 
 // DeleteKeys deletes an explicit set of keys in one revision and one watch
@@ -217,6 +176,19 @@ func (s *Service) DeleteKeys(
 	refs []domain.KeyRef,
 	returnPrev bool,
 ) ([]*domain.KVPair, int64, error) {
+	return s.deleteAndNotify(ctx, "delete keys", func(ctx context.Context) ([]*domain.KVPair, int64, error) {
+		return s.kv.DeleteKeys(ctx, refs, returnPrev)
+	})
+}
+
+// deleteAndNotify runs del in a transaction, releases the lease claims of the
+// deleted keys and publishes one delete event per key after the outermost
+// commit. op prefixes the errors.
+func (s *Service) deleteAndNotify(
+	ctx context.Context,
+	op string,
+	del func(ctx context.Context) ([]*domain.KVPair, int64, error),
+) ([]*domain.KVPair, int64, error) {
 	outer, pending, owner := txevents.Install(ctx)
 
 	var (
@@ -225,12 +197,12 @@ func (s *Service) DeleteKeys(
 	)
 
 	err := s.txm.WithTx(outer, func(ctx context.Context) error {
-		d, rev, err := s.kv.DeleteKeys(ctx, refs, returnPrev)
+		d, rev, err := del(ctx)
 		deleted = d
 		newRev = rev
 
 		if err != nil {
-			return fmt.Errorf("delete keys: %w", err)
+			return fmt.Errorf("%s: %w", op, err)
 		}
 
 		if err := s.dropLeaseClaims(ctx, d); err != nil {
@@ -247,7 +219,7 @@ func (s *Service) DeleteKeys(
 		return nil
 	})
 	if err != nil {
-		return nil, 0, fmt.Errorf("delete keys tx: %w", err)
+		return nil, 0, fmt.Errorf("%s tx: %w", op, err)
 	}
 
 	if owner {

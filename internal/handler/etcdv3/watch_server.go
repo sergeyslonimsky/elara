@@ -1,7 +1,6 @@
 package etcdv3
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -71,13 +70,10 @@ func (s *WatchServer) WithTracker(tracker WatchTracker, extractor ConnIDExtracto
 }
 
 type watcher struct {
-	id          int64
-	start, end  []byte
-	namespace   string
-	pathPrefix  string
-	scanAll     bool
-	singleKey   bool
-	exactPath   string // set when singleKey — the exact config path to match
+	id int64
+	// keys is the requested [key, range_end) range; events outside it are
+	// dropped in matchesKey.
+	keys        domain.KeyRange
 	prevKv      bool
 	progress    bool
 	cancel      context.CancelFunc
@@ -258,24 +254,21 @@ func (s *WatchServer) createWatcher(
 	id int64,
 	send func(*etcdserverpb.WatchResponse) error,
 ) (*watcher, error) {
-	startNS, startPath, endNS, endPath, ok := SplitRange(req.GetKey(), req.GetRangeEnd())
+	keys, ok := domain.ParseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
 		return nil, &watchRejectedError{
 			err: status.Errorf(codes.InvalidArgument, "invalid watch key: %q", string(req.GetKey())),
 		}
 	}
 
-	scanAll := endNS == "\x00"
-	singleKey := endNS == "" && endPath == ""
-
 	claims, _ := authctx.ClaimsFromContext(ctx)
-	if err := checkRangeAccess(ctx, claims, startNS, endNS, domain.ActionRead); err != nil {
+	if err := checkRangeAccess(ctx, claims, keys, domain.ActionRead); err != nil {
 		return nil, &watchRejectedError{err: err}
 	}
 
 	// Publisher filters cheaply by namespace + pathPrefix; the fine-grained
 	// single-key / cross-namespace filtering happens in matchesEvent.
-	subNamespace, subPrefix := subscribeFilter(scanAll, singleKey, startNS, startPath, endNS, endPath)
+	subNamespace, subPrefix := subscribeFilter(keys)
 
 	currentRev, err := s.repo.CurrentRevisionValue(ctx)
 	if err != nil {
@@ -299,12 +292,7 @@ func (s *WatchServer) createWatcher(
 
 	w := &watcher{
 		id:          id,
-		start:       req.GetKey(),
-		end:         req.GetRangeEnd(),
-		namespace:   subNamespace,
-		pathPrefix:  subPrefix,
-		scanAll:     scanAll,
-		singleKey:   singleKey,
+		keys:        keys,
 		prevKv:      req.GetPrevKv(),
 		progress:    req.GetProgressNotify(),
 		noPut:       noPut,
@@ -312,11 +300,6 @@ func (s *WatchServer) createWatcher(
 		cancel:      cancel,
 		unsubscribe: unsubscribe,
 		claims:      claims,
-	}
-
-	if singleKey {
-		w.exactPath = startPath
-		w.namespace = startNS
 	}
 
 	s.trackWatcher(ctx, w, req)
@@ -327,20 +310,23 @@ func (s *WatchServer) createWatcher(
 }
 
 // subscribeFilter derives the publisher-side subscription filter for a watch
-// request. scanAll and cross-namespace ranges leave both fields empty
+// request. Unbounded and cross-namespace ranges leave both fields empty
 // (subscribe to everything, filter per-event in matchesEvent); the other
 // cases narrow the subscription to a single namespace.
-func subscribeFilter(scanAll, singleKey bool, startNS, startPath, endNS, endPath string) (string, string) {
+func subscribeFilter(keys domain.KeyRange) (string, string) {
+	start := keys.Start()
+	end, bounded := keys.End()
+
 	switch {
-	case scanAll:
+	case keys.IsSingle():
+		return start.Namespace, start.Path
+
+	case !bounded:
 		return "", ""
 
-	case singleKey:
-		return startNS, startPath
-
-	case startNS == endNS:
+	case start.Namespace == end.Namespace:
 		// Bounded within one namespace — subscribe to that namespace with a common prefix.
-		return startNS, commonPathPrefix(startPath, endPath)
+		return start.Namespace, commonPathPrefix(start.Path, end.Path)
 
 	default:
 		// Cross-namespace range — must receive events from all namespaces and filter in matchesEvent.
@@ -606,29 +592,14 @@ func (w *watcher) acceptsType(t domain.EventType) bool {
 	return !w.noPut
 }
 
-// matchesKey implements etcd range semantics over our (namespace, path) encoding.
-// Keys outside the originally requested [key, range_end) range are rejected.
+// matchesKey rejects keys outside the originally requested [key, range_end)
+// range, and keys the watcher's claims no longer cover.
 func (w *watcher) matchesKey(namespace, path string) bool {
 	if !namespaceAllowed(w.claims, namespace, domain.ActionRead) {
 		return false
 	}
 
-	if w.singleKey {
-		return namespace == w.namespace && path == w.exactPath
-	}
-
-	// The lower bound applies to an open-ended watch too: `watch --from-key k`
-	// must not report keys below k.
-	encoded := JoinKey(namespace, path)
-	if bytes.Compare(encoded, w.start) < 0 {
-		return false
-	}
-
-	if !w.scanAll && len(w.end) > 0 && bytes.Compare(encoded, w.end) >= 0 {
-		return false
-	}
-
-	return true
+	return w.keys.Contains(domain.KeyRef{Namespace: namespace, Path: path})
 }
 
 // commonPathPrefix returns the longest shared prefix of two paths.
@@ -646,7 +617,7 @@ func commonPathPrefix(a, b string) string {
 }
 
 func eventToProto(ev domain.WatchEvent) *mvccpb.Event {
-	key := JoinKey(ev.Namespace, ev.Path)
+	key := domain.EncodeKey(domain.KeyRef{Namespace: ev.Namespace, Path: ev.Path})
 
 	kv := &mvccpb.KeyValue{
 		Key:         key,
@@ -675,7 +646,7 @@ func eventToProto(ev domain.WatchEvent) *mvccpb.Event {
 }
 
 func changelogToEvent(e *domain.ChangelogEntry, value []byte) *mvccpb.Event {
-	key := JoinKey(e.Namespace, e.Path)
+	key := domain.EncodeKey(domain.KeyRef{Namespace: e.Namespace, Path: e.Path})
 
 	kv := &mvccpb.KeyValue{
 		Key:         key,

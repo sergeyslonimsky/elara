@@ -45,15 +45,12 @@ func (r *Repository) CurrentRevisionValue(ctx context.Context) (int64, error) {
 	return r.CurrentRevision(ctx)
 }
 
-// RangeQuery returns key-value pairs in range [startNS/startPath ..
-// endNS/endPath). If endNS and endPath are empty, returns only the single
-// key at startNS/startPath. If endNS == "\x00" (etcd "all keys >= start"
-// convention) scans everything >= start. revision > 0 enables point-in-time
-// reads from the history bucket.
+// RangeQuery returns the key-value pairs in kr: the single key, everything
+// from its start on when it is unbounded, or [start, end) otherwise.
+// revision > 0 enables point-in-time reads from the history bucket.
 func (r *Repository) RangeQuery(
 	ctx context.Context,
-	startNS, startPath string,
-	endNS, endPath string,
+	kr domain.KeyRange,
 	limit int64,
 	revision int64,
 	keysOnly bool,
@@ -63,7 +60,7 @@ func (r *Repository) RangeQuery(
 		more    bool
 	)
 
-	rp := buildRangeParams(startNS, startPath, endNS, endPath)
+	rp := buildRangeParams(kr)
 
 	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
 		q := r.dbm.GetQuerier(ctx)
@@ -119,7 +116,15 @@ func (r *Repository) RangeQuery(
 }
 
 // rangeParams holds precomputed range bounds used by RangeQuery and
-// DeleteRangeKeys.
+// DeleteRangeKeys, as storage keys.
+//
+// Storage orders keys as namespace + 0x00 + path, which is not etcd's order
+// on "/{namespace}{path}": a namespace sorts before every namespace it is a
+// prefix of, whatever the paths. The bounds are therefore built from the
+// decoded KeyRange.Start/End rather than from the etcd bytes. A namespace
+// prefix range ends at (ns, "0"), which stops right after the last path of ns
+// instead of also enclosing sibling namespaces such as "{ns}-x", and a range
+// starting before every key starts at ("", ""), the first storage key.
 type rangeParams struct {
 	startKey  []byte
 	endKey    []byte
@@ -127,17 +132,21 @@ type rangeParams struct {
 	scanAll   bool
 }
 
-func buildRangeParams(startNS, startPath, endNS, endPath string) rangeParams {
-	singleKey := endNS == "" && endPath == ""
-	scanAll := endNS == "\x00"
-	startKey := configKey(startNS, startPath)
+func buildRangeParams(kr domain.KeyRange) rangeParams {
+	start := kr.Start()
+	startKey := configKey(start.Namespace, start.Path)
 
 	var endKey []byte
-	if !singleKey && !scanAll {
-		endKey = configKey(endNS, endPath)
+	if end, ok := kr.End(); ok {
+		endKey = configKey(end.Namespace, end.Path)
 	}
 
-	return rangeParams{startKey: startKey, endKey: endKey, singleKey: singleKey, scanAll: scanAll}
+	return rangeParams{
+		startKey:  startKey,
+		endKey:    endKey,
+		singleKey: kr.IsSingle(),
+		scanAll:   kr.IsUnbounded(),
+	}
 }
 
 func shouldBreakRange(k []byte, rp rangeParams) bool {
@@ -425,8 +434,7 @@ func collectDeleteTargets(
 // new revision.
 func (r *Repository) DeleteRangeKeys(
 	ctx context.Context,
-	startNS, startPath string,
-	endNS, endPath string,
+	kr domain.KeyRange,
 	returnPrev bool,
 ) ([]*domain.KVPair, int64, error) {
 	var (
@@ -434,7 +442,8 @@ func (r *Repository) DeleteRangeKeys(
 		newRev  int64
 	)
 
-	rp := buildRangeParams(startNS, startPath, endNS, endPath)
+	rp := buildRangeParams(kr)
+	startNS := kr.Start().Namespace
 
 	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
 		kvs, rev, err := deleteRangeKeysTx(r.dbm.GetQuerier(ctx), rp, startNS, returnPrev)

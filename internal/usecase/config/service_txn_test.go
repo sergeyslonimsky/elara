@@ -92,6 +92,11 @@ func putOp(namespace, path, value string) config.KVOp {
 	}
 }
 
+// prodKey is the single key path in namespace "prod".
+func prodKey(path string) domain.KeyRange {
+	return domain.SingleKeyRange(domain.KeyRef{Namespace: "prod", Path: path})
+}
+
 // expectPut sets up the full dependency chain one Put inside a transaction
 // drives: schema validation, then the repo write.
 func expectPut(m mocks, namespace, path, value string, rev int64) {
@@ -117,8 +122,7 @@ func TestService_Txn(t *testing.T) {
 			name: "every compare holds so the success branch runs",
 			input: config.KVTxnInput{
 				Compare: []config.KVCompare{{
-					StartNS:   "prod",
-					StartPath: "/lock.json",
+					Range:     prodKey("/lock.json"),
 					Target:    config.KVCompareValue,
 					Result:    config.KVCompareEqual,
 					WantValue: []byte("held"),
@@ -130,7 +134,7 @@ func TestService_Txn(t *testing.T) {
 				expectPassthroughTx(m, 2)
 				m.kv.EXPECT().
 					RangeQuery(
-						gomock.Any(), "prod", "/lock.json", "", "",
+						gomock.Any(), prodKey("/lock.json"),
 						int64(0), int64(0), false,
 					).
 					Return([]*domain.KVPair{{Value: []byte("held")}}, false, nil)
@@ -150,15 +154,13 @@ func TestService_Txn(t *testing.T) {
 			input: config.KVTxnInput{
 				Compare: []config.KVCompare{
 					{
-						StartNS:   "prod",
-						StartPath: "/lock.json",
+						Range:     prodKey("/lock.json"),
 						Target:    config.KVCompareValue,
 						Result:    config.KVCompareEqual,
 						WantValue: []byte("held"),
 					},
 					{
-						StartNS:      "prod",
-						StartPath:    "/lock.json",
+						Range:        prodKey("/lock.json"),
 						Target:       config.KVCompareVersion,
 						Result:       config.KVCompareEqual,
 						WantRevision: 999,
@@ -173,7 +175,7 @@ func TestService_Txn(t *testing.T) {
 				// does not, and evaluation stops there.
 				m.kv.EXPECT().
 					RangeQuery(
-						gomock.Any(), "prod", "/lock.json", "", "",
+						gomock.Any(), prodKey("/lock.json"),
 						int64(0), int64(0), false,
 					).
 					Times(2).
@@ -196,8 +198,7 @@ func TestService_Txn(t *testing.T) {
 			name: "absent key makes create-if-absent hold",
 			input: config.KVTxnInput{
 				Compare: []config.KVCompare{{
-					StartNS:      "prod",
-					StartPath:    "/lock.json",
+					Range:        prodKey("/lock.json"),
 					Target:       config.KVCompareCreateRevision,
 					Result:       config.KVCompareEqual,
 					WantRevision: 0,
@@ -208,7 +209,7 @@ func TestService_Txn(t *testing.T) {
 				expectPassthroughTx(m, 2)
 				m.kv.EXPECT().
 					RangeQuery(
-						gomock.Any(), "prod", "/lock.json", "", "",
+						gomock.Any(), prodKey("/lock.json"),
 						int64(0), int64(0), false,
 					).
 					Return(nil, false, nil)
@@ -229,9 +230,8 @@ func TestService_Txn(t *testing.T) {
 				Success: []config.KVOp{{
 					Kind: config.KVOpRange,
 					Range: &config.KVRangeOp{
-						StartNS:   "prod",
-						StartPath: "/a.json",
-						Opts:      config.KVRangeOpts{Limit: 2},
+						Range: prodKey("/a.json"),
+						Opts:  config.KVRangeOpts{Limit: 2},
 					},
 				}},
 			},
@@ -239,7 +239,7 @@ func TestService_Txn(t *testing.T) {
 				expectReadTx(m, nil)
 				m.kv.EXPECT().
 					RangeQuery(
-						gomock.Any(), "prod", "/a.json", "", "",
+						gomock.Any(), prodKey("/a.json"),
 						int64(2), int64(0), false,
 					).
 					Return([]*domain.KVPair{{Namespace: "prod", Path: "/a.json"}}, true, nil)
@@ -291,10 +291,9 @@ func TestService_Txn(t *testing.T) {
 			name: "a failing compare read aborts the transaction",
 			input: config.KVTxnInput{
 				Compare: []config.KVCompare{{
-					StartNS:   "prod",
-					StartPath: "/lock.json",
-					Target:    config.KVCompareValue,
-					Result:    config.KVCompareEqual,
+					Range:  prodKey("/lock.json"),
+					Target: config.KVCompareValue,
+					Result: config.KVCompareEqual,
 				}},
 				Success: []config.KVOp{putOp("prod", "/win.json", "yes")},
 			},
@@ -302,7 +301,7 @@ func TestService_Txn(t *testing.T) {
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
 					RangeQuery(
-						gomock.Any(), "prod", "/lock.json", "", "",
+						gomock.Any(), prodKey("/lock.json"),
 						int64(0), int64(0), false,
 					).
 					Return(nil, false, errors.New("db error"))
@@ -396,7 +395,7 @@ func TestService_Txn_PublishesAfterTheCommit(t *testing.T) {
 		Validate(gomock.Any(), "prod", "/lock.json", "mine", domain.FormatJSON).
 		Return(nil)
 	m.kv.EXPECT().
-		RangeQuery(gomock.Any(), "prod", "/lock.json", "", "", int64(0), int64(0), false).
+		RangeQuery(gomock.Any(), prodKey("/lock.json"), int64(0), int64(0), false).
 		Return(nil, false, nil)
 	m.kv.EXPECT().
 		PutKey(gomock.Any(), "prod", "/lock.json", []byte("mine"), gomock.Any()).
@@ -407,8 +406,7 @@ func TestService_Txn_PublishesAfterTheCommit(t *testing.T) {
 
 	_, err := svc.Txn(t.Context(), config.KVTxnInput{
 		Compare: []config.KVCompare{{
-			StartNS:      "prod",
-			StartPath:    "/lock.json",
+			Range:        prodKey("/lock.json"),
 			Target:       config.KVCompareCreateRevision,
 			Result:       config.KVCompareEqual,
 			WantRevision: 0,
@@ -508,9 +506,9 @@ func TestService_Txn_ReadOnlyRunsInOneReadTransaction(t *testing.T) {
 	// every read behind every write. gomock fails on the unexpected call.
 	expectReadTx(m, log)
 	m.kv.EXPECT().
-		RangeQuery(gomock.Any(), "prod", "/a.json", "", "", int64(0), int64(0), false).
+		RangeQuery(gomock.Any(), prodKey("/a.json"), int64(0), int64(0), false).
 		DoAndReturn(
-			func(context.Context, string, string, string, string, int64, int64, bool) ([]*domain.KVPair, bool, error) {
+			func(context.Context, domain.KeyRange, int64, int64, bool) ([]*domain.KVPair, bool, error) {
 				log.add("range /a.json")
 
 				return []*domain.KVPair{{Namespace: "prod", Path: "/a.json"}}, false, nil
@@ -525,11 +523,11 @@ func TestService_Txn_ReadOnlyRunsInOneReadTransaction(t *testing.T) {
 	res, err := svc.Txn(t.Context(), config.KVTxnInput{
 		Success: []config.KVOp{{
 			Kind:  config.KVOpRange,
-			Range: &config.KVRangeOp{StartNS: "prod", StartPath: "/a.json"},
+			Range: &config.KVRangeOp{Range: prodKey("/a.json")},
 		}},
 		Failure: []config.KVOp{{
 			Kind:  config.KVOpRange,
-			Range: &config.KVRangeOp{StartNS: "prod", StartPath: "/b.json"},
+			Range: &config.KVRangeOp{Range: prodKey("/b.json")},
 		}},
 	})
 	require.NoError(t, err)
@@ -555,14 +553,14 @@ func TestService_Txn_WriteInTheUntakenBranchStillOpensTransaction(t *testing.T) 
 	// failure branch would perform still takes the writable path.
 	expectLoggedTx(m, log, 1)
 	m.kv.EXPECT().
-		RangeQuery(gomock.Any(), "prod", "/a.json", "", "", int64(0), int64(0), false).
+		RangeQuery(gomock.Any(), prodKey("/a.json"), int64(0), int64(0), false).
 		Return([]*domain.KVPair{{Namespace: "prod", Path: "/a.json"}}, false, nil)
 	m.kv.EXPECT().CurrentRevisionValue(gomock.Any()).Return(int64(3), nil)
 
 	res, err := svc.Txn(t.Context(), config.KVTxnInput{
 		Success: []config.KVOp{{
 			Kind:  config.KVOpRange,
-			Range: &config.KVRangeOp{StartNS: "prod", StartPath: "/a.json"},
+			Range: &config.KVRangeOp{Range: prodKey("/a.json")},
 		}},
 		Failure: []config.KVOp{putOp("prod", "/b.json", "v")},
 	})

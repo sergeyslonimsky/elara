@@ -296,9 +296,9 @@ func (mr *MockkvRepoMockRecorder) DeleteKeys(ctx, refs, returnPrev any) *gomock.
 }
 
 // DeleteRangeKeys mocks base method.
-func (m *MockkvRepo) DeleteRangeKeys(ctx context.Context, startNS, startPath, endNS, endPath string, returnPrev bool) ([]*domain.KVPair, int64, error) {
+func (m *MockkvRepo) DeleteRangeKeys(ctx context.Context, kr domain.KeyRange, returnPrev bool) ([]*domain.KVPair, int64, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DeleteRangeKeys", ctx, startNS, startPath, endNS, endPath, returnPrev)
+	ret := m.ctrl.Call(m, "DeleteRangeKeys", ctx, kr, returnPrev)
 	ret0, _ := ret[0].([]*domain.KVPair)
 	ret1, _ := ret[1].(int64)
 	ret2, _ := ret[2].(error)
@@ -306,9 +306,9 @@ func (m *MockkvRepo) DeleteRangeKeys(ctx context.Context, startNS, startPath, en
 }
 
 // DeleteRangeKeys indicates an expected call of DeleteRangeKeys.
-func (mr *MockkvRepoMockRecorder) DeleteRangeKeys(ctx, startNS, startPath, endNS, endPath, returnPrev any) *gomock.Call {
+func (mr *MockkvRepoMockRecorder) DeleteRangeKeys(ctx, kr, returnPrev any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteRangeKeys", reflect.TypeOf((*MockkvRepo)(nil).DeleteRangeKeys), ctx, startNS, startPath, endNS, endPath, returnPrev)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteRangeKeys", reflect.TypeOf((*MockkvRepo)(nil).DeleteRangeKeys), ctx, kr, returnPrev)
 }
 
 // PutKey mocks base method.
@@ -328,9 +328,9 @@ func (mr *MockkvRepoMockRecorder) PutKey(ctx, namespace, path, value, lease any)
 }
 
 // RangeQuery mocks base method.
-func (m *MockkvRepo) RangeQuery(ctx context.Context, startNS, startPath, endNS, endPath string, limit, revision int64, keysOnly bool) ([]*domain.KVPair, bool, error) {
+func (m *MockkvRepo) RangeQuery(ctx context.Context, kr domain.KeyRange, limit, revision int64, keysOnly bool) ([]*domain.KVPair, bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RangeQuery", ctx, startNS, startPath, endNS, endPath, limit, revision, keysOnly)
+	ret := m.ctrl.Call(m, "RangeQuery", ctx, kr, limit, revision, keysOnly)
 	ret0, _ := ret[0].([]*domain.KVPair)
 	ret1, _ := ret[1].(bool)
 	ret2, _ := ret[2].(error)
@@ -338,9 +338,9 @@ func (m *MockkvRepo) RangeQuery(ctx context.Context, startNS, startPath, endNS, 
 }
 
 // RangeQuery indicates an expected call of RangeQuery.
-func (mr *MockkvRepoMockRecorder) RangeQuery(ctx, startNS, startPath, endNS, endPath, limit, revision, keysOnly any) *gomock.Call {
+func (mr *MockkvRepoMockRecorder) RangeQuery(ctx, kr, limit, revision, keysOnly any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RangeQuery", reflect.TypeOf((*MockkvRepo)(nil).RangeQuery), ctx, startNS, startPath, endNS, endPath, limit, revision, keysOnly)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RangeQuery", reflect.TypeOf((*MockkvRepo)(nil).RangeQuery), ctx, kr, limit, revision, keysOnly)
 }
 
 // MockleaseIndex is a mock of leaseIndex interface.

@@ -15,7 +15,7 @@ namespace "prod" + path "/services/api.yaml"  →  /prod/services/api.yaml
 
 The first path segment after the leading `/` is the namespace; everything
 from the second `/` onward is the config path
-(`internal/handler/etcdv3/keyencoding.go`). See
+(`internal/domain/keyrange.go`). See
 [Namespaces & Configs](../concepts/namespaces-configs.md#configs) for the
 underlying domain fields this maps to.
 

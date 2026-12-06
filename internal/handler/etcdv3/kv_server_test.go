@@ -65,7 +65,7 @@ func (f *fakeKVUsecase) CurrentRevisionValue(_ context.Context) (int64, error) {
 
 func (f *fakeKVUsecase) RangeKVs(
 	_ context.Context,
-	startNS, startPath, endNS, endPath string,
+	kr domain.KeyRange,
 	opts configuc.KVRangeOpts,
 ) ([]*domain.KVPair, bool, error) {
 	if f.rangeErr != nil {
@@ -77,7 +77,7 @@ func (f *fakeKVUsecase) RangeKVs(
 
 	var results []*domain.KVPair
 
-	for _, k := range f.matchKeys(startNS, startPath, endNS, endPath) {
+	for _, k := range f.matchKeys(kr) {
 		clone := *f.pairs[k]
 		if opts.KeysOnly {
 			clone.Value = nil
@@ -99,10 +99,10 @@ func (f *fakeKVUsecase) RangeKVs(
 
 func (f *fakeKVUsecase) RangeQuery(
 	ctx context.Context,
-	startNS, startPath, endNS, endPath string,
+	kr domain.KeyRange,
 	opts configuc.KVRangeOpts,
 ) ([]*domain.KVPair, int64, bool, error) {
-	results, more, err := f.RangeKVs(ctx, startNS, startPath, endNS, endPath, opts)
+	results, more, err := f.RangeKVs(ctx, kr, opts)
 	if err != nil {
 		return nil, 0, false, err
 	}
@@ -169,8 +169,7 @@ func (f *fakeKVUsecase) PutKey(
 
 func (f *fakeKVUsecase) DeleteRangeKeys(
 	_ context.Context,
-	startNS, startPath string,
-	endNS, endPath string,
+	kr domain.KeyRange,
 	returnPrev bool,
 ) ([]*domain.KVPair, int64, error) {
 	if f.deleteErr != nil {
@@ -180,7 +179,7 @@ func (f *fakeKVUsecase) DeleteRangeKeys(
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	keysToDelete := f.matchKeys(startNS, startPath, endNS, endPath)
+	keysToDelete := f.matchKeys(kr)
 
 	if len(keysToDelete) == 0 {
 		return nil, 0, nil
@@ -245,24 +244,28 @@ func (f *fakeKVUsecase) txnCallCount() int {
 
 func (f *fakeKVUsecase) key(ns, path string) string { return ns + "\x00" + path }
 
-// matchKeys returns the sorted list of map keys that fall within the given
-// etcd-style [start, end) range. Centralises the range-match logic so
-// RangeQuery and DeleteRangeKeys don't each re-implement it.
-func (f *fakeKVUsecase) matchKeys(startNS, startPath, endNS, endPath string) []string {
-	single := endNS == "" && endPath == ""
-	scanAll := endNS == "\x00"
-	startKey := f.key(startNS, startPath)
-	endKey := f.key(endNS, endPath)
+// matchKeys returns the map keys that fall within kr. Centralises the
+// range-match logic so RangeQuery and DeleteRangeKeys don't each re-implement
+// it.
+//
+// Multi-key ranges are matched in the bbolt store's order (namespace + 0x00 +
+// path, the order of f.key) on kr's decoded bounds, not in etcd byte order, so
+// the fake answers what the real store answers.
+func (f *fakeKVUsecase) matchKeys(kr domain.KeyRange) []string {
+	start := kr.Start()
+	startKey := f.key(start.Namespace, start.Path)
+	end, bounded := kr.End()
+	endKey := f.key(end.Namespace, end.Path)
 
 	keys := make([]string, 0, len(f.pairs))
 
-	for k := range f.pairs {
+	for k, kv := range f.pairs {
 		switch {
-		case single:
-			if k != startKey {
+		case kr.IsSingle():
+			if !kr.Contains(domain.KeyRef{Namespace: kv.Namespace, Path: kv.Path}) {
 				continue
 			}
-		case scanAll:
+		case !bounded:
 			if k < startKey {
 				continue
 			}
@@ -647,6 +650,8 @@ func TestKVServer_Compact_CurrentRevError(t *testing.T) {
 func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 	t.Parallel()
 
+	nsKey := domain.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/k"})
+
 	tests := []struct {
 		name string
 		req  *etcdserverpb.TxnRequest
@@ -664,8 +669,7 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 			},
 			want: configuc.KVTxnInput{
 				Compare: []configuc.KVCompare{{
-					StartNS:      "ns",
-					StartPath:    "/k",
+					Range:        nsKey,
 					Target:       configuc.KVCompareCreateRevision,
 					Result:       configuc.KVCompareEqual,
 					WantRevision: 0,
@@ -686,8 +690,7 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 			},
 			want: configuc.KVTxnInput{
 				Compare: []configuc.KVCompare{{
-					StartNS:      "ns",
-					StartPath:    "/k",
+					Range:        nsKey,
 					Target:       configuc.KVCompareModRevision,
 					Result:       configuc.KVCompareGreater,
 					WantRevision: 12,
@@ -709,10 +712,7 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 			},
 			want: configuc.KVTxnInput{
 				Compare: []configuc.KVCompare{{
-					StartNS:      "ns",
-					StartPath:    "/",
-					EndNS:        "ns",
-					EndPath:      "0",
+					Range:        domain.NamespaceKeyRange("ns"),
 					Target:       configuc.KVCompareVersion,
 					Result:       configuc.KVCompareLess,
 					WantRevision: 3,
@@ -733,8 +733,7 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 			},
 			want: configuc.KVTxnInput{
 				Compare: []configuc.KVCompare{{
-					StartNS:   "ns",
-					StartPath: "/k",
+					Range:     nsKey,
 					Target:    configuc.KVCompareValue,
 					Result:    configuc.KVCompareNotEqual,
 					WantValue: []byte("held"),
@@ -758,10 +757,9 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 			},
 			want: configuc.KVTxnInput{
 				Compare: []configuc.KVCompare{{
-					StartNS:   "ns",
-					StartPath: "/k",
-					Target:    0,
-					Result:    configuc.KVCompareEqual,
+					Range:  nsKey,
+					Target: 0,
+					Result: configuc.KVCompareEqual,
 				}},
 				Success: []configuc.KVOp{},
 				Failure: []configuc.KVOp{},
@@ -778,10 +776,9 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 			},
 			want: configuc.KVTxnInput{
 				Compare: []configuc.KVCompare{{
-					StartNS:   "ns",
-					StartPath: "/k",
-					Target:    0,
-					Result:    0,
+					Range:  nsKey,
+					Target: 0,
+					Result: 0,
 				}},
 				Success: []configuc.KVOp{},
 				Failure: []configuc.KVOp{},
@@ -831,8 +828,7 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 				Success: []configuc.KVOp{{
 					Kind: configuc.KVOpRange,
 					Range: &configuc.KVRangeOp{
-						StartNS:   "ns",
-						StartPath: "/a",
+						Range: domain.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/a"}),
 						Opts: configuc.KVRangeOpts{
 							Limit:    5,
 							Revision: 9,
@@ -862,9 +858,7 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 				Failure: []configuc.KVOp{{
 					Kind: configuc.KVOpDeleteRange,
 					DeleteRange: &configuc.KVDeleteRangeOp{
-						StartNS:    "ns",
-						StartPath:  "/",
-						EndNS:      "\x00",
+						Range:      domain.KeyRangeFrom(domain.KeyRef{Namespace: "ns", Path: "/"}),
 						ReturnPrev: true,
 					},
 				}},
@@ -1387,7 +1381,7 @@ func TestKVServer_Txn_NamespacePrefixRangeOpAllowed(t *testing.T) {
 
 	assert.Equal(
 		t,
-		&configuc.KVRangeOp{StartNS: "allowed", StartPath: "/", EndNS: "allowed", EndPath: "0"},
+		&configuc.KVRangeOp{Range: domain.NamespaceKeyRange("allowed")},
 		uc.lastTxnInput(t).Success[0].Range,
 	)
 }

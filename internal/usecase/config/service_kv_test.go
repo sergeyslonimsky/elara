@@ -371,7 +371,7 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 			mockFunc: func(m mocks) {
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
-					DeleteRangeKeys(gomock.Any(), "prod", "/", "prod0", "/", true).
+					DeleteRangeKeys(gomock.Any(), domain.NamespaceKeyRange("prod"), true).
 					Return([]*domain.KVPair{
 						{Namespace: "prod", Path: "/a.json"},
 						{Namespace: "prod", Path: "/b.json"},
@@ -392,7 +392,7 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 			mockFunc: func(m mocks) {
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
-					DeleteRangeKeys(gomock.Any(), "prod", "/", "prod0", "/", true).
+					DeleteRangeKeys(gomock.Any(), domain.NamespaceKeyRange("prod"), true).
 					Return(nil, int64(0), nil)
 			},
 			wantRev: 0,
@@ -402,7 +402,7 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 			mockFunc: func(m mocks) {
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
-					DeleteRangeKeys(gomock.Any(), "prod", "/", "prod0", "/", true).
+					DeleteRangeKeys(gomock.Any(), domain.NamespaceKeyRange("prod"), true).
 					Return(nil, int64(0), errors.New("db error"))
 			},
 			wantErr: "delete range keys tx: delete range keys: db error",
@@ -421,7 +421,7 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 
 			deleted, rev, err := svc.DeleteRangeKeys(
 				t.Context(),
-				"prod", "/", "prod0", "/",
+				domain.NamespaceKeyRange("prod"),
 				true,
 			)
 

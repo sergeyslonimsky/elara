@@ -8,8 +8,8 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
-// checkRangeAccess validates that claims permits action over the key range
-// produced by SplitRange. It is the single access gate for Range, DeleteRange,
+// checkRangeAccess validates that claims permits action over kr. It is the
+// single access gate for Range, DeleteRange,
 // every Txn compare/op and Watch creation, so all RPC families scope service
 // tokens identically.
 //
@@ -25,21 +25,25 @@ import (
 func checkRangeAccess(
 	ctx context.Context,
 	claims *authctx.Claims,
-	startNS, endNS string,
+	kr domain.KeyRange,
 	action domain.Action,
 ) error {
-	if endNS == "" || endNS == startNS {
-		if !namespaceAllowed(claims, startNS, action) {
+	if ns, ok := kr.Namespace(); ok {
+		if !namespaceAllowed(claims, ns, action) {
 			return permissionDenied(ctx, "namespace not in token scope",
-				"namespace", startNS, "action", action)
+				"namespace", ns, "action", action)
 		}
 
 		return nil
 	}
 
+	startNS := kr.Start().Namespace
+
 	if !namespaceAllScoped(claims) || !namespaceAllowed(claims, startNS, action) {
+		end, _ := kr.End()
+
 		return permissionDenied(ctx, "range spanning multiple namespaces requires an unrestricted token",
-			"start_namespace", startNS, "end_namespace", endNS, "action", action)
+			"start_namespace", startNS, "end_namespace", end.Namespace, "action", action)
 	}
 
 	return nil

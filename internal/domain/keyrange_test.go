@@ -1,13 +1,15 @@
-package etcdv3
+package domain_test
 
 import (
 	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
-func TestSplitKey(t *testing.T) {
+func TestDecodeKey(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -85,18 +87,18 @@ func TestSplitKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			ns, path, ok := SplitKey(tc.key)
+			ref, ok := domain.DecodeKey(tc.key)
 			assert.Equal(t, tc.wantOK, ok, "ok mismatch")
 
 			if tc.wantOK {
-				assert.Equal(t, tc.wantNamespace, ns, "namespace")
-				assert.Equal(t, tc.wantPath, path, "path")
+				assert.Equal(t, tc.wantNamespace, ref.Namespace, "namespace")
+				assert.Equal(t, tc.wantPath, ref.Path, "path")
 			}
 		})
 	}
 }
 
-func TestJoinKey(t *testing.T) {
+func TestEncodeKey(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -141,105 +143,88 @@ func TestJoinKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := JoinKey(tc.namespace, tc.path)
+			got := domain.EncodeKey(domain.KeyRef{Namespace: tc.namespace, Path: tc.path})
 			assert.True(t, bytes.Equal(tc.want, got), "want=%q got=%q", tc.want, got)
 		})
 	}
 }
 
-func TestSplitKey_JoinKey_Roundtrip(t *testing.T) {
+func TestDecodeKey_EncodeKey_Roundtrip(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct {
-		namespace string
-		path      string
-	}{
-		{"default", "/foo.json"},
-		{"prod", "/services/api/config.yaml"},
-		{"ns", "/a/b/c"},
+	cases := []domain.KeyRef{
+		{Namespace: "default", Path: "/foo.json"},
+		{Namespace: "prod", Path: "/services/api/config.yaml"},
+		{Namespace: "ns", Path: "/a/b/c"},
 	}
 
 	for _, tc := range cases {
-		encoded := JoinKey(tc.namespace, tc.path)
-		ns, path, ok := SplitKey(encoded)
-		assert.True(t, ok, "SplitKey failed for %q", encoded)
-		assert.Equal(t, tc.namespace, ns)
-		assert.Equal(t, tc.path, path)
+		encoded := domain.EncodeKey(tc)
+		ref, ok := domain.DecodeKey(encoded)
+		assert.True(t, ok, "DecodeKey failed for %q", encoded)
+		assert.Equal(t, tc, ref)
 	}
 }
 
-func TestSplitRange(t *testing.T) {
+func TestParseKeyRange(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		key        []byte
-		rangeEnd   []byte
-		wantSNS    string
-		wantSPath  string
-		wantENS    string
-		wantEPath  string
-		wantOK     bool
-		wantSingle bool // expected semantic: endNS=="" && endPath==""
-		wantAll    bool // expected semantic: endNS=="\x00"
+		name          string
+		key           []byte
+		rangeEnd      []byte
+		wantStart     domain.KeyRef
+		wantEnd       domain.KeyRef
+		wantOK        bool
+		wantSingle    bool
+		wantUnbounded bool
 	}{
 		{
 			name:       "single key",
 			key:        []byte("/default/foo"),
 			rangeEnd:   nil,
-			wantSNS:    "default",
-			wantSPath:  "/foo",
+			wantStart:  domain.KeyRef{Namespace: "default", Path: "/foo"},
 			wantOK:     true,
 			wantSingle: true,
 		},
 		{
-			name:      "scan all (range_end=\\0)",
-			key:       []byte("/default/"),
-			rangeEnd:  []byte{0},
-			wantSNS:   "default",
-			wantSPath: "/",
-			wantENS:   "\x00",
-			wantOK:    true,
-			wantAll:   true,
+			name:          "scan all (range_end=\\0)",
+			key:           []byte("/default/"),
+			rangeEnd:      []byte{0},
+			wantStart:     domain.KeyRef{Namespace: "default", Path: "/"},
+			wantOK:        true,
+			wantUnbounded: true,
 		},
 		{
 			name:      "prefix range within namespace",
 			key:       []byte("/default/"),
 			rangeEnd:  []byte("/default0"), // prefix end byte 0x2f+1 = 0x30
-			wantSNS:   "default",
-			wantSPath: "/",
-			wantENS:   "default",
-			wantEPath: "0",
+			wantStart: domain.KeyRef{Namespace: "default", Path: "/"},
+			wantEnd:   domain.KeyRef{Namespace: "default", Path: "0"},
 			wantOK:    true,
 		},
 		{
 			name:      "explicit bounded range",
 			key:       []byte("/ns/a"),
 			rangeEnd:  []byte("/ns/z"),
-			wantSNS:   "ns",
-			wantSPath: "/a",
-			wantENS:   "ns",
-			wantEPath: "/z",
+			wantStart: domain.KeyRef{Namespace: "ns", Path: "/a"},
+			wantEnd:   domain.KeyRef{Namespace: "ns", Path: "/z"},
 			wantOK:    true,
 		},
 		{
 			name:      "prefix range from inside namespace normalised",
 			key:       []byte("/ns/a"),
 			rangeEnd:  []byte("/ns0"),
-			wantSNS:   "ns",
-			wantSPath: "/a",
-			wantENS:   "ns",
-			wantEPath: "0",
+			wantStart: domain.KeyRef{Namespace: "ns", Path: "/a"},
+			wantEnd:   domain.KeyRef{Namespace: "ns", Path: "0"},
 			wantOK:    true,
 		},
 		{
 			name:      "bare namespace start stays multi-namespace",
 			key:       []byte("/ns"),
 			rangeEnd:  []byte("/ns0"),
-			wantSNS:   "ns",
-			wantSPath: "/",
-			wantENS:   "ns0",
-			wantEPath: "/",
+			wantStart: domain.KeyRef{Namespace: "ns", Path: "/"},
+			wantEnd:   domain.KeyRef{Namespace: "ns0", Path: "/"},
 			wantOK:    true,
 		},
 		{
@@ -255,46 +240,40 @@ func TestSplitRange(t *testing.T) {
 			wantOK:   false,
 		},
 		{
-			name:     "slash prefix is a full scan",
-			key:      []byte("/"),
-			rangeEnd: []byte("0"), // clientv3 Get("/", WithPrefix())
-			wantENS:  "\x00",
-			wantOK:   true,
-			wantAll:  true,
+			name:          "slash prefix is a full scan",
+			key:           []byte("/"),
+			rangeEnd:      []byte("0"), // clientv3 Get("/", WithPrefix())
+			wantOK:        true,
+			wantUnbounded: true,
 		},
 		{
-			name:     "empty key prefix is a full scan",
+			name:          "empty key prefix is a full scan",
+			key:           []byte{0},
+			rangeEnd:      []byte{0}, // clientv3 Get("", WithPrefix()) and Get("", WithFromKey())
+			wantOK:        true,
+			wantUnbounded: true,
+		},
+		{
+			name:          "slash from-key is a full scan",
+			key:           []byte("/"),
+			rangeEnd:      []byte{0},
+			wantOK:        true,
+			wantUnbounded: true,
+		},
+		{
+			name:     "start below slash bounded by namespace prefix end",
 			key:      []byte{0},
-			rangeEnd: []byte{0}, // clientv3 Get("", WithPrefix()) and Get("", WithFromKey())
-			wantENS:  "\x00",
+			rangeEnd: []byte("/prod0"),
+			wantEnd:  domain.KeyRef{Namespace: "prod0", Path: "/"},
 			wantOK:   true,
-			wantAll:  true,
 		},
 		{
-			name:     "slash from-key is a full scan",
-			key:      []byte("/"),
-			rangeEnd: []byte{0},
-			wantENS:  "\x00",
-			wantOK:   true,
-			wantAll:  true,
-		},
-		{
-			name:      "start below slash bounded by namespace prefix end",
-			key:       []byte{0},
-			rangeEnd:  []byte("/prod0"),
-			wantENS:   "prod0",
-			wantEPath: "/",
-			wantOK:    true,
-		},
-		{
-			name:      "range_end above slash runs to the end",
-			key:       []byte("/ns/x"),
-			rangeEnd:  []byte("bad"),
-			wantSNS:   "ns",
-			wantSPath: "/x",
-			wantENS:   "\x00",
-			wantOK:    true,
-			wantAll:   true,
+			name:          "range_end above slash runs to the end",
+			key:           []byte("/ns/x"),
+			rangeEnd:      []byte("bad"),
+			wantStart:     domain.KeyRef{Namespace: "ns", Path: "/x"},
+			wantOK:        true,
+			wantUnbounded: true,
 		},
 		{
 			name:     "empty start with range_end invalid",
@@ -320,45 +299,20 @@ func TestSplitRange(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			sns, spath, ens, epath, ok := SplitRange(tc.key, tc.rangeEnd)
+			kr, ok := domain.ParseKeyRange(tc.key, tc.rangeEnd)
 			assert.Equal(t, tc.wantOK, ok)
 
 			if !tc.wantOK {
 				return
 			}
 
-			assert.Equal(t, tc.wantSNS, sns)
-			assert.Equal(t, tc.wantSPath, spath)
-			assert.Equal(t, tc.wantENS, ens)
-			assert.Equal(t, tc.wantEPath, epath)
+			assert.Equal(t, tc.wantStart, kr.Start())
 
-			single := ens == "" && epath == ""
-			all := ens == "\x00"
-			assert.Equal(t, tc.wantSingle, single, "singleKey flag")
-			assert.Equal(t, tc.wantAll, all, "scanAll flag")
+			end, bounded := kr.End()
+			assert.Equal(t, tc.wantEnd, end)
+			assert.Equal(t, !tc.wantSingle && !tc.wantUnbounded, bounded, "bounded")
+			assert.Equal(t, tc.wantSingle, kr.IsSingle(), "single key")
+			assert.Equal(t, tc.wantUnbounded, kr.IsUnbounded(), "unbounded")
 		})
-	}
-}
-
-func TestCommonPathPrefix(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		a, b string
-		want string
-	}{
-		{"/services/api/v1", "/services/api/v2", "/services/api/v"},
-		{"/foo", "/bar", "/"},
-		{"/", "/foo", "/"},
-		{"/same", "/same", "/same"},
-		{"", "/foo", ""},
-		{"/foo", "", ""},
-		{"/a/b/c", "/a/b/d", "/a/b/"},
-		{"/a/b", "/a/b/c", "/a/b"},
-	}
-
-	for _, tc := range tests {
-		got := commonPathPrefix(tc.a, tc.b)
-		assert.Equal(t, tc.want, got, "commonPathPrefix(%q, %q)", tc.a, tc.b)
 	}
 }

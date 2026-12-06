@@ -54,7 +54,7 @@ Fields that matter:
 
 **etcd key mapping.** A config is addressable over the etcd gRPC API as
 `/{namespace}{path}`, where the path keeps its leading slash
-(`internal/handler/etcdv3/keyencoding.go`):
+(`internal/domain/keyrange.go`):
 
 ```text
 namespace "prod" + path "/services/api.yaml"  →  /prod/services/api.yaml

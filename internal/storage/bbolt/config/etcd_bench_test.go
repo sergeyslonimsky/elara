@@ -141,7 +141,7 @@ func BenchmarkRangeQuery_SingleKey(b *testing.B) {
 	b.ResetTimer()
 
 	for b.Loop() {
-		if _, _, err := repo.RangeQuery(ctx, "ns", key, "", "", 0, 0, false); err != nil {
+		if _, _, err := repo.RangeQuery(ctx, nsKey(key), 0, 0, false); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -166,7 +166,7 @@ func BenchmarkRangeQuery_Prefix(b *testing.B) {
 			for b.Loop() {
 				// "/svc0" is "/svc/" with its last byte incremented — the
 				// same exclusive prefix end etcd's clients compute.
-				kvs, _, err := repo.RangeQuery(ctx, "ns", "/svc/", "ns", "/svc0", 0, 0, false)
+				kvs, _, err := repo.RangeQuery(ctx, nsRange("/svc/", "/svc0"), 0, 0, false)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -193,7 +193,7 @@ func BenchmarkRangeQuery_KeysOnly(b *testing.B) {
 	b.ResetTimer()
 
 	for b.Loop() {
-		if _, _, err := repo.RangeQuery(ctx, "ns", "/svc/", "ns", "/svc0", 0, 0, true); err != nil {
+		if _, _, err := repo.RangeQuery(ctx, nsRange("/svc/", "/svc0"), 0, 0, true); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -221,7 +221,7 @@ func BenchmarkRangeQuery_AtRevision(b *testing.B) {
 	b.ResetTimer()
 
 	for b.Loop() {
-		if _, _, err := repo.RangeQuery(ctx, "ns", key, "", "", 0, 1, false); err != nil {
+		if _, _, err := repo.RangeQuery(ctx, nsKey(key), 0, 1, false); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -246,7 +246,7 @@ func BenchmarkDeleteRangeKeys_SingleKey(b *testing.B) {
 	b.ResetTimer()
 
 	for i := range b.N {
-		if _, _, err := repo.DeleteRangeKeys(ctx, "ns", keys[i], "", "", false); err != nil {
+		if _, _, err := repo.DeleteRangeKeys(ctx, nsKey(keys[i]), false); err != nil {
 			b.Fatal(err)
 		}
 	}

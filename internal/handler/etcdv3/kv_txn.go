@@ -54,7 +54,7 @@ func (s *KVServer) checkTxnAccess(ctx context.Context, in configuc.KVTxnInput) e
 	claims, _ := authctx.ClaimsFromContext(ctx)
 
 	for _, cmp := range in.Compare {
-		if err := checkRangeAccess(ctx, claims, cmp.StartNS, cmp.EndNS, domain.ActionRead); err != nil {
+		if err := checkRangeAccess(ctx, claims, cmp.Range, domain.ActionRead); err != nil {
 			return err
 		}
 	}
@@ -72,17 +72,11 @@ func (s *KVServer) checkOpsAccess(ctx context.Context, claims *authctx.Claims, o
 
 		switch op.Kind {
 		case configuc.KVOpRange:
-			err = checkRangeAccess(ctx, claims, op.Range.StartNS, op.Range.EndNS, domain.ActionRead)
+			err = checkRangeAccess(ctx, claims, op.Range.Range, domain.ActionRead)
 		case configuc.KVOpPut:
 			err = s.checkAccess(ctx, op.Put.Namespace, domain.ActionWrite)
 		case configuc.KVOpDeleteRange:
-			err = checkRangeAccess(
-				ctx,
-				claims,
-				op.DeleteRange.StartNS,
-				op.DeleteRange.EndNS,
-				domain.ActionWrite,
-			)
+			err = checkRangeAccess(ctx, claims, op.DeleteRange.Range, domain.ActionWrite)
 		case configuc.KVOpTxn:
 			if op.Txn == nil {
 				return status.Errorf(codes.InvalidArgument, "nested txn is empty")
@@ -127,7 +121,7 @@ func txnInput(req *etcdserverpb.TxnRequest) (configuc.KVTxnInput, error) {
 }
 
 func txnCompare(cmp *etcdserverpb.Compare) (configuc.KVCompare, error) {
-	startNS, startPath, endNS, endPath, ok := SplitRange(cmp.GetKey(), cmp.GetRangeEnd())
+	kr, ok := domain.ParseKeyRange(cmp.GetKey(), cmp.GetRangeEnd())
 	if !ok {
 		return configuc.KVCompare{}, status.Errorf(
 			codes.InvalidArgument,
@@ -137,12 +131,9 @@ func txnCompare(cmp *etcdserverpb.Compare) (configuc.KVCompare, error) {
 	}
 
 	out := configuc.KVCompare{
-		StartNS:   startNS,
-		StartPath: startPath,
-		EndNS:     endNS,
-		EndPath:   endPath,
-		Target:    compareTarget(cmp.GetTarget()),
-		Result:    compareResult(cmp.GetResult()),
+		Range:  kr,
+		Target: compareTarget(cmp.GetTarget()),
+		Result: compareResult(cmp.GetResult()),
 	}
 
 	switch cmp.GetTarget() {
@@ -233,7 +224,7 @@ func txnOp(op *etcdserverpb.RequestOp) (configuc.KVOp, error) {
 }
 
 func txnRangeOp(req *etcdserverpb.RangeRequest) (configuc.KVOp, error) {
-	startNS, startPath, endNS, endPath, ok := SplitRange(req.GetKey(), req.GetRangeEnd())
+	kr, ok := domain.ParseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
 		return configuc.KVOp{}, invalidKey(req.GetKey())
 	}
@@ -241,17 +232,14 @@ func txnRangeOp(req *etcdserverpb.RangeRequest) (configuc.KVOp, error) {
 	return configuc.KVOp{
 		Kind: configuc.KVOpRange,
 		Range: &configuc.KVRangeOp{
-			StartNS:   startNS,
-			StartPath: startPath,
-			EndNS:     endNS,
-			EndPath:   endPath,
-			Opts:      rangeOpts(req),
+			Range: kr,
+			Opts:  rangeOpts(req),
 		},
 	}, nil
 }
 
 func txnPutOp(req *etcdserverpb.PutRequest) (configuc.KVOp, error) {
-	namespace, path, ok := SplitKey(req.GetKey())
+	ref, ok := domain.DecodeKey(req.GetKey())
 	if !ok {
 		return configuc.KVOp{}, invalidKey(req.GetKey())
 	}
@@ -263,8 +251,8 @@ func txnPutOp(req *etcdserverpb.PutRequest) (configuc.KVOp, error) {
 	return configuc.KVOp{
 		Kind: configuc.KVOpPut,
 		Put: &configuc.KVPutOp{
-			Namespace: namespace,
-			Path:      path,
+			Namespace: ref.Namespace,
+			Path:      ref.Path,
 			Value:     req.GetValue(),
 			Lease:     putLease(req),
 		},
@@ -272,7 +260,7 @@ func txnPutOp(req *etcdserverpb.PutRequest) (configuc.KVOp, error) {
 }
 
 func txnDeleteRangeOp(req *etcdserverpb.DeleteRangeRequest) (configuc.KVOp, error) {
-	startNS, startPath, endNS, endPath, ok := SplitRange(req.GetKey(), req.GetRangeEnd())
+	kr, ok := domain.ParseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
 		return configuc.KVOp{}, invalidKey(req.GetKey())
 	}
@@ -280,10 +268,7 @@ func txnDeleteRangeOp(req *etcdserverpb.DeleteRangeRequest) (configuc.KVOp, erro
 	return configuc.KVOp{
 		Kind: configuc.KVOpDeleteRange,
 		DeleteRange: &configuc.KVDeleteRangeOp{
-			StartNS:    startNS,
-			StartPath:  startPath,
-			EndNS:      endNS,
-			EndPath:    endPath,
+			Range:      kr,
 			ReturnPrev: req.GetPrevKv(),
 		},
 	}, nil
@@ -394,7 +379,7 @@ func firstWriteNamespace(in configuc.KVTxnInput) (string, bool) {
 			case configuc.KVOpPut:
 				return op.Put.Namespace, true
 			case configuc.KVOpDeleteRange:
-				return op.DeleteRange.StartNS, true
+				return op.DeleteRange.Range.Start().Namespace, true
 			case configuc.KVOpTxn:
 				if op.Txn == nil {
 					continue

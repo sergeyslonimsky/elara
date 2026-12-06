@@ -258,7 +258,7 @@ func keyRefsToWire(refs []domain.KeyRef) [][]byte {
 
 	keys := make([][]byte, 0, len(refs))
 	for _, ref := range refs {
-		keys = append(keys, JoinKey(ref.Namespace, ref.Path))
+		keys = append(keys, domain.EncodeKey(ref))
 	}
 
 	return keys
