@@ -30,7 +30,13 @@ func EncodeKey(ref KeyRef) []byte {
 
 // DecodeKey decodes an etcd key of the form "/{namespace}/{path}". The decoded
 // path always starts with "/". It reports false for a key that does not start
-// with "/" or whose namespace is empty.
+// with "/", whose namespace is empty, or whose namespace holds a NUL byte.
+//
+// NUL is refused because storage joins namespace and path with it: the key
+// "/a\x00b/c" would be stored as "a" + NUL + "b" + NUL + "/c" and read back
+// as a key of namespace "a", escaping the checks made for "a\x00b". Nothing
+// else about the namespace is checked here, so reading a namespace that does
+// not exist keeps working.
 //
 // Examples:
 //
@@ -45,20 +51,16 @@ func DecodeKey(key []byte) (KeyRef, bool) {
 
 	rest := key[1:]
 
-	idx := bytes.IndexByte(rest, '/')
-	if idx < 0 {
-		if len(rest) == 0 {
-			return KeyRef{}, false
-		}
-
-		return KeyRef{Namespace: string(rest), Path: "/"}, true
+	namespace, path := rest, []byte("/")
+	if idx := bytes.IndexByte(rest, '/'); idx >= 0 {
+		namespace, path = rest[:idx], rest[idx:]
 	}
 
-	if idx == 0 {
+	if len(namespace) == 0 || bytes.IndexByte(namespace, 0) >= 0 {
 		return KeyRef{}, false
 	}
 
-	return KeyRef{Namespace: string(rest[:idx]), Path: string(rest[idx:])}, true
+	return KeyRef{Namespace: string(namespace), Path: string(path)}, true
 }
 
 type keyRangeKind uint8
@@ -89,13 +91,17 @@ type KeyRange struct {
 }
 
 // SingleKeyRange is the range holding only ref. The namespace must be
-// non-empty and free of "/", so that the key encodes and decodes back to ref.
+// non-empty and free of "/" and NUL, so that the key encodes and decodes back
+// to ref (see DecodeKey).
 func SingleKeyRange(ref KeyRef) (KeyRange, error) {
-	if ref.Namespace == "" || strings.Contains(ref.Namespace, "/") {
+	if strings.ContainsRune(ref.Namespace, '/') {
 		return KeyRange{}, fmt.Errorf("%w: namespace %q", ErrInvalidKeyRange, ref.Namespace)
 	}
 
-	decoded, _ := DecodeKey(EncodeKey(ref))
+	decoded, ok := DecodeKey(EncodeKey(ref))
+	if !ok {
+		return KeyRange{}, fmt.Errorf("%w: namespace %q", ErrInvalidKeyRange, ref.Namespace)
+	}
 
 	return KeyRange{kind: keyRangeSingle, key: decoded}, nil
 }
