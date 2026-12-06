@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"go.etcd.io/etcd/api/v3/etcdserverpb"
 
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
@@ -230,4 +231,123 @@ func TestWatcher_MatchesEvent_IgnoresTimestampAndConfig(t *testing.T) {
 		Timestamp: time.Unix(0, 0),
 	}
 	assert.True(t, w.matchesEvent(ev))
+}
+
+// TestWatcher_MatchesByFilterType covers the NOPUT / NODELETE drop flags on
+// both the live (matchesEvent) and the replay (matchesChangelog) path. Created
+// and updated are both PUTs on the wire, so NOPUT drops both of them.
+func TestWatcher_MatchesByFilterType(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		noPut     bool
+		noDelete  bool
+		eventType domain.EventType
+		path      string
+		want      bool
+	}{
+		{name: "no filter, created", eventType: domain.EventTypeCreated, path: "/foo", want: true},
+		{name: "no filter, updated", eventType: domain.EventTypeUpdated, path: "/foo", want: true},
+		{name: "no filter, deleted", eventType: domain.EventTypeDeleted, path: "/foo", want: true},
+		{name: "NOPUT, created", noPut: true, eventType: domain.EventTypeCreated, path: "/foo", want: false},
+		{name: "NOPUT, updated", noPut: true, eventType: domain.EventTypeUpdated, path: "/foo", want: false},
+		{name: "NOPUT, deleted", noPut: true, eventType: domain.EventTypeDeleted, path: "/foo", want: true},
+		{
+			name: "NODELETE, created", noDelete: true,
+			eventType: domain.EventTypeCreated, path: "/foo", want: true,
+		},
+		{
+			name: "NODELETE, updated", noDelete: true,
+			eventType: domain.EventTypeUpdated, path: "/foo", want: true,
+		},
+		{
+			name: "NODELETE, deleted", noDelete: true,
+			eventType: domain.EventTypeDeleted, path: "/foo", want: false,
+		},
+		{
+			name: "both, created", noPut: true, noDelete: true,
+			eventType: domain.EventTypeCreated, path: "/foo", want: false,
+		},
+		{
+			name: "both, updated", noPut: true, noDelete: true,
+			eventType: domain.EventTypeUpdated, path: "/foo", want: false,
+		},
+		{
+			name: "both, deleted", noPut: true, noDelete: true,
+			eventType: domain.EventTypeDeleted, path: "/foo", want: false,
+		},
+		{
+			name: "accepted type, key out of range", noDelete: true,
+			eventType: domain.EventTypeCreated, path: "/bar", want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := makeWatcher(t, []byte("/default/foo"), nil)
+			w.noPut = tt.noPut
+			w.noDelete = tt.noDelete
+
+			ev := domain.WatchEvent{Type: tt.eventType, Namespace: "default", Path: tt.path, Revision: 7}
+			entry := &domain.ChangelogEntry{Type: tt.eventType, Namespace: "default", Path: tt.path, Revision: 7}
+
+			assert.Equal(t, tt.want, w.matchesEvent(ev), "matchesEvent")
+			assert.Equal(t, tt.want, w.matchesChangelog(entry), "matchesChangelog")
+		})
+	}
+}
+
+func TestWatchFilters(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		filters      []etcdserverpb.WatchCreateRequest_FilterType
+		wantNoPut    bool
+		wantNoDelete bool
+	}{
+		{name: "nil"},
+		{name: "empty", filters: []etcdserverpb.WatchCreateRequest_FilterType{}},
+		{
+			name:      "NOPUT",
+			filters:   []etcdserverpb.WatchCreateRequest_FilterType{etcdserverpb.WatchCreateRequest_NOPUT},
+			wantNoPut: true,
+		},
+		{
+			name:         "NODELETE",
+			filters:      []etcdserverpb.WatchCreateRequest_FilterType{etcdserverpb.WatchCreateRequest_NODELETE},
+			wantNoDelete: true,
+		},
+		{
+			name: "both",
+			filters: []etcdserverpb.WatchCreateRequest_FilterType{
+				etcdserverpb.WatchCreateRequest_NODELETE,
+				etcdserverpb.WatchCreateRequest_NOPUT,
+			},
+			wantNoPut:    true,
+			wantNoDelete: true,
+		},
+		{
+			name: "duplicates",
+			filters: []etcdserverpb.WatchCreateRequest_FilterType{
+				etcdserverpb.WatchCreateRequest_NOPUT,
+				etcdserverpb.WatchCreateRequest_NOPUT,
+			},
+			wantNoPut: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			noPut, noDelete := watchFilters(tt.filters)
+
+			assert.Equal(t, tt.wantNoPut, noPut, "noPut")
+			assert.Equal(t, tt.wantNoDelete, noDelete, "noDelete")
+		})
+	}
 }

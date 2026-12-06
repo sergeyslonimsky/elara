@@ -83,6 +83,11 @@ type watcher struct {
 	cancel      context.CancelFunc
 	unsubscribe func()
 
+	// noPut / noDelete mirror WatchCreateRequest.filters (NOPUT, NODELETE):
+	// events of a filtered type are dropped server-side, for live events and
+	// StartRevision replay alike, exactly as etcd does.
+	noPut, noDelete bool
+
 	// claims is the caller's service-token scope, captured at creation time.
 	// nil means auth is disabled (allow all). Re-checked per event in
 	// matchesKey as defense-in-depth against the publisher-side subscribe
@@ -246,6 +251,8 @@ func (s *WatchServer) createWatcher(
 	subCtx, cancel := context.WithCancel(ctx)
 	events, unsubscribe := s.publisher.Subscribe(subCtx, subPrefix, subNamespace)
 
+	noPut, noDelete := watchFilters(req.GetFilters())
+
 	w := &watcher{
 		id:          id,
 		start:       req.GetKey(),
@@ -256,6 +263,8 @@ func (s *WatchServer) createWatcher(
 		singleKey:   singleKey,
 		prevKv:      req.GetPrevKv(),
 		progress:    req.GetProgressNotify(),
+		noPut:       noPut,
+		noDelete:    noDelete,
 		cancel:      cancel,
 		unsubscribe: unsubscribe,
 		claims:      claims,
@@ -293,6 +302,23 @@ func subscribeFilter(scanAll, singleKey bool, startNS, startPath, endNS, endPath
 		// Cross-namespace range — must receive events from all namespaces and filter in matchesEvent.
 		return "", ""
 	}
+}
+
+// watchFilters translates the etcd filter list into the two drop flags.
+// Repeated values are harmless; there are no other filter kinds in the API.
+func watchFilters(filters []etcdserverpb.WatchCreateRequest_FilterType) (bool, bool) {
+	var noPut, noDelete bool
+
+	for _, f := range filters {
+		switch f {
+		case etcdserverpb.WatchCreateRequest_NOPUT:
+			noPut = true
+		case etcdserverpb.WatchCreateRequest_NODELETE:
+			noDelete = true
+		}
+	}
+
+	return noPut, noDelete
 }
 
 // trackWatcher registers an active-watch against the originating connection,
@@ -518,11 +544,22 @@ func (s *WatchServer) replayEntry(
 }
 
 func (w *watcher) matchesEvent(ev domain.WatchEvent) bool {
-	return w.matchesKey(ev.Namespace, ev.Path)
+	return w.acceptsType(ev.Type) && w.matchesKey(ev.Namespace, ev.Path)
 }
 
 func (w *watcher) matchesChangelog(e *domain.ChangelogEntry) bool {
-	return w.matchesKey(e.Namespace, e.Path)
+	return w.acceptsType(e.Type) && w.matchesKey(e.Namespace, e.Path)
+}
+
+// acceptsType applies the NOPUT / NODELETE filters. Every non-delete event
+// is a PUT on the wire (see eventToProto), so created and updated both count
+// as puts.
+func (w *watcher) acceptsType(t domain.EventType) bool {
+	if t == domain.EventTypeDeleted {
+		return !w.noDelete
+	}
+
+	return !w.noPut
 }
 
 // matchesKey implements etcd range semantics over our (namespace, path) encoding.

@@ -1233,3 +1233,145 @@ func TestWatchServer_ReplayError_IsTolerated(t *testing.T) {
 	stream.close()
 	awaitWatchExit(t, done)
 }
+
+// watchedEvent is the part of a delivered event the filter tests compare.
+type watchedEvent struct {
+	Type     mvccpb.Event_EventType
+	Revision int64
+}
+
+// TestWatchServer_Filters checks that WatchCreateRequest.filters drop events
+// of the filtered type on both the StartRevision replay and the live path,
+// while the Created ack and progress responses are unaffected.
+//
+// Replay (revs 2..5) and live events (revs 6..9) interleave PUT and DELETE,
+// and each case ends with an event of the type it accepts (rev 10). A leaked
+// event therefore always arrives before the last expected one, so waiting for
+// the expected count is enough to detect it without sleeping.
+func TestWatchServer_Filters(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		filters  []etcdserverpb.WatchCreateRequest_FilterType
+		lastType domain.EventType
+		want     []watchedEvent
+	}{
+		{
+			name:     "no filter",
+			lastType: domain.EventTypeUpdated,
+			want: []watchedEvent{
+				{mvccpb.PUT, 2},
+				{mvccpb.DELETE, 3},
+				{mvccpb.PUT, 4},
+				{mvccpb.DELETE, 5},
+				{mvccpb.PUT, 6},
+				{mvccpb.DELETE, 7},
+				{mvccpb.PUT, 8},
+				{mvccpb.DELETE, 9},
+				{mvccpb.PUT, 10},
+			},
+		},
+		{
+			name:     "NOPUT",
+			filters:  []etcdserverpb.WatchCreateRequest_FilterType{etcdserverpb.WatchCreateRequest_NOPUT},
+			lastType: domain.EventTypeDeleted,
+			want: []watchedEvent{
+				{mvccpb.DELETE, 3},
+				{mvccpb.DELETE, 5},
+				{mvccpb.DELETE, 7},
+				{mvccpb.DELETE, 9},
+				{mvccpb.DELETE, 10},
+			},
+		},
+		{
+			name:     "NODELETE",
+			filters:  []etcdserverpb.WatchCreateRequest_FilterType{etcdserverpb.WatchCreateRequest_NODELETE},
+			lastType: domain.EventTypeUpdated,
+			want: []watchedEvent{
+				{mvccpb.PUT, 2},
+				{mvccpb.PUT, 4},
+				{mvccpb.PUT, 6},
+				{mvccpb.PUT, 8},
+				{mvccpb.PUT, 10},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo := &fakeWatchRepo{
+				rev: 5,
+				entries: []*domain.ChangelogEntry{
+					{Revision: 2, Type: domain.EventTypeCreated, Path: "/foo", Namespace: "default", Version: 1},
+					{Revision: 3, Type: domain.EventTypeDeleted, Path: "/foo", Namespace: "default"},
+					{Revision: 4, Type: domain.EventTypeCreated, Path: "/foo", Namespace: "default", Version: 1},
+					{Revision: 5, Type: domain.EventTypeDeleted, Path: "/foo", Namespace: "default"},
+				},
+			}
+			pub := &fakeWatchPublisher{}
+			ws := etcdv3.NewWatchServer(repo, pub)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			stream := newFakeStream(ctx)
+
+			done := make(chan error, 1)
+			go func() { done <- ws.Watch(stream) }()
+
+			stream.pushReq(&etcdserverpb.WatchRequest{
+				RequestUnion: &etcdserverpb.WatchRequest_CreateRequest{
+					CreateRequest: &etcdserverpb.WatchCreateRequest{
+						Key:           []byte("/default/"),
+						RangeEnd:      []byte("/default0"),
+						StartRevision: 1,
+						Filters:       tt.filters,
+					},
+				},
+			})
+
+			waitForResps(t, stream, 1)
+			waitForSubscriptions(t, pub, 1)
+
+			live := []domain.WatchEvent{
+				{Type: domain.EventTypeCreated, Revision: 6},
+				{Type: domain.EventTypeDeleted, Revision: 7},
+				{Type: domain.EventTypeUpdated, Revision: 8},
+				{Type: domain.EventTypeDeleted, Revision: 9},
+				{Type: tt.lastType, Revision: 10},
+			}
+			for _, ev := range live {
+				ev.Namespace, ev.Path = "default", "/foo"
+				pub.push(ev)
+			}
+
+			resps := waitForResps(t, stream, 1+len(tt.want))
+			assert.True(t, resps[0].GetCreated(), "first response must be the Created ack")
+
+			got := make([]watchedEvent, 0, len(resps)-1)
+			for _, r := range resps[1:] {
+				for _, ev := range r.GetEvents() {
+					got = append(got, watchedEvent{ev.GetType(), ev.GetKv().GetModRevision()})
+				}
+			}
+			assert.Equal(t, tt.want, got)
+
+			// Progress responses are not events and must pass through a filter.
+			stream.pushReq(&etcdserverpb.WatchRequest{
+				RequestUnion: &etcdserverpb.WatchRequest_ProgressRequest{
+					ProgressRequest: &etcdserverpb.WatchProgressRequest{},
+				},
+			})
+
+			resps = waitForResps(t, stream, 2+len(tt.want))
+			require.Len(t, resps, 2+len(tt.want), "nothing besides the progress response may follow")
+			progress := resps[len(resps)-1]
+			assert.Equal(t, int64(-1), progress.GetWatchId(), "progress response uses WatchId=-1")
+			assert.Equal(t, int64(5), progress.GetHeader().GetRevision())
+
+			cancel()
+			awaitWatchExit(t, done)
+		})
+	}
+}
