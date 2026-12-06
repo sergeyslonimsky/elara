@@ -64,3 +64,51 @@ generate:
 .PHONY: proto-breaking
 proto-breaking:
 	@buf breaking --against '.git#branch=master'
+
+# Local smoke test of the release image: builds the final Docker image with
+# DEMO_MODE (sample namespaces/configs/schemas and simulated etcd clients are
+# seeded on start) and runs it on :8080 (UI/API) and :2379 (etcd gRPC).
+# The container is --rm with no volume, so every run starts from a fresh seed.
+#
+# Both auth surfaces are on by default so the full UI is reachable: UI
+# basic-auth (users/groups pages) and etcd token auth (tokens page). The
+# bootstrap admin must change its password on first sign-in, every run.
+# Token auth stays out of the image itself: the docs quickstart runs
+# `docker run elara:demo` and then plain `etcdctl` without a token.
+#   make run-demo                    # sign in as $(DEMO_ADMIN_EMAIL)
+#   make run-demo DEMO_AUTH=false    # open instance, no login, no tokens
+DEMO_IMAGE          ?= elara:demo
+DEMO_AUTH           ?= true
+DEMO_ADMIN_EMAIL    ?= admin@elara.local
+DEMO_ADMIN_PASSWORD ?= elara-demo-password
+
+ifeq ($(DEMO_AUTH),true)
+DEMO_AUTH_ENV = -e UI_AUTH_ENABLED=true -e UI_AUTH_TYPE=basic-auth \
+	-e CLIENT_AUTH_ENABLED=true \
+	-e UI_AUTH_BASICAUTH_USERNAME=$(DEMO_ADMIN_EMAIL) \
+	-e UI_AUTH_BASICAUTH_PASSWORD=$(DEMO_ADMIN_PASSWORD)
+else
+DEMO_AUTH_ENV = -e UI_AUTH_ENABLED=false -e CLIENT_AUTH_ENABLED=false
+endif
+
+.PHONY: build-demo
+build-demo:
+	@docker build \
+		--build-arg DEMO_MODE=true \
+		--build-arg VERSION=demo \
+		--build-arg COMMIT=$$(git rev-parse --short HEAD) \
+		--build-arg DATE=$$(date -u +%Y-%m-%dT%H:%M:%SZ) \
+		-t $(DEMO_IMAGE) .
+
+.PHONY: run-demo
+run-demo: build-demo
+	@echo "Elara demo: http://localhost:8080  (etcd: localhost:2379)"
+ifeq ($(DEMO_AUTH),true)
+	@echo "Sign in as $(DEMO_ADMIN_EMAIL) / $(DEMO_ADMIN_PASSWORD)"
+	@echo "etcd requires a token: issue one on the Tokens page, then"
+	@echo "  etcdctl --user '<token username>:<raw token>' get --prefix /"
+endif
+	@docker run --rm -it --name elara-demo \
+		-p 8080:8080 -p 2379:2379 \
+		$(DEMO_AUTH_ENV) \
+		$(DEMO_IMAGE)
