@@ -145,6 +145,42 @@ jobs:
           name: go-coverage
           path: coverage.txt
 
+  # Differential etcd conformance: the same clientv3 scenarios against an
+  # embedded etcd and an in-process Elara. A separate module (test/conformance)
+  # so the main module never depends on the etcd server.
+  conformance:
+    name: etcd differential conformance
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same go:embed constraint as the go job: the suite builds the main
+      # module through its replace directive.
+      - name: Create dummy dist for go:embed
+        run: |
+          mkdir -p web/dist
+          touch web/dist/.gitkeep
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: test/conformance/go.mod
+          cache: true
+          cache-dependency-path: test/conformance/go.sum
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: test/conformance
+
+      - name: Test (race)
+        working-directory: test/conformance
+        run: go test -race -count=1 ./...
+
   bench:
     name: Benchmarks vs base
     permissions:

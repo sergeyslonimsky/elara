@@ -95,6 +95,12 @@ linters:
       - web/
 
   settings:
+    # test/conformance is a separate Go module (it pulls in the etcd server,
+    # which the main module must not depend on) and builds against this
+    # checkout through `replace github.com/sergeyslonimsky/elara => ../..`.
+    gomoddirectives:
+      replace-local: true
+
     # depguard locks in DDD-layering invariants that are currently clean.
     # Add new rules as more layers are refactored to respect their seam.
     depguard:
