@@ -86,8 +86,6 @@ Lock and leader-election recipes from `clientv3/concurrency` work against Elara:
 `Session`, `Mutex`, and `Election` (including a leader's lease expiring and
 leadership moving to a waiting candidate) are covered by the integration suite.
 
-## Authentication and error mapping
-
 ## Where the write path diverges
 
 A key written through `Put` is stored differently from the same key written
@@ -104,19 +102,35 @@ through the ConnectRPC `ConfigService`:
 Schema validation is the one management-path rule that *does* apply — see the
 `Put` row above.
 
+## Authentication and error mapping
+
 Requests are authenticated with a service token — either through etcd's own
 login (`Auth.Authenticate` with the token's username and the raw token, then
 `token` metadata), or as `authorization: Bearer` metadata (or unauthenticated
 if `client.auth.enabled=false`) — see
 [Sessions & Tokens → Tokens](../auth/sessions-tokens.md#tokens-service-credentials-for-etcd-clients).
-Authentication errors use etcd's own messages so stock clients react to them
-correctly: a failed login is `InvalidArgument` `etcdserver: authentication
-failed, invalid user ID or password`; an invalid or expired token on a call is
-`Unauthenticated` `etcdserver: invalid auth token` (which makes `clientv3`
-log in again on its own); missing credentials are `Unauthenticated`. Beyond
-authentication, the etcd wire protocol returns plain gRPC status codes:
-`PermissionDenied` for a namespace or role check failure,
-`FailedPrecondition` for a locked config/namespace, and `InvalidArgument` for a
-value that fails the namespace's attached JSON Schema. See
+Every error that has an etcd equivalent is returned as etcd's own canonical
+value (`go.etcd.io/etcd/api/v3/v3rpc/rpctypes`), byte for byte. `clientv3`
+recognises server errors by their exact message, so this is what makes
+`errors.Is(err, rpctypes.ErrPermissionDenied)`, `rpctypes.ErrLeaseNotFound`
+and friends work, and what drives its automatic re-login. Details such as the
+namespace or lease ID are written to the server log, not sent to the client.
+
+| Condition | gRPC code | Message |
+|---|---|---|
+| Login with a wrong user name or token | `InvalidArgument` | `etcdserver: authentication failed, invalid user ID or password` |
+| Invalid or expired token on a call | `Unauthenticated` | `etcdserver: invalid auth token` — `clientv3` logs in again on its own |
+| No credentials at all (auth enabled) | `InvalidArgument` | `etcdserver: user name is empty` — `clientv3` logs in again if it holds credentials |
+| Namespace outside the token's scope, a range spanning namespaces with a scoped token, a write with a reader token | `PermissionDenied` | `etcdserver: permission denied` |
+| Empty key on `Range` / `Put` / `DeleteRange` (also inside `Txn`) | `InvalidArgument` | `etcdserver: key is not provided` |
+| Unknown or expired lease | `NotFound` | `etcdserver: requested lease not found` |
+| `LeaseGrant` with an ID already in use | `FailedPrecondition` | `etcdserver: lease already exists` |
+
+Elara-specific conditions have no etcd equivalent and keep their own messages:
+a malformed `authorization: Bearer` header (`Unauthenticated`), a key that does
+not name a namespace (`InvalidArgument`), a locked config or namespace
+(`FailedPrecondition`), a value that fails the namespace's JSON Schema
+(`InvalidArgument`), and a non-positive lease TTL (`OutOfRange`; etcd would
+raise it to its minimum instead). See
 [Reference → Errors catalog](errors-catalog.md) for the full domain-error
 mapping.
