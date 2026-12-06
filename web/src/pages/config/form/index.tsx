@@ -28,15 +28,21 @@ function submitButtonLabel(isEdit: boolean, isPending: boolean): string {
 }
 
 export function ConfigFormPage() {
+	const isEdit = useLocation().pathname.startsWith("/config/edit/");
+
+	// The new and edit routes render this page at the same position, so React
+	// would keep the form state across a switch between them and a new config
+	// would open pre-filled with the one just edited. Keying by mode remounts
+	// the form with fresh state instead.
+	return <ConfigForm key={isEdit ? "edit" : "new"} isEdit={isEdit} />;
+}
+
+function ConfigForm({ isEdit }: Readonly<{ isEdit: boolean }>) {
 	const { namespace: namespaceParam, "*": splat = "" } = useParams();
 	const namespace = namespaceParam ?? "";
 	const currentPath = splat ? `/${splat}` : "/";
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-
-	const location = useLocation();
-
-	const isEdit = location.pathname.startsWith("/config/edit/");
 
 	const configPath = isEdit ? currentPath : "";
 	const parentPath = isEdit ? parentPathOf(currentPath) : currentPath;
@@ -52,16 +58,17 @@ export function ConfigFormPage() {
 		isEdit ? { path: configPath, namespace } : undefined,
 	);
 
-	// Seed the editable fields from the fetched config once per route
-	// (edit/new, namespace, path). Done with the "adjust state during render"
-	// pattern rather than an effect: `loadedKey` records which route the
-	// fields were last seeded for, so a refetch after save never clobbers
-	// in-progress edits, while navigating to another config re-seeds them.
-	const routeKey = `${isEdit ? "edit" : "new"}:${namespace}:${configPath}`;
+	// Seed the editable fields from the fetched config once per config
+	// (namespace, path). Done with the "adjust state during render" pattern
+	// rather than an effect: `loadedKey` records which config the fields were
+	// last seeded for, so a refetch after save never clobbers in-progress
+	// edits, while navigating to another config re-seeds them. Switching
+	// between edit and new remounts the form (see ConfigFormPage).
+	const configKey = `${namespace}:${configPath}`;
 	const [loadedKey, setLoadedKey] = useState<string | null>(null);
-	if (isEdit && existing?.config && loadedKey !== routeKey) {
+	if (isEdit && existing?.config && loadedKey !== configKey) {
 		const cfg = existing.config;
-		setLoadedKey(routeKey);
+		setLoadedKey(configKey);
 		setFilename(cfg.path.split("/").pop() ?? "");
 		setContent(cfg.content);
 		setFormat(formatToString(cfg.format));
@@ -69,9 +76,6 @@ export function ConfigFormPage() {
 		setMetadata(
 			cfg.metadata ? Object.fromEntries(Object.entries(cfg.metadata)) : {},
 		);
-	} else if (!isEdit && loadedKey !== null) {
-		// Leaving edit mode forgets the seeded route, so returning to it re-seeds.
-		setLoadedKey(null);
 	}
 
 	const newFullPath =
