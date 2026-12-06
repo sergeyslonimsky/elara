@@ -17,6 +17,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
 )
 
@@ -105,7 +106,7 @@ func operationCall(op domain.EtcdOperation) authzCall {
 }
 
 func key(ns, path string) domain.KeyRange {
-	return domain.SingleKeyRange(domain.KeyRef{Namespace: ns, Path: path})
+	return domaintest.SingleKeyRange(domain.KeyRef{Namespace: ns, Path: path})
 }
 
 func putOp(k string) *etcdserverpb.RequestOp {
@@ -140,7 +141,7 @@ func TestAuthorizerSeam_KV(t *testing.T) {
 
 				return err
 			},
-			want: []authzCall{rangeCall(domain.NamespaceKeyRange("ns"), domain.ActionWrite)},
+			want: []authzCall{rangeCall(domaintest.NamespaceKeyRange("ns"), domain.ActionWrite)},
 		},
 		{
 			name: "Put asks about its namespace for write",
@@ -360,7 +361,7 @@ func TestAuthorizerSeam_Watch(t *testing.T) {
 	awaitWatchExit(t, done)
 
 	assert.Equal(t, []authzCall{
-		rangeCall(domain.NamespaceKeyRange("ns"), domain.ActionRead),
+		rangeCall(domaintest.NamespaceKeyRange("ns"), domain.ActionRead),
 		namespaceCall("ns", domain.ActionRead),
 	}, authz.snapshot(), "creation asks about the range, each event about its namespace")
 }

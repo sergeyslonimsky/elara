@@ -13,6 +13,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	"github.com/sergeyslonimsky/elara/internal/storage"
 )
 
@@ -371,7 +372,7 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 			mockFunc: func(m mocks) {
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
-					DeleteRangeKeys(gomock.Any(), domain.NamespaceKeyRange("prod"), true).
+					DeleteRangeKeys(gomock.Any(), domaintest.NamespaceKeyRange("prod"), true).
 					Return([]*domain.KVPair{
 						{Namespace: "prod", Path: "/a.json"},
 						{Namespace: "prod", Path: "/b.json"},
@@ -392,7 +393,7 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 			mockFunc: func(m mocks) {
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
-					DeleteRangeKeys(gomock.Any(), domain.NamespaceKeyRange("prod"), true).
+					DeleteRangeKeys(gomock.Any(), domaintest.NamespaceKeyRange("prod"), true).
 					Return(nil, int64(0), nil)
 			},
 			wantRev: 0,
@@ -402,7 +403,7 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 			mockFunc: func(m mocks) {
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
-					DeleteRangeKeys(gomock.Any(), domain.NamespaceKeyRange("prod"), true).
+					DeleteRangeKeys(gomock.Any(), domaintest.NamespaceKeyRange("prod"), true).
 					Return(nil, int64(0), errors.New("db error"))
 			},
 			wantErr: "delete range keys tx: delete range keys: db error",
@@ -421,7 +422,7 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 
 			deleted, rev, err := svc.DeleteRangeKeys(
 				t.Context(),
-				domain.NamespaceKeyRange("prod"),
+				domaintest.NamespaceKeyRange("prod"),
 				true,
 			)
 

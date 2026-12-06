@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 )
 
 func TestRepository_PutKey_AndRangeQuery(t *testing.T) {
@@ -146,10 +147,10 @@ func TestRepository_DeleteRangeKeys_CrossNamespace(t *testing.T) {
 		{
 			name: "range spanning into a locked namespace deletes nothing",
 			lock: []string{"beta"},
-			keys: domain.KeyRangeBetween(
+			keys: domaintest.KeyRangeBetween(
 				domain.KeyRef{Namespace: "alpha", Path: "/a"},
-				domain.KeyRef{Namespace: "gamma", Path: "/z"},
-			),
+				domain.KeyRef{Namespace: "gamma", Path: "/z"}),
+
 			errIs:         domain.ErrNamespaceLocked,
 			wantErr:       `namespace "beta"`,
 			wantRemaining: []string{"alpha/a", "alpha/b", "beta/a", "gamma/a"},
@@ -157,14 +158,14 @@ func TestRepository_DeleteRangeKeys_CrossNamespace(t *testing.T) {
 		{
 			name:          "full scan with a locked namespace deletes nothing",
 			lock:          []string{"gamma"},
-			keys:          domain.FullKeyRange(),
+			keys:          domaintest.FullKeyRange(),
 			errIs:         domain.ErrNamespaceLocked,
 			wantErr:       `namespace "gamma"`,
 			wantRemaining: []string{"alpha/a", "alpha/b", "beta/a", "gamma/a"},
 		},
 		{
 			name:        "full scan deletes keys across namespaces",
-			keys:        domain.FullKeyRange(),
+			keys:        domaintest.FullKeyRange(),
 			wantDeleted: []string{"alpha/a", "alpha/b", "beta/a", "gamma/a"},
 		},
 	}
@@ -191,7 +192,7 @@ func TestRepository_DeleteRangeKeys_CrossNamespace(t *testing.T) {
 
 			deleted, _, err := repo.DeleteRangeKeys(ctx, tt.keys, true)
 
-			remaining, _, rerr := repo.RangeQuery(ctx, domain.FullKeyRange(), 0, 0, true)
+			remaining, _, rerr := repo.RangeQuery(ctx, domaintest.FullKeyRange(), 0, 0, true)
 			require.NoError(t, rerr)
 
 			if tt.errIs != nil {
@@ -316,12 +317,40 @@ func TestRepository_GetKVAtRevision(t *testing.T) {
 	assert.Nil(t, got)
 }
 
+func TestRepository_InvalidKeyRangeFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	repo, nsr, _ := newRepo(t)
+	ctx := t.Context()
+	seedNamespace(t, nsr, "ns")
+
+	_, _, err := repo.PutKey(ctx, "ns", "/a", []byte("v"), domain.LeaseAssignment{})
+	require.NoError(t, err)
+
+	var invalid domain.KeyRange
+
+	results, _, err := repo.RangeQuery(ctx, invalid, 0, 0, false)
+	require.ErrorIs(t, err, domain.ErrInvalidKeyRange)
+	assert.Empty(t, results)
+
+	deleted, _, err := repo.DeleteRangeKeys(ctx, invalid, true)
+	require.ErrorIs(t, err, domain.ErrInvalidKeyRange)
+	assert.Empty(t, deleted)
+
+	remaining, _, err := repo.RangeQuery(ctx, nsKey("/a"), 0, 0, false)
+	require.NoError(t, err)
+	assert.Len(t, remaining, 1, "a refused delete removes nothing")
+}
+
 // nsKey is the single key path in namespace "ns".
 func nsKey(path string) domain.KeyRange {
-	return domain.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: path})
+	return domaintest.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: path})
 }
 
 // nsRange is [from, to) within namespace "ns".
 func nsRange(from, to string) domain.KeyRange {
-	return domain.KeyRangeBetween(domain.KeyRef{Namespace: "ns", Path: from}, domain.KeyRef{Namespace: "ns", Path: to})
+	return domaintest.KeyRangeBetween(
+		domain.KeyRef{Namespace: "ns", Path: from},
+		domain.KeyRef{Namespace: "ns", Path: to},
+	)
 }

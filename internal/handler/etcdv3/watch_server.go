@@ -255,7 +255,7 @@ func (s *WatchServer) createWatcher(
 	id int64,
 	send func(*etcdserverpb.WatchResponse) error,
 ) (*watcher, error) {
-	keys, ok := domain.ParseKeyRange(req.GetKey(), req.GetRangeEnd())
+	keys, ok := parseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
 		return nil, &watchRejectedError{
 			err: status.Errorf(codes.InvalidArgument, "invalid watch key: %q", string(req.GetKey())),

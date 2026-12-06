@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 )
 
 func TestRepository_PutKey_LeaseAssignment(t *testing.T) {
@@ -132,7 +133,7 @@ func TestRepository_DeleteKeys_OneRevisionForTheWholeSet(t *testing.T) {
 
 	results, _, err := repo.RangeQuery(
 		ctx,
-		domain.KeyRangeFrom(domain.KeyRef{Namespace: "ns", Path: "/a"}),
+		domaintest.KeyRangeFrom(domain.KeyRef{Namespace: "ns", Path: "/a"}),
 		0,
 		0,
 		false,

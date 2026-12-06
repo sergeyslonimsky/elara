@@ -268,8 +268,8 @@ func revisionFromResponses(responses []KVOpResult) int64 {
 }
 
 func (s *Service) evalCompares(ctx context.Context, compares []KVCompare) (bool, error) {
-	for _, cmp := range compares {
-		ok, err := s.evalCompare(ctx, cmp)
+	for i := range compares {
+		ok, err := s.evalCompare(ctx, compares[i])
 		if err != nil {
 			return false, err
 		}
