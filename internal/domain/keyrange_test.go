@@ -640,6 +640,17 @@ func TestKeyRange_Namespace(t *testing.T) {
 			rangeEnd: []byte("/ns0"),
 		},
 		{
+			// Both bounds decode to "ns", but "/ns-x/…" sorts between them.
+			name:     "bare namespace start bounded inside namespace",
+			key:      []byte("/ns"),
+			rangeEnd: []byte("/ns/z"),
+		},
+		{
+			name:     "bare namespace start bounded by namespace root",
+			key:      []byte("/ns"),
+			rangeEnd: []byte("/ns/"),
+		},
+		{
 			name:     "prefix start past the prefix end",
 			key:      []byte("/ns/"),
 			rangeEnd: []byte("/ns1"),
@@ -727,8 +738,9 @@ func TestKeyRange_Namespace_Exhaustive(t *testing.T) {
 	starts := [][]byte{
 		{0},
 		[]byte("/"),
-		[]byte("/ns/"), []byte("/ns/a"), []byte("/ns/z"),
-		[]byte("/a/"), []byte("/a/x"), []byte("/ab/"), []byte("/ab/x"),
+		[]byte("/ns"), []byte("/ns/"), []byte("/ns/a"), []byte("/ns/z"),
+		[]byte("/a"), []byte("/a/"), []byte("/a/x"),
+		[]byte("/ab"), []byte("/ab/"), []byte("/ab/x"),
 	}
 	ends := [][]byte{
 		nil,
