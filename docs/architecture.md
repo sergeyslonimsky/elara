@@ -84,9 +84,13 @@ Two consequences that are easy to get wrong:
   not be published before its transaction commits, which is why publication is
   ordered by whoever owns the boundary.
 - **Authorizing the caller is a handler concern**, because the mechanism depends
-  on the transport: ConnectRPC authorizes in `internal/handler/v2/interceptor`
-  over session identity, while the etcd-compatible API authorizes in
-  `internal/handler/etcdv3/access.go` over service-token claims. `pdp.Effective*`
+  on the transport. On ConnectRPC the interceptor only authenticates the session
+  and each handler authorizes by calling `authz.Require*`. On the
+  etcd-compatible API the interceptor puts a `domain.Principal` on every request
+  and each handler asks an injected `Authorizer`
+  (`internal/handler/etcdv3/access.go`) about the key range or operation; the
+  authorizer dispatches on the principal's kind (`internal/service/authz/etcdauthz`).
+  `pdp.Effective*`
   calls inside a usecase are *scoping* — which namespaces a principal may see —
   not permission checks.
 

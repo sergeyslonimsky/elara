@@ -64,9 +64,9 @@ Move the code to a different transport.
 
 Applied to a watch notification: an etcd `Put` and a ConnectRPC `CreateConfig`
 must both publish the event, and publishing does not change with the wire
-format. Usecase. Applied to `checkAccess` on etcd token claims: a ConnectRPC
-call authorizes through an interceptor over sessions instead, and the mechanism
-is a property of the transport. Handler.
+format. Usecase. Applied to authorizing an etcd request against its
+principal: a ConnectRPC call authorizes through `authz.Require*` over the
+session instead, and the mechanism is a property of the transport. Handler.
 
 ### Reference implementation
 
@@ -93,8 +93,9 @@ even under another name.
 
 **Authorization in a handler is not a violation of "no business logic".**
 Permitting a caller is not deciding what happens to the data. The mechanism
-differs per transport — ConnectRPC authorizes in an interceptor over session
-identity; on the etcd-compatible gRPC API the interceptor puts a
+differs per transport — on ConnectRPC the interceptor only authenticates the
+session and each handler calls `authz.Require*`; on the etcd-compatible gRPC
+API the interceptor puts a
 `domain.Principal` on every request and each handler asks an injected
 `Authorizer` (`internal/handler/etcdv3/access.go`) about the key range or
 operation, which dispatches on the principal's kind to that kind's rules
