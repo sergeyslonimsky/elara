@@ -111,6 +111,21 @@ func TestWatchServer_PerEventAuthorizationFailureCancelsTheWatch(t *testing.T) {
 	require.Never(t, func() bool { return len(stream.snapshotResps()) > 2 }, 50*time.Millisecond, 5*time.Millisecond,
 		"nothing follows the cancellation")
 
+	// clientv3 never sends a CancelRequest for a watch the server cancelled, so
+	// the subscription must be released now, while the stream stays open.
+	require.Eventually(t, func() bool { return pub.subscriptionCount() == 0 }, time.Second, 5*time.Millisecond,
+		"the cancelled watch's publisher subscription is released")
+
+	// A late client cancel of the same watch is not answered a second time.
+	stream.pushReq(&etcdserverpb.WatchRequest{
+		RequestUnion: &etcdserverpb.WatchRequest_CancelRequest{
+			CancelRequest: &etcdserverpb.WatchCancelRequest{WatchId: resps[0].GetWatchId()},
+		},
+	})
+
+	require.Never(t, func() bool { return len(stream.snapshotResps()) > 2 }, 50*time.Millisecond, 5*time.Millisecond,
+		"exactly one Canceled per watch")
+
 	cancel()
 	awaitWatchExit(t, done)
 }

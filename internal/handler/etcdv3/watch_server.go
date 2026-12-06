@@ -97,6 +97,11 @@ type watcher struct {
 	// not tracked. release() is idempotent against this state — cleared after
 	// the first release so a double-release doesn't double-unregister.
 	tracked string
+
+	// canceled is set by whichever side first tells the client this watch is
+	// cancelled — a client CancelRequest or cancelOnAuthzError — so the client
+	// gets exactly one Canceled response for it.
+	canceled atomic.Bool
 }
 
 // invalidWatchID is clientv3.InvalidWatchID: the watch ID etcd puts on a
@@ -217,6 +222,11 @@ func (s *WatchServer) handleWatchRequest(
 
 		if ok {
 			s.releaseWatcher(w)
+
+			if !w.canceled.CompareAndSwap(false, true) {
+				// The server already cancelled it and said so.
+				break
+			}
 		}
 
 		rev, _ := s.repo.CurrentRevisionValue(ctx)
@@ -420,10 +430,12 @@ func (s *WatchServer) readScope(ctx context.Context) func(ref domain.KeyRef) err
 }
 
 // cancelOnAuthzError ends watcher w when err is a watchAuthzError: it logs the
-// cause, tells the client the watch is cancelled and stops its subscription.
-// The watcher stays registered on the stream until the client cancels it or
-// the stream ends, as any watch does. It reports whether err was such an
-// error.
+// cause, tells the client the watch is cancelled and releases its publisher
+// subscription — clientv3 drops a watch the server cancelled and never sends
+// a CancelRequest for it, so waiting for one would keep the subscription for
+// the life of the stream. The watcher stays in the stream's map (and the
+// monitor) until the stream ends: touching those from this goroutine would
+// race with stream teardown. It reports whether err was such an error.
 func (s *WatchServer) cancelOnAuthzError(
 	ctx context.Context,
 	w *watcher,
@@ -436,6 +448,11 @@ func (s *WatchServer) cancelOnAuthzError(
 
 	slog.ErrorContext(ctx, "etcd watch cancelled: event could not be authorized", "watch_id", w.id, "error", err)
 
+	if !w.canceled.CompareAndSwap(false, true) {
+		// The client cancelled it first; it has already been told.
+		return true
+	}
+
 	rev, _ := s.repo.CurrentRevisionValue(ctx)
 
 	if sendErr := send(&etcdserverpb.WatchResponse{
@@ -445,6 +462,12 @@ func (s *WatchServer) cancelOnAuthzError(
 		CancelReason: watchAuthzCancelReason,
 	}); sendErr != nil {
 		slog.DebugContext(ctx, "watch cancel send failed", "error", sendErr, "watch_id", w.id)
+	}
+
+	// Idempotent (sync.Once in the publisher), so a later releaseWatcher on
+	// stream teardown is harmless.
+	if w.unsubscribe != nil {
+		w.unsubscribe()
 	}
 
 	if w.cancel != nil {
