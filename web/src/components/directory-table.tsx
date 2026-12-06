@@ -1,5 +1,5 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import type { ColumnDef, SortingState } from "@tanstack/react-table";
+import type { SortingState } from "@tanstack/react-table";
 import { ChevronRight, FilePlus, FileText, Folder, Lock } from "lucide-react";
 import { useNavigate } from "react-router";
 import { DataTable } from "@/components/data-table";
@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { SortDirection } from "@/gen/elara/common/v1/common_pb";
 import { type DirectoryEntry, Format } from "@/gen/elara/config/v1/config_pb";
 import { formatLabel } from "@/lib/format";
+import type { AppColumnDef } from "@/lib/table";
 import { timeAgo, tsToMs } from "@/lib/time";
 
 interface DirectoryTableProps {
@@ -22,7 +23,7 @@ interface DirectoryTableProps {
 	namespaceLocked?: boolean;
 }
 
-const columns: ColumnDef<DirectoryEntry>[] = [
+const columns: AppColumnDef<DirectoryEntry>[] = [
 	{
 		accessorKey: "name",
 		header: ({ column }) => (
@@ -163,7 +164,7 @@ export function DirectoryTable({
 				const href = entry.isFile
 					? `/config/${namespace}${entry.fullPath}`
 					: `/browse/${namespace}${entry.fullPath}`;
-				navigate(href);
+				void navigate(href);
 			}}
 		/>
 	);

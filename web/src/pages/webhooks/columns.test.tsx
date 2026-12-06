@@ -1,9 +1,10 @@
-import type { ColumnDef } from "@tanstack/react-table";
+import type { RowData } from "@tanstack/react-table";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { Webhook } from "@/gen/elara/webhook/v1/webhook_pb";
 import { WebhookEvent } from "@/gen/elara/webhook/v1/webhook_pb";
+import type { AppColumnDef } from "@/lib/table";
 import { TestProviders } from "@/test/test-utils";
 import { makeColumns } from "./columns";
 
@@ -27,7 +28,7 @@ function makeWebhook(overrides: Partial<Webhook> = {}): Webhook {
 	} as Webhook;
 }
 
-function renderCell<T>(column: ColumnDef<T>, row: T) {
+function renderCell<T extends RowData>(column: AppColumnDef<T>, row: T) {
 	if (typeof column.cell !== "function")
 		throw new Error("cell is not a function");
 	const cellContext = {

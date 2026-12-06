@@ -1,14 +1,14 @@
-import type { Column } from "@tanstack/react-table";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { AppColumn } from "@/lib/table";
 import { SortableHeader } from "./sortable-header";
 
 describe("SortableHeader", () => {
 	const mockColumn = {
 		getIsSorted: vi.fn(),
 		toggleSorting: vi.fn(),
-	} as unknown as Column<unknown>;
+	} as unknown as AppColumn<Record<string, unknown>>;
 
 	beforeEach(() => {
 		vi.clearAllMocks();

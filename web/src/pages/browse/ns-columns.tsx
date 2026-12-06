@@ -1,12 +1,12 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import type { ColumnDef } from "@tanstack/react-table";
 import { Folder } from "lucide-react";
 import { SortableHeader } from "@/components/sortable-header";
 import { Badge } from "@/components/ui/badge";
 import type { Namespace } from "@/gen/elara/namespace/v1/namespace_pb";
+import type { AppColumnDef } from "@/lib/table";
 import { timeAgo, tsToMs } from "@/lib/time";
 
-export const nsColumns: ColumnDef<Namespace>[] = [
+export const nsColumns: AppColumnDef<Namespace>[] = [
 	{
 		accessorKey: "name",
 		header: ({ column }) => (

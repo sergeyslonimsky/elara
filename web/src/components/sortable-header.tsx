@@ -1,13 +1,14 @@
-import type { Column } from "@tanstack/react-table";
+import type { RowData } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import type { AppColumn } from "@/lib/table";
 
-interface SortableHeaderProps<T> {
-	column: Column<T>;
+interface SortableHeaderProps<T extends RowData> {
+	column: AppColumn<T>;
 	children: React.ReactNode;
 }
 
-export function SortableHeader<T>({
+export function SortableHeader<T extends RowData>({
 	column,
 	children,
 }: SortableHeaderProps<T>) {

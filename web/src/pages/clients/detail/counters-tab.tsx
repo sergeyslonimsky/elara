@@ -1,11 +1,4 @@
-import {
-	type ColumnDef,
-	flexRender,
-	getCoreRowModel,
-	getSortedRowModel,
-	type SortingState,
-	useReactTable,
-} from "@tanstack/react-table";
+import { flexRender, type SortingState, useTable } from "@tanstack/react-table";
 import { BarChart3 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { SortableHeader } from "@/components/sortable-header";
@@ -24,13 +17,14 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import type { Client } from "@/gen/elara/clients/v1/clients_pb";
+import { type AppColumnDef, appTableFeatures } from "@/lib/table";
 
 interface CounterRow {
 	method: string;
 	count: number;
 }
 
-const counterColumns: ColumnDef<CounterRow>[] = [
+const counterColumns: AppColumnDef<CounterRow>[] = [
 	{
 		accessorKey: "method",
 		header: ({ column }) => (
@@ -67,7 +61,8 @@ export function CountersTab({ client }: Readonly<{ client: Client }>) {
 		);
 	}, [client.requestCounts]);
 
-	const table = useReactTable({
+	const table = useTable({
+		features: appTableFeatures,
 		data,
 		columns: counterColumns,
 		state: { sorting },
@@ -75,8 +70,6 @@ export function CountersTab({ client }: Readonly<{ client: Client }>) {
 			const next = typeof updater === "function" ? updater(sorting) : updater;
 			setSorting(next);
 		},
-		getCoreRowModel: getCoreRowModel(),
-		getSortedRowModel: getSortedRowModel(),
 	});
 
 	if (data.length === 0) {
@@ -111,7 +104,7 @@ export function CountersTab({ client }: Readonly<{ client: Client }>) {
 			<TableBody>
 				{table.getRowModel().rows.map((row) => (
 					<TableRow key={row.id}>
-						{row.getVisibleCells().map((cell) => (
+						{row.getAllCells().map((cell) => (
 							<TableCell key={cell.id}>
 								{flexRender(cell.column.columnDef.cell, cell.getContext())}
 							</TableCell>

@@ -1,5 +1,5 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import type { ColumnDef, SortingState } from "@tanstack/react-table";
+import type { SortingState } from "@tanstack/react-table";
 import { format } from "date-fns";
 import { Key } from "lucide-react";
 import { DataTable } from "@/components/data-table";
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/empty";
 import { PermissionAction } from "@/gen/elara/common/v1/permission_pb";
 import type { Token } from "@/gen/elara/token/v1/token_pb";
+import type { AppColumnDef } from "@/lib/table";
 import { timeAgo } from "@/lib/time";
 import { RevokeTokenDialog } from "./revoke-token-dialog";
 
@@ -57,7 +58,7 @@ function displayName(token: Token): string {
 	return token.username || token.name;
 }
 
-const columns: ColumnDef<Token>[] = [
+const columns: AppColumnDef<Token>[] = [
 	{
 		// Column id "username" is also the server sort field: the list is
 		// ordered by the full login shown here, not by the name prefix.
