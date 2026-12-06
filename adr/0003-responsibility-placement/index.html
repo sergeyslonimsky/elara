@@ -1911,9 +1911,9 @@ nothing about the business case that invoked it.</p>
 </ul>
 <p>Applied to a watch notification: an etcd <code>Put</code> and a ConnectRPC <code>CreateConfig</code>
 must both publish the event, and publishing does not change with the wire
-format. Usecase. Applied to <code>checkAccess</code> on etcd token claims: a ConnectRPC
-call authorizes through an interceptor over sessions instead, and the mechanism
-is a property of the transport. Handler.</p>
+format. Usecase. Applied to authorizing an etcd request against its
+principal: a ConnectRPC call authorizes through <code>authz.Require*</code> over the
+session instead, and the mechanism is a property of the transport. Handler.</p>
 <h3 id="reference-implementation">Reference implementation</h3>
 <p><code>internal/handler/v2/</code> follows this ADR: zero <code>Notify</code> calls, zero authorization
 calls — authorization happens in <code>internal/handler/v2/interceptor</code>, and the
@@ -1934,10 +1934,16 @@ not. It follows that a handler must never be handed a transaction boundary, not
 even under another name.</p>
 <p><strong>Authorization in a handler is not a violation of "no business logic".</strong>
 Permitting a caller is not deciding what happens to the data. The mechanism
-differs per transport — ConnectRPC authorizes in an interceptor over session
-identity, the etcd-compatible gRPC API authorizes in
-<code>internal/handler/etcdv3/access.go</code> over service-token claims — and that
-difference is exactly why it cannot be consolidated into a usecase.</p>
+differs per transport — on ConnectRPC the interceptor only authenticates the
+session and each handler calls <code>authz.Require*</code>; on the etcd-compatible gRPC
+API the interceptor puts a
+<code>domain.Principal</code> on every request and each handler asks an injected
+<code>Authorizer</code> (<code>internal/handler/etcdv3/access.go</code>) about the key range or
+operation, which dispatches on the principal's kind to that kind's rules
+(<code>internal/service/authz/etcdauthz</code>, <code>tokenscope</code> for service tokens) — and
+that difference is exactly why it cannot be consolidated into a usecase. The
+handler only asks and turns the answer into the wire error; it never inspects
+the principal itself.</p>
 <p><strong><code>pdp.Effective*</code> inside a usecase is scoping, not permission.</strong>
 <code>EffectiveNamespaces</code> and <code>EffectiveDomains</code> answer "which namespaces may this
 principal see" and shape a result set; see

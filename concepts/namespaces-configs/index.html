@@ -1781,7 +1781,7 @@ delete into its configs.</p>
 </ul>
 <p><strong>etcd key mapping.</strong> A config is addressable over the etcd gRPC API as
 <code>/{namespace}{path}</code>, where the path keeps its leading slash
-(<code>internal/handler/etcdv3/keyencoding.go</code>):</p>
+(<code>internal/domain/keyrange.go</code>):</p>
 <div class="highlight"><pre><span></span><code>namespace "prod" + path "/services/api.yaml"  →  /prod/services/api.yaml
 namespace "default" + path "/foo.json"        →  /default/foo.json
 </code></pre></div>

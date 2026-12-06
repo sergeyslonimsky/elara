@@ -1865,7 +1865,7 @@ any etcd v3 client — all converge on the same layered core and the same store.
 <tr>
 <td><strong>Handler</strong></td>
 <td><code>internal/handler/v2/</code> (ConnectRPC), <code>internal/handler/etcdv3/</code></td>
-<td>Proto ↔ domain conversion; auth-detail extraction via <code>authctx</code>. No business logic.</td>
+<td>Proto ↔ domain conversion and authorizing the caller. ConnectRPC handlers call <code>authz.Require*</code> over the session identity; etcd handlers pass the request's <code>domain.Principal</code> (from <code>authctx</code>) to an injected <code>Authorizer</code> that dispatches on its kind (<code>service/authz/etcdauthz</code>). No business logic.</td>
 </tr>
 <tr>
 <td><strong>UseCase</strong></td>
@@ -1917,9 +1917,13 @@ is a handler concern.</p>
   not be published before its transaction commits, which is why publication is
   ordered by whoever owns the boundary.</li>
 <li><strong>Authorizing the caller is a handler concern</strong>, because the mechanism depends
-  on the transport: ConnectRPC authorizes in <code>internal/handler/v2/interceptor</code>
-  over session identity, while the etcd-compatible API authorizes in
-  <code>internal/handler/etcdv3/access.go</code> over service-token claims. <code>pdp.Effective*</code>
+  on the transport. On ConnectRPC the interceptor only authenticates the session
+  and each handler authorizes by calling <code>authz.Require*</code>. On the
+  etcd-compatible API the interceptor puts a <code>domain.Principal</code> on every request
+  and each handler asks an injected <code>Authorizer</code>
+  (<code>internal/handler/etcdv3/access.go</code>) about the key range or operation; the
+  authorizer dispatches on the principal's kind (<code>internal/service/authz/etcdauthz</code>).
+  <code>pdp.Effective*</code>
   calls inside a usecase are <em>scoping</em> — which namespaces a principal may see —
   not permission checks.</li>
 </ul>

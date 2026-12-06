@@ -1932,7 +1932,7 @@ leading slash:</p>
 </code></pre></div>
 <p>The first path segment after the leading <code>/</code> is the namespace; everything
 from the second <code>/</code> onward is the config path
-(<code>internal/handler/etcdv3/keyencoding.go</code>). See
+(<code>internal/domain/keyrange.go</code>). See
 <a href="../../concepts/namespaces-configs/#configs">Namespaces &amp; Configs</a> for the
 underlying domain fields this maps to.</p>
 <h2 id="supported-rpcs">Supported RPCs</h2>
@@ -1949,7 +1949,7 @@ underlying domain fields this maps to.</p>
 <tr>
 <td><code>Range</code></td>
 <td>✅ Full</td>
-<td>Prefix ranges (<code>range_end</code>) and full-keyspace scans work — <code>etcdctl get / --prefix</code>, <code>get "" --prefix</code> and <code>get --from-key ""</code> all read every key; historical reads by revision are supported. A range that is not confined to one namespace, including a full-keyspace scan, needs a token scoped to <code>*</code> (and the writer role for <code>DeleteRange</code>); anything narrower gets <code>PermissionDenied</code>, never a partial result. The same rule applies to <code>DeleteRange</code>, ranges inside <code>Txn</code>, and <code>Watch</code>.</td>
+<td>Prefix ranges (<code>range_end</code>) and full-keyspace scans work — <code>etcdctl get / --prefix</code>, <code>get "" --prefix</code> and <code>get --from-key ""</code> all read every key; historical reads by revision are supported. A range spanning namespaces holds exactly the keys etcd's byte order puts between its bounds — <code>/ns-x/…</code> sorts before <code>/ns/…</code> — and returns them in that order. A range that is not confined to one namespace, including a full-keyspace scan, needs a token scoped to <code>*</code> (and the writer role for <code>DeleteRange</code>); anything narrower gets <code>PermissionDenied</code>, never a partial result. The same rule applies to <code>DeleteRange</code>, ranges inside <code>Txn</code>, and <code>Watch</code>.</td>
 </tr>
 <tr>
 <td><code>Put</code></td>
@@ -1986,7 +1986,7 @@ underlying domain fields this maps to.</p>
 <tr>
 <td><code>Watch</code></td>
 <td>✅ Full</td>
-<td>Bidirectional streaming, <code>CreateRequest</code>/<code>CancelRequest</code>, <code>StartRevision</code> for resumable watches (history replay then live), <code>PrevKv</code>, <code>filters</code> (<code>NOPUT</code>/<code>NODELETE</code>, applied to replayed and live events). A create request that is refused (out-of-scope key range, undecodable key) cancels only that watch, as etcd does — <code>Created</code> + <code>Canceled</code> with the error as <code>CancelReason</code> — and the stream with every other watch on it stays up. See <a href="../../concepts/watch-revisions/">Watch &amp; Revisions</a>.</td>
+<td>Bidirectional streaming, <code>CreateRequest</code>/<code>CancelRequest</code>, <code>StartRevision</code> for resumable watches (history replay then live), <code>PrevKv</code>, <code>filters</code> (<code>NOPUT</code>/<code>NODELETE</code>, applied to replayed and live events). A create request that is refused (out-of-scope key range, undecodable key) cancels only that watch, as etcd does — <code>Created</code> + <code>Canceled</code> with the error as <code>CancelReason</code> — and the stream with every other watch on it stays up. A running watch is cancelled the same way, with <code>CancelReason</code> <code>etcdserver: watch cancelled: authorization unavailable</code>, if the server cannot decide whether the caller may read an event (as opposed to deciding it may not — such an event is simply not delivered); the client should re-create the watch. See <a href="../../concepts/watch-revisions/">Watch &amp; Revisions</a>.</td>
 </tr>
 </tbody>
 </table>
@@ -2190,7 +2190,11 @@ namespace or lease ID are written to the server log, not sent to the client.</p>
 </table>
 <p>Elara-specific conditions have no etcd equivalent and keep their own messages:
 a malformed <code>authorization: Bearer</code> header (<code>Unauthenticated</code>), a key that does
-not name a namespace (<code>InvalidArgument</code>), a locked config or namespace
+not name a namespace or whose namespace contains a NUL byte (<code>InvalidArgument</code>,
+<code>invalid key encoding</code>), a range bound
+outside the encodable keyspace — a <code>range_end</code> such as <code>/</code> or <code>.</code>, which etcd
+would simply match nothing with (<code>InvalidArgument</code>, <code>invalid range_end
+encoding</code>), a locked config or namespace
 (<code>FailedPrecondition</code>), a value that fails the namespace's JSON Schema
 (<code>InvalidArgument</code>), and a non-positive lease TTL (<code>OutOfRange</code>; etcd would
 raise it to its minimum instead). See
