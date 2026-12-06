@@ -131,6 +131,100 @@ func TestRepository_DeleteRangeKeys_LockedConfig(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrLocked)
 }
 
+func TestRepository_DeleteRangeKeys_CrossNamespace(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name               string
+		lock               []string
+		startNS, startPath string
+		endNS, endPath     string
+		errIs              error
+		wantErr            string
+		wantDeleted        []string
+		wantRemaining      []string
+	}{
+		{
+			name:          "range spanning into a locked namespace deletes nothing",
+			lock:          []string{"beta"},
+			startNS:       "alpha",
+			startPath:     "/a",
+			endNS:         "gamma",
+			endPath:       "/z",
+			errIs:         domain.ErrNamespaceLocked,
+			wantErr:       `namespace "beta"`,
+			wantRemaining: []string{"alpha/a", "alpha/b", "beta/a", "gamma/a"},
+		},
+		{
+			name:          "full scan with a locked namespace deletes nothing",
+			lock:          []string{"gamma"},
+			startNS:       "",
+			startPath:     "",
+			endNS:         "\x00",
+			endPath:       "",
+			errIs:         domain.ErrNamespaceLocked,
+			wantErr:       `namespace "gamma"`,
+			wantRemaining: []string{"alpha/a", "alpha/b", "beta/a", "gamma/a"},
+		},
+		{
+			name:        "full scan deletes keys across namespaces",
+			startNS:     "",
+			startPath:   "",
+			endNS:       "\x00",
+			endPath:     "",
+			wantDeleted: []string{"alpha/a", "alpha/b", "beta/a", "gamma/a"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo, nsr, _ := newRepo(t)
+			ctx := t.Context()
+
+			for _, ns := range []string{"alpha", "beta", "gamma"} {
+				seedNamespace(t, nsr, ns)
+			}
+
+			for _, kv := range [][2]string{{"alpha", "/a"}, {"alpha", "/b"}, {"beta", "/a"}, {"gamma", "/a"}} {
+				_, _, err := repo.PutKey(ctx, kv[0], kv[1], []byte("v"), domain.LeaseAssignment{})
+				require.NoError(t, err)
+			}
+
+			for _, ns := range tt.lock {
+				require.NoError(t, nsr.LockNamespace(ctx, ns))
+			}
+
+			deleted, _, err := repo.DeleteRangeKeys(ctx, tt.startNS, tt.startPath, tt.endNS, tt.endPath, true)
+
+			remaining, _, rerr := repo.RangeQuery(ctx, "", "", "\x00", "", 0, 0, true)
+			require.NoError(t, rerr)
+
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Equal(t, tt.wantRemaining, kvKeys(remaining))
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantDeleted, kvKeys(deleted))
+			assert.Empty(t, remaining)
+		})
+	}
+}
+
+func kvKeys(kvs []*domain.KVPair) []string {
+	keys := make([]string, 0, len(kvs))
+	for _, kv := range kvs {
+		keys = append(keys, kv.Namespace+kv.Path)
+	}
+
+	return keys
+}
+
 func TestRepository_RangeQuery_KeysOnly(t *testing.T) {
 	t.Parallel()
 
