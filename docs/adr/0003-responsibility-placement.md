@@ -94,9 +94,14 @@ even under another name.
 **Authorization in a handler is not a violation of "no business logic".**
 Permitting a caller is not deciding what happens to the data. The mechanism
 differs per transport — ConnectRPC authorizes in an interceptor over session
-identity, the etcd-compatible gRPC API authorizes in
-`internal/handler/etcdv3/access.go` over service-token claims — and that
-difference is exactly why it cannot be consolidated into a usecase.
+identity; on the etcd-compatible gRPC API the interceptor puts a
+`domain.Principal` on every request and each handler asks an injected
+`Authorizer` (`internal/handler/etcdv3/access.go`) about the key range or
+operation, which dispatches on the principal's kind to that kind's rules
+(`internal/service/authz/etcdauthz`, `tokenscope` for service tokens) — and
+that difference is exactly why it cannot be consolidated into a usecase. The
+handler only asks and turns the answer into the wire error; it never inspects
+the principal itself.
 
 **`pdp.Effective*` inside a usecase is scoping, not permission.**
 `EffectiveNamespaces` and `EffectiveDomains` answer "which namespaces may this

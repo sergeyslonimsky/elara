@@ -50,7 +50,7 @@ Dependencies point downward; the domain layer imports no infrastructure.
 
 | Layer | Package path | Responsibility |
 |-------|--------------|----------------|
-| **Handler** | `internal/handler/v2/` (ConnectRPC), `internal/handler/etcdv3/` | Proto ↔ domain conversion; auth-detail extraction via `authctx`. No business logic. |
+| **Handler** | `internal/handler/v2/` (ConnectRPC), `internal/handler/etcdv3/` | Proto ↔ domain conversion and authorizing the caller. ConnectRPC handlers call `authz.Require*` over the session identity; etcd handlers pass the request's `domain.Principal` (from `authctx`) to an injected `Authorizer` that dispatches on its kind (`service/authz/etcdauthz`). No business logic. |
 | **UseCase** | `internal/usecase/*/` | Business flows; owns transaction boundaries via `storage.Manager.WithTx(ctx, fn)`; orchestrates services and repos. |
 | **Service** | `internal/service/{auth,authz,content,monitor,schemavalidator}` | Infrastructure encapsulation (OIDC, Casbin, password, sessions, dispatching). Backend-agnostic — does not import `storage/bbolt`. |
 | **Storage** | `internal/storage/` (Manager interface) + `internal/storage/bbolt/` (impl) | Backend-agnostic `storage.Manager.WithTx` + bbolt-backed repos, one file per entity. |
