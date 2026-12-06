@@ -49,8 +49,16 @@ updates:
       # @vitest/coverage-v8 and @vitest/ui on 5.x while vitest itself silently
       # stayed behind. A dedicated group keeps the three in one small PR that
       # can resolve on its own.
-      vitest:
+      #
+      # Vite+ ships vite (as an alias of @voidzero-dev/vite-plus-core) and
+      # vitest pinned to its own release, and package.json repeats those pins
+      # in `overrides`. All of them must move together; prefer upgrading with
+      # `vp upgrade && vp migrate`, which rewrites the aliases and overrides.
+      vite-plus:
         patterns:
+          - "vite-plus"
+          - "vite"
+          - "@voidzero-dev/*"
           - "vitest"
           - "@vitest/*"
       # @casl/react declares a peer range on @casl/ability and rejects a major

@@ -1,6 +1,6 @@
 import { useQuery } from "@connectrpc/connect-query";
 import { Check, ChevronsUpDown, Loader2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,13 +31,14 @@ export function NamespaceMultiSelect({
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
 	const debouncedSearch = useDebouncedValue(search, 200);
-	const [limit, setLimit] = useState(PAGE_SIZE);
+	// Pagination is scoped to the query it was grown for: a new debounced
+	// query derives the limit back to one page without an effect.
+	const [paging, setPaging] = useState({
+		query: debouncedSearch,
+		limit: PAGE_SIZE,
+	});
+	const limit = paging.query === debouncedSearch ? paging.limit : PAGE_SIZE;
 	const listRef = useRef<HTMLDivElement>(null);
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: trigger-only dep
-	useEffect(() => {
-		setLimit(PAGE_SIZE);
-	}, [debouncedSearch]);
 
 	const { data, isFetching } = useQuery(listNamespaces, {
 		pagination: { limit, offset: 0 },
@@ -52,9 +53,9 @@ export function NamespaceMultiSelect({
 		const el = listRef.current;
 		if (!el || isFetching || !hasMore) return;
 		if (el.scrollTop + el.clientHeight >= el.scrollHeight - 20) {
-			setLimit((prev) => prev + PAGE_SIZE);
+			setPaging({ query: debouncedSearch, limit: limit + PAGE_SIZE });
 		}
-	}, [isFetching, hasMore]);
+	}, [isFetching, hasMore, debouncedSearch, limit]);
 
 	const toggle = (name: string) => {
 		if (value.includes(name)) {
@@ -77,7 +78,6 @@ export function NamespaceMultiSelect({
 							id={id}
 							type="button"
 							variant="outline"
-							role="combobox"
 							aria-expanded={open}
 							className="w-full justify-between font-normal"
 						/>

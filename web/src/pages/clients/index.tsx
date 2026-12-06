@@ -60,8 +60,8 @@ export function ClientsPage() {
 	);
 
 	const refresh = () => {
-		activeQ.refetch();
-		historyQ.refetch();
+		void activeQ.refetch();
+		void historyQ.refetch();
 	};
 
 	const isRefreshing = activeQ.isFetching || historyQ.isFetching;

@@ -1,9 +1,8 @@
 import {
-	type ColumnDef,
 	flexRender,
-	getCoreRowModel,
+	type RowData,
 	type SortingState,
-	useReactTable,
+	useTable,
 } from "@tanstack/react-table";
 import {
 	Table,
@@ -13,10 +12,11 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { type AppColumnDef, appTableFeatures } from "@/lib/table";
 import { cn } from "@/lib/utils";
 
-interface DataTableProps<TData, TValue> {
-	columns: ColumnDef<TData, TValue>[];
+interface DataTableProps<TData extends RowData> {
+	columns: AppColumnDef<TData>[];
 	data: TData[];
 	sorting?: SortingState;
 	onSortingChange?: (sorting: SortingState) => void;
@@ -26,7 +26,7 @@ interface DataTableProps<TData, TValue> {
 	hideBorder?: boolean;
 }
 
-export function DataTable<TData, TValue>({
+export function DataTable<TData extends RowData>({
 	columns,
 	data,
 	sorting,
@@ -35,8 +35,9 @@ export function DataTable<TData, TValue>({
 	nameColumnWidth = "w-[50%]",
 	className,
 	hideBorder = false,
-}: DataTableProps<TData, TValue>) {
-	const table = useReactTable({
+}: DataTableProps<TData>) {
+	const table = useTable({
+		features: appTableFeatures,
 		data,
 		columns,
 		state: { sorting },
@@ -47,7 +48,6 @@ export function DataTable<TData, TValue>({
 				onSortingChange(next);
 			}
 		},
-		getCoreRowModel: getCoreRowModel(),
 		manualSorting: true,
 	});
 
@@ -92,7 +92,7 @@ export function DataTable<TData, TValue>({
 								}
 							}}
 						>
-							{row.getVisibleCells().map((cell) => (
+							{row.getAllCells().map((cell) => (
 								<TableCell key={cell.id}>
 									{flexRender(cell.column.columnDef.cell, cell.getContext())}
 								</TableCell>

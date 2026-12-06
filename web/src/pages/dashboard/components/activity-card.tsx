@@ -79,9 +79,7 @@ export function ActivityCard({
 									entry.eventType === EventType.NAMESPACE_LOCKED ||
 									entry.eventType === EventType.NAMESPACE_UNLOCKED ||
 									!entry.path;
-								const key = `${entry.revision.toString()}-${entry.namespace}-${
-									entry.path
-								}-${idx}`;
+								const key = `${entry.revision.toString()}-${entry.namespace}-${entry.path}-${idx}`;
 								return (
 									<TableRow key={key}>
 										<TableCell>

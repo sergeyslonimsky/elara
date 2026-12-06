@@ -3,7 +3,7 @@ import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { useMutation } from "@connectrpc/connect-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import type { AppAbility } from "@/auth/ability";
 import { GroupSchema } from "@/gen/elara/group/v1/group_pb";
 import { authenticatedContext, TestProviders } from "@/test/test-utils";

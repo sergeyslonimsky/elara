@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { ItemSchema } from "@/gen/elara/filter/v1/filter_pb";
 import { FilterCombobox, type FilterComboboxProps } from "./filter-combobox";
 

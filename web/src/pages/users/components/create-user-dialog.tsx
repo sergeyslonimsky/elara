@@ -3,7 +3,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { canManageGroup } from "@/auth/ability";
@@ -107,6 +107,11 @@ export function CreateUserDialog() {
 		onError: toastError,
 	});
 
+	const selectedGroupIds = useWatch({
+		control: form.control,
+		name: "initialGroupIds",
+	});
+
 	if (!canCreate) {
 		return null;
 	}
@@ -119,8 +124,6 @@ export function CreateUserDialog() {
 			initialGroupIds: values.initialGroupIds,
 		});
 	};
-
-	const selectedGroupIds = form.watch("initialGroupIds");
 
 	const toggleGroup = (id: string) => {
 		const current = new Set(selectedGroupIds);
@@ -213,7 +216,6 @@ export function CreateUserDialog() {
 														id={cbId}
 														checked={checked}
 														onCheckedChange={() => toggleGroup(g.name)}
-														aria-label={g.name}
 													/>
 													<label htmlFor={cbId} className="cursor-pointer">
 														{g.displayName || g.name}

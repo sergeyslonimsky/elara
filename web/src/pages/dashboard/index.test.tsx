@@ -1,11 +1,17 @@
 import { create } from "@bufbuild/protobuf";
 import { useQuery } from "@connectrpc/connect-query";
 import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { buildAbility } from "@/auth/ability";
 import type { AuthContextType } from "@/components/auth-provider";
 import { AuthType } from "@/gen/elara/auth/v1/auth_pb";
 import { GetCapabilitiesResponseSchema } from "@/gen/elara/capabilities/v1/capabilities_service_pb";
+import {
+	getStats,
+	listActivity,
+} from "@/gen/elara/dashboard/v1/dashboard_service-DashboardService_connectquery";
+import { listNamespaces } from "@/gen/elara/namespace/v1/namespace_service-NamespaceService_connectquery";
 import { MeResponseSchema } from "@/gen/elara/profile/v1/profile_service_pb";
 import { TestProviders } from "@/test/test-utils";
 import { DashboardPage } from "./index";
@@ -113,5 +119,37 @@ describe("DashboardPage", () => {
 
 		renderDashboard();
 		expect(screen.getAllByText("API Error")).toHaveLength(3);
+	});
+	it("refetches stats, activity and namespaces on refresh", async () => {
+		const user = userEvent.setup();
+		const refetchStats = vi.fn();
+		const refetchActivity = vi.fn();
+		const refetchNamespaces = vi.fn();
+		const refetchOther = vi.fn();
+		const refetchByMethod = new Map<unknown, () => void>([
+			[getStats, refetchStats],
+			[listActivity, refetchActivity],
+			[listNamespaces, refetchNamespaces],
+		]);
+		mockUseQuery.mockImplementation(
+			(method: unknown) =>
+				({
+					isLoading: false,
+					isFetching: false,
+					data: undefined,
+					error: null,
+					refetch: refetchByMethod.get(method) ?? refetchOther,
+				}) as unknown as UseQueryResult,
+		);
+
+		renderDashboard();
+		expect(refetchStats).not.toHaveBeenCalled();
+
+		await user.click(screen.getByRole("button", { name: "Refresh" }));
+
+		expect(refetchStats).toHaveBeenCalledOnce();
+		expect(refetchActivity).toHaveBeenCalledOnce();
+		expect(refetchNamespaces).toHaveBeenCalledOnce();
+		expect(refetchOther).not.toHaveBeenCalled();
 	});
 });

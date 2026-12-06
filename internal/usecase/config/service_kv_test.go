@@ -3,6 +3,7 @@ package config_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 )
 
 // notifyCapture records what the service published.
@@ -128,7 +130,7 @@ func TestService_PutKey(t *testing.T) {
 					Return(nil)
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
-					PutKey(gomock.Any(), "prod", "/lock.json", []byte(`{"a":1}`)).
+					PutKey(gomock.Any(), "prod", "/lock.json", []byte(`{"a":1}`), gomock.Any()).
 					Return(nil, int64(7), nil)
 			},
 			wantRev: 7,
@@ -153,7 +155,7 @@ func TestService_PutKey(t *testing.T) {
 					Return(nil)
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
-					PutKey(gomock.Any(), "prod", "/lock.json", []byte(`{"a":2}`)).
+					PutKey(gomock.Any(), "prod", "/lock.json", []byte(`{"a":2}`), gomock.Any()).
 					Return(&domain.KVPair{Version: 4, CreateRevision: 2}, int64(9), nil)
 			},
 			wantPrev: &domain.KVPair{Version: 4, CreateRevision: 2},
@@ -191,7 +193,7 @@ func TestService_PutKey(t *testing.T) {
 					Return(nil)
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
-					PutKey(gomock.Any(), "prod", "/lock.json", []byte(`{"a":1}`)).
+					PutKey(gomock.Any(), "prod", "/lock.json", []byte(`{"a":1}`), gomock.Any()).
 					Return(nil, int64(0), errors.New("db error"))
 			},
 			wantErr: "put key tx: put key: db error",
@@ -203,12 +205,13 @@ func TestService_PutKey(t *testing.T) {
 			t.Parallel()
 
 			svc, m, _ := setupService(t)
+			expectNamespacesRegistered(m)
 
 			capture := &notifyCapture{}
 			captureNotifications(m, capture)
 			tt.mockFunc(m)
 
-			prev, rev, err := svc.PutKey(t.Context(), tt.namespace, tt.path, tt.value)
+			prev, rev, err := svc.PutKey(t.Context(), tt.namespace, tt.path, tt.value, noLease())
 
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
@@ -236,6 +239,7 @@ func TestService_PutKey_CreatedCarriesCreationTimestamp(t *testing.T) {
 	t.Parallel()
 
 	svc, m, _ := setupService(t)
+	expectNamespacesRegistered(m)
 
 	capture := &notifyCapture{}
 	captureNotifications(m, capture)
@@ -245,16 +249,110 @@ func TestService_PutKey_CreatedCarriesCreationTimestamp(t *testing.T) {
 		Return(nil)
 	expectPassthroughTx(m, 1)
 	m.kv.EXPECT().
-		PutKey(gomock.Any(), "prod", "/a.json", []byte("v")).
+		PutKey(gomock.Any(), "prod", "/a.json", []byte("v"), gomock.Any()).
 		Return(nil, int64(1), nil)
 
-	_, _, err := svc.PutKey(t.Context(), "prod", "/a.json", []byte("v"))
+	_, _, err := svc.PutKey(t.Context(), "prod", "/a.json", []byte("v"), noLease())
 	require.NoError(t, err)
 
 	created, _, _ := capture.snapshot()
 	require.Len(t, created, 1)
 	assert.False(t, created[0].CreatedAt.IsZero(), "a created config carries CreatedAt")
 	assert.Equal(t, created[0].UpdatedAt, created[0].CreatedAt)
+}
+
+func TestService_PutKey_RegistersNamespace(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		namespace string
+		mockFunc  func(m mocks)
+		wantErr   string
+	}{
+		{
+			name:      "a registered namespace is left untouched",
+			namespace: "prod",
+			mockFunc: func(m mocks) {
+				m.namespaceProvider.EXPECT().Get(gomock.Any(), "prod").Return(&domain.Namespace{Name: "prod"}, nil)
+				m.kv.EXPECT().
+					PutKey(gomock.Any(), "prod", "/a.json", []byte("v"), gomock.Any()).
+					Return(nil, int64(1), nil)
+			},
+		},
+		{
+			name:      "the first write to an unknown namespace registers it",
+			namespace: "stage",
+			mockFunc: func(m mocks) {
+				m.namespaceProvider.EXPECT().
+					Get(gomock.Any(), "stage").
+					Return(nil, fmt.Errorf("namespace stage: %w", storage.ErrResourceNotFound))
+				m.namespaceProvider.EXPECT().
+					Create(gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, ns *domain.Namespace) error {
+						assert.Equal(t, "stage", ns.Name)
+						assert.False(t, ns.Locked)
+						assert.False(t, ns.CreatedAt.IsZero(), "a registered namespace carries CreatedAt")
+						assert.Equal(t, ns.CreatedAt, ns.UpdatedAt)
+
+						return nil
+					})
+				m.kv.EXPECT().
+					PutKey(gomock.Any(), "stage", "/a.json", []byte("v"), gomock.Any()).
+					Return(nil, int64(1), nil)
+			},
+		},
+		{
+			name:      "a non-canonical prefix is written but not registered",
+			namespace: "My_App",
+			mockFunc: func(m mocks) {
+				m.kv.EXPECT().
+					PutKey(gomock.Any(), "My_App", "/a.json", []byte("v"), gomock.Any()).
+					Return(nil, int64(1), nil)
+			},
+		},
+		{
+			name:      "a registry read failure aborts before the key is written",
+			namespace: "stage",
+			mockFunc: func(m mocks) {
+				m.namespaceProvider.EXPECT().Get(gomock.Any(), "stage").Return(nil, errors.New("db error"))
+			},
+			wantErr: "put key tx: get namespace: db error",
+		},
+		{
+			name:      "a registration failure aborts before the key is written",
+			namespace: "stage",
+			mockFunc: func(m mocks) {
+				m.namespaceProvider.EXPECT().Get(gomock.Any(), "stage").Return(nil, storage.ErrResourceNotFound)
+				m.namespaceProvider.EXPECT().Create(gomock.Any(), gomock.Any()).Return(errors.New("db error"))
+			},
+			wantErr: "put key tx: register namespace: db error",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc, m, _ := setupService(t)
+			captureNotifications(m, &notifyCapture{})
+
+			m.schemaValidator.EXPECT().
+				Validate(gomock.Any(), tt.namespace, "/a.json", "v", domain.FormatJSON).
+				Return(nil)
+			expectPassthroughTx(m, 1)
+			tt.mockFunc(m)
+
+			_, _, err := svc.PutKey(t.Context(), tt.namespace, "/a.json", []byte("v"), noLease())
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
 }
 
 func TestService_DeleteRangeKeys(t *testing.T) {

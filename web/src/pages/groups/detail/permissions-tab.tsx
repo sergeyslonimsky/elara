@@ -33,8 +33,8 @@ import {
 	PermissionAssignmentSchema,
 	type PermissionObject,
 } from "@/gen/elara/common/v1/permission_pb";
-import { ObjectScope } from "@/gen/elara/filter/v1/filter_service_pb";
 import { getPermissionCatalog } from "@/gen/elara/filter/v1/filter_service-FilterService_connectquery";
+import { ObjectScope } from "@/gen/elara/filter/v1/filter_service_pb";
 import type { Group } from "@/gen/elara/group/v1/group_pb";
 import { updateGroupPermissions } from "@/gen/elara/group/v1/group_service-GroupService_connectquery";
 import { invalidate } from "@/lib/queries";

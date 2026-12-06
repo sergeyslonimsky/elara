@@ -1,7 +1,7 @@
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AppAbility } from "@/auth/ability";
 import { authenticatedContext, TestProviders } from "@/test/test-utils";
 import { DemoWelcomeModal } from "./demo-welcome-modal";

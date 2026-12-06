@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { Route, Routes } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TestProviders } from "@/test/test-utils";
 import { AppHeader } from "./app-header";

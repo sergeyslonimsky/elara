@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 )
 
 // KVCompareTarget names the stored field a compare inspects.
@@ -72,6 +73,9 @@ type KVRangeOp struct {
 type KVPutOp struct {
 	Namespace, Path string
 	Value           []byte
+	// Lease follows PutKey's three-valued convention: nil is ignore_lease, a
+	// pointer to zero detaches, non-zero attaches.
+	Lease domain.LeaseAssignment
 }
 
 type KVDeleteRangeOp struct {
@@ -132,23 +136,34 @@ type KVTxnResult struct {
 // kv_events.go. Publishing per operation, as this path used to, would let an
 // observer see a write that a later failing operation rolled back.
 //
-// A transaction whose branches only read does NOT open a writable transaction:
-// bbolt permits one writer at a time, so doing that would serialise read-only
-// transactions behind every writer for no gain. Known limitation, unchanged from
-// before this method existed: those reads are therefore not a single snapshot —
-// each joins its own short read transaction. Fixing that needs WithReadTx on
-// storage.Manager, which is deliberately out of scope here.
+// A transaction whose branches only read runs in a read-only transaction
+// instead: still one snapshot, so a group of keys read together is never split
+// by a writer committing between two reads, as etcd guarantees. It does not
+// take the writable path because bbolt permits one writer at a time, and that
+// would queue every read-only Txn behind every writer;
+// BenchmarkTxn_RangeOnly guards that.
 func (s *Service) Txn(ctx context.Context, in KVTxnInput) (KVTxnResult, error) {
 	if !in.hasWrites() {
-		res, err := s.runTxn(ctx, in)
+		var res KVTxnResult
+
+		err := s.txm.WithReadTx(ctx, func(ctx context.Context) error {
+			r, err := s.runTxn(ctx, in)
+			if err != nil {
+				return err
+			}
+
+			res = r
+
+			return nil
+		})
 		if err != nil {
-			return KVTxnResult{}, err
+			return KVTxnResult{}, fmt.Errorf("txn read tx: %w", err)
 		}
 
 		return res, nil
 	}
 
-	outer, pending, owner := withPendingEvents(ctx)
+	outer, pending, owner := txevents.Install(ctx)
 
 	var res KVTxnResult
 
@@ -167,7 +182,7 @@ func (s *Service) Txn(ctx context.Context, in KVTxnInput) (KVTxnResult, error) {
 	}
 
 	if owner {
-		pending.flush(ctx)
+		pending.Flush(ctx)
 	}
 
 	return res, nil
@@ -350,7 +365,7 @@ func (s *Service) runRangeOp(ctx context.Context, op *KVRangeOp) (KVOpResult, in
 }
 
 func (s *Service) runPutOp(ctx context.Context, op *KVPutOp) (KVOpResult, int64, error) {
-	prev, rev, err := s.PutKey(ctx, op.Namespace, op.Path, op.Value)
+	prev, rev, err := s.PutKey(ctx, op.Namespace, op.Path, op.Value, op.Lease)
 	if err != nil {
 		return KVOpResult{}, 0, fmt.Errorf("txn put: %w", err)
 	}

@@ -33,6 +33,15 @@ type ClientHistoryRepo interface {
 	DeleteOlderThan(ctx context.Context, cutoff time.Time) (int, error)
 }
 
+// TxManager opens the transactions HistoryStore needs. The bbolt repo walks
+// the bucket with cursors, which only work inside a transaction: without one
+// List returns nothing and retention deletes nothing. storage.Manager
+// satisfies this interface.
+type TxManager interface {
+	WithTx(ctx context.Context, callback func(ctx context.Context) error) error
+	WithReadTx(ctx context.Context, callback func(ctx context.Context) error) error
+}
+
 // HistoryConfig controls retention and async behaviour.
 type HistoryConfig struct {
 	// MaxRecords is the cap on retained snapshots. Older are evicted on write.
@@ -70,6 +79,7 @@ func (c HistoryConfig) withDefaults() HistoryConfig {
 type HistoryStore struct {
 	cfg  HistoryConfig
 	repo ClientHistoryRepo
+	txm  TxManager
 
 	in chan *domain.Client
 
@@ -83,12 +93,18 @@ type HistoryStore struct {
 	done     chan struct{}
 }
 
-func NewHistoryStore(ctx context.Context, cfg HistoryConfig, repo ClientHistoryRepo) *HistoryStore {
+func NewHistoryStore(
+	ctx context.Context,
+	cfg HistoryConfig,
+	repo ClientHistoryRepo,
+	txm TxManager,
+) *HistoryStore {
 	cfg = cfg.withDefaults()
 
 	s := &HistoryStore{
 		cfg:  cfg,
 		repo: repo,
+		txm:  txm,
 		in:   make(chan *domain.Client, cfg.BufferSize),
 		done: make(chan struct{}),
 	}
@@ -119,7 +135,14 @@ func (s *HistoryStore) Record(c *domain.Client) {
 
 // List forwards to the repo. Returned snapshots are newest-first.
 func (s *HistoryStore) List(ctx context.Context, limit int) ([]*domain.Client, error) {
-	out, err := s.repo.List(ctx, limit)
+	var out []*domain.Client
+
+	err := s.txm.WithReadTx(ctx, func(ctx context.Context) error {
+		var err error
+		out, err = s.repo.List(ctx, limit)
+
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list client history: %w", err)
 	}
@@ -133,7 +156,14 @@ func (s *HistoryStore) ListByClient(
 	clientName, k8sNamespace string,
 	limit int,
 ) ([]*domain.Client, error) {
-	out, err := s.repo.ListByClient(ctx, clientName, k8sNamespace, limit)
+	var out []*domain.Client
+
+	err := s.txm.WithReadTx(ctx, func(ctx context.Context) error {
+		var err error
+		out, err = s.repo.ListByClient(ctx, clientName, k8sNamespace, limit)
+
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list client history by client: %w", err)
 	}
@@ -159,13 +189,25 @@ func (s *HistoryStore) Shutdown(ctx context.Context) error {
 	}
 }
 
-// run is the single writer goroutine.
+// run is the single writer goroutine. Each snapshot is saved and retention
+// applied in one transaction, so the bucket never exceeds its caps between
+// the two steps.
 func (s *HistoryStore) run(ctx context.Context) {
 	defer close(s.done)
 
 	for snap := range s.in {
-		s.persist(ctx, snap)
-		s.applyRetention(ctx)
+		err := s.txm.WithTx(ctx, func(ctx context.Context) error {
+			s.persist(ctx, snap)
+			s.applyRetention(ctx)
+
+			return nil
+		})
+		if err != nil {
+			slog.Warn("monitor.history: write transaction failed",
+				"client_id", snap.ID,
+				"error", err,
+			)
+		}
 	}
 }
 

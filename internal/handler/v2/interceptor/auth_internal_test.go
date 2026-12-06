@@ -49,15 +49,24 @@ func TestAuthInterceptor_CheckPasswordChangeRequired(t *testing.T) {
 		assert.Equal(t, connect.CodePermissionDenied, connectErr.Code())
 	})
 
-	t.Run("password change required allows whitelisted procedure", func(t *testing.T) {
-		t.Parallel()
+	allowed := []string{
+		"/elara.profile.v1.ProfileService/ChangePassword",
+		"/elara.profile.v1.ProfileService/Logout",
+		"/elara.profile.v1.ProfileService/Me",
+		"/elara.capabilities.v1.CapabilitiesService/GetCapabilities",
+	}
 
-		user := &domain.User{ID: uuid.New(), Email: "u@example.com", PasswordChangeRequired: true}
-		ctx := authctx.WithSession(t.Context(), &domain.Session{ID: "s1"}, user)
+	for _, procedure := range allowed {
+		t.Run("password change required allows "+procedure, func(t *testing.T) {
+			t.Parallel()
 
-		err := i.checkPasswordChangeRequired(ctx, "/elara.profile.v1.ProfileService/ChangePassword")
-		require.NoError(t, err)
-	})
+			user := &domain.User{ID: uuid.New(), Email: "u@example.com", PasswordChangeRequired: true}
+			ctx := authctx.WithSession(t.Context(), &domain.Session{ID: "s1"}, user)
+
+			err := i.checkPasswordChangeRequired(ctx, procedure)
+			require.NoError(t, err)
+		})
+	}
 }
 
 func TestAuthInterceptor_InjectBypassUser(t *testing.T) {

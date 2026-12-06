@@ -1,5 +1,4 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import type { ColumnDef } from "@tanstack/react-table";
 import { format } from "date-fns";
 import { Trash2, UsersRound } from "lucide-react";
 import { DataTable } from "@/components/data-table";
@@ -12,6 +11,7 @@ import {
 	EmptyTitle,
 } from "@/components/ui/empty";
 import type { Group } from "@/gen/elara/group/v1/group_pb";
+import type { AppColumnDef } from "@/lib/table";
 
 interface GroupTableProps {
 	groups: Group[];
@@ -28,7 +28,7 @@ export function GroupTable({
 	onRowClick,
 	onDelete,
 }: Readonly<GroupTableProps>) {
-	const columns: ColumnDef<Group>[] = [
+	const columns: AppColumnDef<Group>[] = [
 		{
 			accessorKey: "name",
 			header: "Name",

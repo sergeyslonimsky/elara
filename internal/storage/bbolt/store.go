@@ -30,12 +30,16 @@ var buckets = [][]byte{
 	[]byte("auth_groups"),
 	[]byte("auth_tokens"),
 	[]byte("auth_token_by_id"),
+	[]byte("auth_token_by_username"),
 	[]byte("auth_policy"),
 	[]byte("sessions"),
 	[]byte("sessions_by_user"),
 	[]byte("session_events"),
 	[]byte("session_events_by_session"),
 	[]byte("session_events_by_user"),
+	[]byte("leases"),
+	[]byte("lease_keys"),
+	[]byte("lease_expiry"),
 }
 
 const (

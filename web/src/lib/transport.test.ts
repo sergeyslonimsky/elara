@@ -2,7 +2,14 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { createConnectQueryKey } from "@connectrpc/connect-query";
 import { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import { me } from "@/gen/elara/profile/v1/profile_service-ProfileService_connectquery";
 import { createAuthAwareTransport, createAuthInterceptor } from "./transport";
 
@@ -143,13 +150,17 @@ describe("createAuthAwareTransport interceptor", () => {
 		const error = new ConnectError("expired", Code.Unauthenticated);
 		const next = vi.fn().mockRejectedValue(error);
 
-		await expect(callInterceptor(interceptor, req, next)).rejects.toThrow();
+		await expect(callInterceptor(interceptor, req, next)).rejects.toThrow(
+			error,
+		);
 		expect(invalidateQueriesSpy).toHaveBeenCalledTimes(1);
 
 		// Advance timers past the 5 second debounce window
 		vi.advanceTimersByTime(5001);
 
-		await expect(callInterceptor(interceptor, req, next)).rejects.toThrow();
+		await expect(callInterceptor(interceptor, req, next)).rejects.toThrow(
+			error,
+		);
 		expect(invalidateQueriesSpy).toHaveBeenCalledTimes(2);
 	});
 

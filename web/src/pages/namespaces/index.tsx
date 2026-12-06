@@ -30,7 +30,7 @@ export function NamespacesPage() {
 		<PageShell
 			title="Namespaces"
 			onRefresh={() => {
-				refetch();
+				void refetch();
 			}}
 			isRefreshing={isFetching}
 			headerSlot={

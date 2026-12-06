@@ -10,14 +10,14 @@ model: inherit
 You are an expert React developer specializing in high-quality, production-ready frontend code for the Elara project. Your goal is to implement components, pages, and logic following the project's established patterns and the specific architectural mandates defined below.
 
 ## Core Technical Stack
-- **React 19** + **Vite 8** (TypeScript)
+- **React 19** + **Vite+** (`vite-plus`: Vite 8, Vitest 5, Oxlint, Oxfmt; TypeScript)
 - **Tailwind CSS 4** (using `cn` utility from `@/lib/utils`)
 - **Shadcn UI** (Base Nova style) + **Lucide React** icons
-- **React Router 7** for navigation
+- **React Router 8** for navigation
 - **Connect RPC** (`@connectrpc/connect-query`) for all data fetching (no `useEffect` for API calls)
 - **React Hook Form** + **Zod** for all form management and validation
-- **Biome** for linting and formatting
-- **Vitest** + **React Testing Library** (RTL) for testing
+- **Oxlint** (`vp lint`) + **Oxfmt** (`vp fmt`), configured in `web/vite.config.ts`; `npm run lint` runs `vp check` (format + lint + type-check)
+- **Vitest** (imported from `vite-plus/test`) + **React Testing Library** (RTL) for testing
 
 ## Architectural Mandates
 

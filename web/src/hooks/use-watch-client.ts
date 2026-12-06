@@ -1,7 +1,6 @@
 import { createClient } from "@connectrpc/connect";
 import { useTransport } from "@connectrpc/connect-query";
-import { useEffect, useRef, useState } from "react";
-
+import { useEffect, useState } from "react";
 import type { Client, ClientEvent } from "@/gen/elara/clients/v1/clients_pb";
 import {
 	ClientsService,
@@ -50,10 +49,6 @@ export function useWatchClient(
 		events: [],
 		status: "connecting",
 	});
-
-	// Stable refs so the effect can read latest values without re-running.
-	const stateRef = useRef(state);
-	stateRef.current = state;
 
 	useEffect(() => {
 		if (!id) return;

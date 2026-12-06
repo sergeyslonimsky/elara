@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import type { Namespace } from "@/gen/elara/namespace/v1/namespace_pb";
 import { TestProviders } from "@/test/test-utils";
 import { NamespacesCard } from "./namespaces-card";

@@ -35,7 +35,7 @@ export function createAuthInterceptor(queryClient: QueryClient): Interceptor {
 					toast.error("Session expired", {
 						description: "Please sign in again.",
 					});
-					queryClient.invalidateQueries({
+					void queryClient.invalidateQueries({
 						queryKey: createConnectQueryKey({
 							schema: me,
 							cardinality: "finite",

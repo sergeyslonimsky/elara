@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useNavigate } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { DirectoryEntrySchema } from "@/gen/elara/config/v1/config_pb";
 import { TestProviders } from "@/test/test-utils";
 import { DirectoryTable } from "./directory-table";

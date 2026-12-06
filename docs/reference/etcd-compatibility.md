@@ -28,7 +28,7 @@ underlying domain fields this maps to.
 | `Range` | ✅ Full | Prefix ranges (`range_end`) and full-keyspace scans work; historical reads by revision are supported. |
 | `Put` | ✅ | Writes a config. **Runs JSON Schema validation** against the namespace's attached schema — a violation is rejected with `InvalidArgument` and nothing is stored (see [Schema Validation](../concepts/schema-validation.md)). Rejected with `FailedPrecondition` if the target config or its namespace is locked. `ignore_value` is rejected with `Unimplemented`. |
 | `DeleteRange` | ✅ | Supports `PrevKv` to return deleted values. |
-| `Txn` | ⚠️ Partial | Compare-and-swap style transactions work, but the transaction is **not fully atomic** with the rest of the write path yet — a multi-op `Txn` is not guaranteed all-or-nothing under concurrent writes the way real etcd's is. Don't rely on it for correctness-critical multi-key transactions today. |
+| `Txn` | ✅ | Atomic: the compares and the branch they select run in one transaction, so compare-and-swap is safe under concurrent writers and a multi-op branch is all-or-nothing. A `Txn` that only reads is served from one snapshot — every range sees the same revision. Watch notifications are published after the commit, never for a rolled-back write. A `Txn` with a write in either branch takes the writer path even when the branch it runs only reads. |
 | `Compact` | ⚠️ No-op | Accepted and returns success, but Elara never truncates history — there is nothing to compact. Safe to call (e.g. from a client library that compacts periodically); it just does nothing. |
 
 ### Watch (`watch_server.go`)
@@ -57,8 +57,34 @@ underlying domain fields this maps to.
 
 | API | Status | Why |
 |---|---|---|
-| **Lease** (`LeaseGrant`, `LeaseKeepAlive`, `LeaseRevoke`, `LeaseTimeToLive`, `LeaseLeases`) | ❌ Not registered at all | No `LeaseServer` is wired up — key TTLs and lease-based locks/elections that depend on leases (e.g. etcd `concurrency` package election recipes) will not work against Elara. |
-| **Auth API** (etcd's own `AuthEnable`/`UserAdd`/`RoleGrantPermission`/…) | ❌ Not applicable | Elara has its own token-based auth for this port — see [Client Auth (etcd)](../auth/client-auth.md) — not etcd's built-in RBAC. Don't confuse the two. |
+| **Auth `Authenticate`** | ✅ Supported | Log in with a token's username as the user name and the raw token as the password (`etcdctl --user`, `clientv3.Config{Username, Password}`). The returned auth token is sent as `token` metadata — see [Sessions & Tokens](../auth/sessions-tokens.md#using-a-token-against-the-etcd-grpc-api). |
+| **Auth management** (etcd's own `AuthEnable`/`UserAdd`/`RoleGrantPermission`/…) | ❌ Not applicable | Elara has its own token-based auth for this port — see [Client Auth (etcd)](../auth/client-auth.md) — not etcd's built-in RBAC. Don't confuse the two. |
+
+## Lease
+
+| RPC | Support | Notes |
+|---|---|---|
+| `LeaseGrant` | ✅ Supported | A requested TTL is clamped to the configured bounds and the granted TTL is returned, as in etcd. Asking for an ID that is taken fails with `FailedPrecondition`. |
+| `LeaseKeepAlive` | ✅ Supported | A lease that will not be renewed — unknown or already expired — is answered with `TTL 0` rather than a stream error, which is the contract `clientv3` relies on to close its keep-alive channel. |
+| `LeaseRevoke` | ✅ Supported | Deletes every key the lease held in a single revision, and publishes one watch batch for them. |
+| `LeaseTimeToLive` | ✅ Supported | Reports remaining and granted TTL; `-1` means there is no such lease. With `keys`, the attached keys are returned, gated by the token's namespace scope. |
+| `LeaseLeases` | ✅ Supported | Lease IDs are not filtered by namespace: an ID carries no key material, and every operation that can act on one checks the scope of the keys it holds. |
+
+Keys attached to a lease are deleted by a background sweep when the lease
+expires. The sweep reads expiry from the store rather than from an in-process
+timer, so a restart loses nothing.
+
+**Renewals are throttled.** `KeepAlive` answers immediately and writes the new
+expiry only once it has drifted past a fraction of the TTL
+(`lease.checkpoint.threshold`, default 0.5). The cost is bounded staleness: after
+an abrupt process death, a lease can expire up to that fraction of its TTL
+earlier than the client was last promised. This is the same trade etcd makes when
+lease checkpointing is off. The benefit is measurable — see
+[Performance](performance.md).
+
+Lock and leader-election recipes from `clientv3/concurrency` work against Elara:
+`Session`, `Mutex`, and `Election` (including a leader's lease expiring and
+leadership moving to a waiting candidate) are covered by the integration suite.
 
 ## Authentication and error mapping
 
@@ -78,12 +104,18 @@ through the ConnectRPC `ConfigService`:
 Schema validation is the one management-path rule that *does* apply — see the
 `Put` row above.
 
-Requests are authenticated via a Bearer service token in gRPC metadata (or
-unauthenticated if `client.auth.enabled=false`) — see
+Requests are authenticated with a service token — either through etcd's own
+login (`Auth.Authenticate` with the token's username and the raw token, then
+`token` metadata), or as `authorization: Bearer` metadata (or unauthenticated
+if `client.auth.enabled=false`) — see
 [Sessions & Tokens → Tokens](../auth/sessions-tokens.md#tokens-service-credentials-for-etcd-clients).
-Unlike the ConnectRPC API's structured error codes, the etcd wire protocol
-returns plain gRPC status codes: `Unauthenticated` for a missing/invalid/expired
-token, `PermissionDenied` for a namespace or role check failure,
+Authentication errors use etcd's own messages so stock clients react to them
+correctly: a failed login is `InvalidArgument` `etcdserver: authentication
+failed, invalid user ID or password`; an invalid or expired token on a call is
+`Unauthenticated` `etcdserver: invalid auth token` (which makes `clientv3`
+log in again on its own); missing credentials are `Unauthenticated`. Beyond
+authentication, the etcd wire protocol returns plain gRPC status codes:
+`PermissionDenied` for a namespace or role check failure,
 `FailedPrecondition` for a locked config/namespace, and `InvalidArgument` for a
 value that fails the namespace's attached JSON Schema. See
 [Reference → Errors catalog](errors-catalog.md) for the full domain-error
