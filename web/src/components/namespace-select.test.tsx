@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { NamespaceSelect } from "./namespace-select";
@@ -52,5 +52,36 @@ describe("NamespaceSelect", () => {
 
 		await user.click(screen.getByRole("button", { name: /namespace/i }));
 		expect(screen.getByText("No namespaces")).toBeInTheDocument();
+	});
+	it("grows the page on scroll and resets it when the search changes", async () => {
+		const user = userEvent.setup();
+		const lastRequest = () =>
+			mockUseQuery.mock.lastCall?.[1] as {
+				pagination: { limit: number };
+				query?: string;
+			};
+
+		mockUseQuery.mockReturnValue({
+			data: {
+				namespaces: [{ name: "alpha", configCount: 1 }],
+				pagination: { total: 50 },
+			},
+			isFetching: false,
+		});
+
+		render(<NamespaceSelect value="" onChange={() => {}} />);
+		await user.click(screen.getByRole("button", { name: /namespace/i }));
+		expect(lastRequest().pagination.limit).toBe(20);
+
+		// Scrolling to the bottom of a list with more results loads a page more.
+		const list = screen.getByRole("button", { name: /alpha/ }).parentElement;
+		if (!list) throw new Error("namespace list not rendered");
+		fireEvent.scroll(list);
+		expect(lastRequest().pagination.limit).toBe(40);
+
+		// A new (debounced) search query starts again from a single page.
+		await user.type(screen.getByPlaceholderText("Search namespaces..."), "pro");
+		await waitFor(() => expect(lastRequest().query).toBe("pro"));
+		expect(lastRequest().pagination.limit).toBe(20);
 	});
 });
