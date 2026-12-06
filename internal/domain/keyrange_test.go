@@ -77,6 +77,30 @@ func TestDecodeKey(t *testing.T) {
 			wantOK: false,
 		},
 		{
+			name:   "NUL in namespace would alias another namespace in storage",
+			key:    []byte("/a\x00b/c"),
+			wantOK: false,
+		},
+		{
+			name:   "NUL in bare namespace",
+			key:    []byte("/a\x00b"),
+			wantOK: false,
+		},
+		{
+			name:          "NUL in path is left alone",
+			key:           []byte("/a/b\x00c"),
+			wantNamespace: "a",
+			wantPath:      "/b\x00c",
+			wantOK:        true,
+		},
+		{
+			name:          "namespace not matching the name rules still decodes",
+			key:           []byte("/Not_A_Valid.Name/x"),
+			wantNamespace: "Not_A_Valid.Name",
+			wantPath:      "/x",
+			wantOK:        true,
+		},
+		{
 			name:          "path with special chars",
 			key:           []byte("/ns/path with spaces.json"),
 			wantNamespace: "ns",
@@ -235,6 +259,16 @@ func TestNewKeyRange_And_SingleKeyRange_Validate(t *testing.T) {
 			build: func() (domain.KeyRange, error) {
 				return domain.SingleKeyRange(domain.KeyRef{Namespace: "a/b", Path: "/c"})
 			},
+		},
+		{
+			name: "single key with a NUL in the namespace",
+			build: func() (domain.KeyRange, error) {
+				return domain.SingleKeyRange(domain.KeyRef{Namespace: "a\x00b", Path: "/c"})
+			},
+		},
+		{
+			name:  "bound with a NUL in the namespace",
+			build: func() (domain.KeyRange, error) { return domain.NewKeyRange([]byte("/a/"), []byte("/a\x00b/c")) },
 		},
 		{
 			name:  "start that does not decode",
