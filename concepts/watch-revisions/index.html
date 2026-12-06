@@ -1759,6 +1759,9 @@ messages, each identified by a client-chosen <code>WatchId</code>.</p>
   writes, the same resume pattern real etcd clients rely on.</li>
 <li><strong><code>PrevKv</code></strong> — set the flag on <code>WatchCreateRequest</code> to have each event
   include the value as it was <em>before</em> the write, not just the new value.</li>
+<li><strong>Event-type filters</strong> — <code>NOPUT</code> / <code>NODELETE</code> in <code>WatchCreateRequest.filters</code>
+  (<code>clientv3.WithFilterPut()</code> / <code>WithFilterDelete()</code>) drop events of that type
+  server-side, both during history replay and in live delivery.</li>
 <li>Every event is namespace/prefix filtered server-side against the watch's
   key range — clients only receive events for keys they actually asked about.</li>
 </ul>
