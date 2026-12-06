@@ -32,15 +32,6 @@ func (a authDisabledByDefault) AuthorizeRange(
 	return a.next.AuthorizeRange(ctx, orAuthDisabled(principal), keys, action)
 }
 
-func (a authDisabledByDefault) AuthorizeNamespace(
-	ctx context.Context,
-	principal *domain.Principal,
-	namespace string,
-	action domain.Action,
-) error {
-	return a.next.AuthorizeNamespace(ctx, orAuthDisabled(principal), namespace, action)
-}
-
 func (a authDisabledByDefault) AuthorizeOperation(
 	ctx context.Context,
 	principal *domain.Principal,

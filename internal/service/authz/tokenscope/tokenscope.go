@@ -31,48 +31,38 @@ func New() *Authorizer {
 // access to that namespace. Any other range may cover namespaces between its
 // bounds, which cannot be checked one by one, so it additionally requires an
 // unrestricted ("*") grant.
+//
+// Within the namespace, ActionWrite needs the writer role. An invalid range
+// and an action other than read or write are refused.
 func (a *Authorizer) AuthorizeRange(
-	ctx context.Context,
+	_ context.Context,
 	principal *domain.Principal,
 	keys domain.KeyRange,
 	action domain.Action,
 ) error {
-	if ns, ok := keys.Namespace(); ok {
-		return a.AuthorizeNamespace(ctx, principal, ns, action)
-	}
-
 	grant, err := tokenGrant(principal)
 	if err != nil {
 		return err
 	}
 
-	if !slices.Contains(grant.Namespaces, allNamespaces) || !actionAllowed(grant, action) {
-		return forbidden("range spanning multiple namespaces requires an unrestricted token")
-	}
-
-	return nil
-}
-
-// AuthorizeNamespace reports whether principal may perform action in
-// namespace: the namespace must be granted, and ActionWrite needs the writer
-// role.
-func (a *Authorizer) AuthorizeNamespace(
-	_ context.Context,
-	principal *domain.Principal,
-	namespace string,
-	action domain.Action,
-) error {
-	grant, err := tokenGrant(principal)
-	if err != nil {
-		return err
-	}
-
-	if !slices.Contains(grant.Namespaces, namespace) && !slices.Contains(grant.Namespaces, allNamespaces) {
-		return forbidden("namespace not in token scope")
+	if !keys.IsValid() {
+		return fmt.Errorf("%w: %w", domain.ErrForbidden, domain.ErrInvalidKeyRange)
 	}
 
 	if !actionAllowed(grant, action) {
-		return forbidden("write requires a writer token")
+		return forbidden(fmt.Sprintf("action %q not allowed for role %q", action, grant.Role))
+	}
+
+	if ns, ok := keys.Namespace(); ok {
+		if !slices.Contains(grant.Namespaces, ns) && !slices.Contains(grant.Namespaces, allNamespaces) {
+			return forbidden("namespace not in token scope")
+		}
+
+		return nil
+	}
+
+	if !slices.Contains(grant.Namespaces, allNamespaces) {
+		return forbidden("range spanning multiple namespaces requires an unrestricted token")
 	}
 
 	return nil
@@ -123,8 +113,17 @@ func tokenGrant(principal *domain.Principal) (*domain.TokenGrant, error) {
 	return principal.Token, nil
 }
 
+// actionAllowed reports whether grant's role permits action. Anything but a
+// read or a write is refused.
 func actionAllowed(grant *domain.TokenGrant, action domain.Action) bool {
-	return action != domain.ActionWrite || grant.Role == domain.RoleWriter
+	switch action {
+	case domain.ActionRead:
+		return true
+	case domain.ActionWrite:
+		return grant.Role == domain.RoleWriter
+	default:
+		return false
+	}
 }
 
 func forbidden(reason string) error {

@@ -2,6 +2,10 @@
 // routing each principal to the rules of its kind. Kinds never share rules: a
 // service token is judged by its own grant (tokenscope), and the two kinds
 // that switch authorization off pass every check.
+//
+// Before routing, the dispatcher refuses what no rule set should ever be asked
+// about: an invalid key range and an action other than read or write. A rule
+// set that forgets such a case cannot then let it through.
 package etcdauthz
 
 import (
@@ -16,12 +20,6 @@ import (
 // authorizer is the rule set of one principal kind.
 type authorizer interface {
 	AuthorizeRange(ctx context.Context, principal *domain.Principal, keys domain.KeyRange, action domain.Action) error
-	AuthorizeNamespace(
-		ctx context.Context,
-		principal *domain.Principal,
-		namespace string,
-		action domain.Action,
-	) error
 	AuthorizeOperation(ctx context.Context, principal *domain.Principal, op domain.EtcdOperation) error
 }
 
@@ -40,26 +38,20 @@ func (d *Dispatcher) AuthorizeRange(
 	keys domain.KeyRange,
 	action domain.Action,
 ) error {
+	if !keys.IsValid() {
+		return fmt.Errorf("%w: %w", domain.ErrForbidden, domain.ErrInvalidKeyRange)
+	}
+
+	if action != domain.ActionRead && action != domain.ActionWrite {
+		return fmt.Errorf("%w: unsupported action %q", domain.ErrForbidden, action)
+	}
+
 	rules, err := d.route(principal)
 	if err != nil {
 		return err
 	}
 
 	return rules.AuthorizeRange(ctx, principal, keys, action)
-}
-
-func (d *Dispatcher) AuthorizeNamespace(
-	ctx context.Context,
-	principal *domain.Principal,
-	namespace string,
-	action domain.Action,
-) error {
-	rules, err := d.route(principal)
-	if err != nil {
-		return err
-	}
-
-	return rules.AuthorizeNamespace(ctx, principal, namespace, action)
 }
 
 func (d *Dispatcher) AuthorizeOperation(
@@ -101,10 +93,25 @@ func (allowAll) AuthorizeRange(context.Context, *domain.Principal, domain.KeyRan
 	return nil
 }
 
-func (allowAll) AuthorizeNamespace(context.Context, *domain.Principal, string, domain.Action) error {
-	return nil
-}
-
-func (allowAll) AuthorizeOperation(context.Context, *domain.Principal, domain.EtcdOperation) error {
-	return nil
+func (allowAll) AuthorizeOperation(_ context.Context, _ *domain.Principal, op domain.EtcdOperation) error {
+	switch op {
+	case domain.EtcdOpSnapshot:
+		// Allowed like everything else while authorization is off. Whether a
+		// snapshot — a copy of every namespace, locks and all — should be
+		// open to an unauthenticated caller is undecided and has to be settled
+		// before the Snapshot RPC is served.
+		return nil
+	case domain.EtcdOpLeaseGrant,
+		domain.EtcdOpLeaseKeepAlive,
+		domain.EtcdOpLeaseRevoke,
+		domain.EtcdOpLeaseTimeToLive,
+		domain.EtcdOpLeaseList,
+		domain.EtcdOpCompact,
+		domain.EtcdOpMaintenanceStatus,
+		domain.EtcdOpMaintenanceAlarm,
+		domain.EtcdOpMemberList:
+		return nil
+	default:
+		return fmt.Errorf("%w: unknown operation %q", domain.ErrForbidden, op)
+	}
 }

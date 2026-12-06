@@ -87,7 +87,7 @@ func (i *TokenInterceptor) Stream() grpc.StreamServerInterceptor {
 }
 
 func (i *TokenInterceptor) injectBypassPrincipal(ctx context.Context) context.Context {
-	return auth2.WithPrincipal(ctx, &domain.Principal{Kind: domain.PrincipalBypass})
+	return auth2.WithPrincipal(ctx, domain.BypassPrincipal())
 }
 
 // authenticate extracts and validates the bearer token, injecting the
@@ -129,15 +129,13 @@ func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, e
 	}()
 
 	// A service token's grant is its own; IssuedBy only attributes it.
-	principal := &domain.Principal{
-		Kind: domain.PrincipalServiceToken,
-		Token: &domain.TokenGrant{
-			Name:       token.Name,
-			IssuedBy:   token.IssuedBy,
-			Namespaces: token.Namespaces,
-			Role:       token.Role,
-		},
-	}
+	principal := domain.ServiceTokenPrincipal(domain.TokenGrant{
+		TokenID:    token.ID,
+		Name:       token.Name,
+		IssuedBy:   token.IssuedBy,
+		Namespaces: token.Namespaces,
+		Role:       token.Role,
+	})
 
 	return auth2.WithPrincipal(ctx, principal), nil
 }

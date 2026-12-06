@@ -106,7 +106,7 @@ func TestKVServer_CheckAccess_ServiceToken(t *testing.T) {
 				ctx = auth2.WithPrincipal(ctx, tt.principal)
 			}
 
-			err := s.checkAccess(ctx, tt.namespace, tt.action)
+			err := s.checkAccess(ctx, domain.KeyRef{Namespace: tt.namespace, Path: "/k"}, tt.action)
 			if tt.wantCode == codes.OK {
 				assert.NoError(t, err)
 			} else {

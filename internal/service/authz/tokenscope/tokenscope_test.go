@@ -254,7 +254,9 @@ func TestAuthorizer_AuthorizeNamespaceAndWriter(t *testing.T) {
 
 			authz := tokenscope.New()
 
-			err := authz.AuthorizeNamespace(t.Context(), tt.principal, tt.namespace, tt.action)
+			key := domaintest.SingleKeyRange(domain.KeyRef{Namespace: tt.namespace, Path: "/k"})
+
+			err := authz.AuthorizeRange(t.Context(), tt.principal, key, tt.action)
 			if tt.namespaceErr != nil {
 				require.ErrorIs(t, err, tt.namespaceErr)
 			} else {

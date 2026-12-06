@@ -41,20 +41,6 @@ func (m *Mockauthorizer) EXPECT() *MockauthorizerMockRecorder {
 	return m.recorder
 }
 
-// AuthorizeNamespace mocks base method.
-func (m *Mockauthorizer) AuthorizeNamespace(ctx context.Context, principal *domain.Principal, namespace string, action domain.Action) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AuthorizeNamespace", ctx, principal, namespace, action)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// AuthorizeNamespace indicates an expected call of AuthorizeNamespace.
-func (mr *MockauthorizerMockRecorder) AuthorizeNamespace(ctx, principal, namespace, action any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthorizeNamespace", reflect.TypeOf((*Mockauthorizer)(nil).AuthorizeNamespace), ctx, principal, namespace, action)
-}
-
 // AuthorizeOperation mocks base method.
 func (m *Mockauthorizer) AuthorizeOperation(ctx context.Context, principal *domain.Principal, op domain.EtcdOperation) error {
 	m.ctrl.T.Helper()

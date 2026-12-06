@@ -5,18 +5,29 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	"github.com/sergeyslonimsky/elara/internal/service/authz/etcdauthz"
 	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 )
 
 // makeWatcher constructs a watcher whose filter fields are derived from
 // (key, rangeEnd) using the same logic as createWatcher. This lets us test the
-// matchers in isolation with realistic input.
+// matchers in isolation with realistic input. Its caller is the auth-disabled
+// principal, so only the range filters.
 func makeWatcher(t *testing.T, key, rangeEnd []byte) *watcher {
+	t.Helper()
+
+	return makeWatcherWithPrincipal(t, key, rangeEnd, domain.AuthDisabledPrincipal())
+}
+
+// makeWatcherWithPrincipal builds a watcher scoped to principal through the
+// production authorizer — mirrors what createWatcher does.
+func makeWatcherWithPrincipal(t *testing.T, key, rangeEnd []byte, principal *domain.Principal) *watcher {
 	t.Helper()
 
 	keys, ok := parseKeyRange(key, rangeEnd)
@@ -24,20 +35,31 @@ func makeWatcher(t *testing.T, key, rangeEnd []byte) *watcher {
 		t.Fatalf("invalid key/rangeEnd: %q / %q", key, rangeEnd)
 	}
 
-	return &watcher{keys: keys}
+	s := &WatchServer{authz: etcdauthz.New(tokenscope.New())}
+
+	return &watcher{keys: keys, readable: s.readScope(authctx.WithPrincipal(t.Context(), principal))}
 }
 
-// makeWatcherWithPrincipal builds on makeWatcher, additionally scoping the
-// watcher to principal through the production authorizer — mirrors what
-// createWatcher does.
-func makeWatcherWithPrincipal(t *testing.T, key, rangeEnd []byte, principal *domain.Principal) *watcher {
-	t.Helper()
+// matchesKey, matchesEvent and matchesChangelog answer as booleans for the
+// tables below, which never expect the authorizer to fail.
+func (w *watcher) matchesKey(namespace, path string) bool {
+	return mustMatch(w.matchKey(domain.KeyRef{Namespace: namespace, Path: path}))
+}
 
-	w := makeWatcher(t, key, rangeEnd)
-	s := &WatchServer{authz: etcdauthz.New(tokenscope.New())}
-	w.inScope = s.readScope(authctx.WithPrincipal(t.Context(), principal))
+func (w *watcher) matchesEvent(ev domain.WatchEvent) bool {
+	return mustMatch(w.matchEvent(ev))
+}
 
-	return w
+func (w *watcher) matchesChangelog(e *domain.ChangelogEntry) bool {
+	return mustMatch(w.matchChangelog(e))
+}
+
+func mustMatch(matched bool, err error) bool {
+	if err != nil {
+		panic(err)
+	}
+
+	return matched
 }
 
 func TestWatcher_MatchesKey_DeniedByScopedClaims(t *testing.T) {
@@ -89,12 +111,37 @@ func TestWatcher_MatchesKey_AuthDisabledAllowsAll(t *testing.T) {
 	assert.True(t, w.matchesKey("m", "/anything"), "auth disabled — no namespace restriction")
 }
 
-func TestWatcher_MatchesKey_NoPrincipalDeniesAll(t *testing.T) {
+func TestWatcher_MatchKey_NoPrincipalIsAnAuthorizationFailure(t *testing.T) {
 	t.Parallel()
 
 	w := makeWatcherWithPrincipal(t, []byte("/a/x"), []byte("/z/y"), nil)
 
-	assert.False(t, w.matchesKey("m", "/anything"), "an unauthenticated stream sees nothing")
+	matched, err := w.matchKey(domain.KeyRef{Namespace: "m", Path: "/anything"})
+	assert.False(t, matched, "an unauthenticated stream sees nothing")
+
+	var authzErr *watchAuthzError
+	require.ErrorAs(t, err, &authzErr, "and the failure ends the watch rather than dropping events")
+}
+
+func TestWatcher_MatchKey_WithoutReadScopeFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	w := &watcher{keys: domaintest.FullKeyRange()}
+
+	matched, err := w.matchKey(domain.KeyRef{Namespace: "m", Path: "/x"})
+	assert.False(t, matched)
+	require.ErrorIs(t, err, errNoReadScope)
+}
+
+func TestWatcher_MatchKey_OutOfRangeNeverAsksTheAuthorizer(t *testing.T) {
+	t.Parallel()
+
+	w := makeWatcher(t, []byte("/a/x"), nil)
+	w.readable = func(domain.KeyRef) error { panic("authorizer asked about a key outside the range") }
+
+	matched, err := w.matchKey(domain.KeyRef{Namespace: "b", Path: "/x"})
+	require.NoError(t, err)
+	assert.False(t, matched)
 }
 
 func TestWatcher_MatchesKey_SingleKey(t *testing.T) {

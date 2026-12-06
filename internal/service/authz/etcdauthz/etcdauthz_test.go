@@ -13,13 +13,13 @@ import (
 	etcdauthz_mock "github.com/sergeyslonimsky/elara/internal/service/authz/etcdauthz/mocks"
 )
 
-func TestDispatcher(t *testing.T) {
+func tokenPrincipal() *domain.Principal {
+	return domain.ServiceTokenPrincipal(domain.TokenGrant{Namespaces: []string{"ns"}, Role: domain.RoleReader})
+}
+
+func TestDispatcher_Routes(t *testing.T) {
 	t.Parallel()
 
-	token := &domain.Principal{
-		Kind:  domain.PrincipalServiceToken,
-		Token: &domain.TokenGrant{Namespaces: []string{"ns"}, Role: domain.RoleReader},
-	}
 	keys := domaintest.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/k"})
 	tokenVerdict := errors.New("token rules verdict")
 
@@ -34,12 +34,12 @@ func TestDispatcher(t *testing.T) {
 		{name: "no principal fails closed", errIs: domain.ErrUnauthorized},
 		{
 			name:      "service token goes to the token rules",
-			principal: token,
+			principal: tokenPrincipal(),
 			tokens:    true,
 			errIs:     tokenVerdict,
 		},
-		{name: "bypass passes", principal: &domain.Principal{Kind: domain.PrincipalBypass}},
-		{name: "auth disabled passes", principal: &domain.Principal{Kind: domain.PrincipalAuthDisabled}},
+		{name: "bypass passes", principal: domain.BypassPrincipal()},
+		{name: "auth disabled passes", principal: domain.AuthDisabledPrincipal()},
 		{
 			name:      "unknown kind is refused",
 			principal: &domain.Principal{Kind: domain.PrincipalKind("personal_access_token")},
@@ -62,10 +62,7 @@ func TestDispatcher(t *testing.T) {
 			if tt.tokens {
 				rules.EXPECT().AuthorizeRange(gomock.Any(), tt.principal, keys, domain.ActionRead).Return(tokenVerdict)
 				rules.EXPECT().
-					AuthorizeNamespace(gomock.Any(), tt.principal, "ns", domain.ActionWrite).
-					Return(tokenVerdict)
-				rules.EXPECT().
-					AuthorizeOperation(gomock.Any(), tt.principal, domain.EtcdOpSnapshot).
+					AuthorizeOperation(gomock.Any(), tt.principal, domain.EtcdOpMemberList).
 					Return(tokenVerdict)
 			}
 
@@ -73,8 +70,7 @@ func TestDispatcher(t *testing.T) {
 
 			for _, err := range []error{
 				d.AuthorizeRange(t.Context(), tt.principal, keys, domain.ActionRead),
-				d.AuthorizeNamespace(t.Context(), tt.principal, "ns", domain.ActionWrite),
-				d.AuthorizeOperation(t.Context(), tt.principal, domain.EtcdOpSnapshot),
+				d.AuthorizeOperation(t.Context(), tt.principal, domain.EtcdOpMemberList),
 			} {
 				if tt.errIs != nil {
 					require.ErrorIs(t, err, tt.errIs)
@@ -85,5 +81,70 @@ func TestDispatcher(t *testing.T) {
 				require.NoError(t, err)
 			}
 		})
+	}
+}
+
+// What no rule set should ever be asked about is refused before routing, so
+// even the kinds that switch authorization off cannot let it through.
+func TestDispatcher_RefusesBeforeRouting(t *testing.T) {
+	t.Parallel()
+
+	valid := domaintest.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/k"})
+
+	tests := []struct {
+		name   string
+		keys   domain.KeyRange
+		action domain.Action
+		errIs  error
+	}{
+		{
+			name:   "invalid key range",
+			keys:   domain.KeyRange{},
+			action: domain.ActionRead,
+			errIs:  domain.ErrInvalidKeyRange,
+		},
+		{name: "action all", keys: valid, action: domain.ActionAll, errIs: domain.ErrForbidden},
+		{name: "empty action", keys: valid, action: "", errIs: domain.ErrForbidden},
+		{name: "unknown action", keys: valid, action: "delete", errIs: domain.ErrForbidden},
+	}
+
+	for _, tt := range tests {
+		for _, principal := range []*domain.Principal{
+			nil,
+			tokenPrincipal(),
+			domain.BypassPrincipal(),
+			domain.AuthDisabledPrincipal(),
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				// No expectation: gomock fails the test if the rules are asked.
+				d := etcdauthz.New(etcdauthz_mock.NewMockauthorizer(gomock.NewController(t)))
+
+				err := d.AuthorizeRange(t.Context(), principal, tt.keys, tt.action)
+				require.ErrorIs(t, err, tt.errIs)
+				require.ErrorIs(t, err, domain.ErrForbidden)
+			})
+		}
+	}
+}
+
+func TestDispatcher_OperationsWithAuthorizationOff(t *testing.T) {
+	t.Parallel()
+
+	d := etcdauthz.New(etcdauthz_mock.NewMockauthorizer(gomock.NewController(t)))
+
+	for _, principal := range []*domain.Principal{domain.BypassPrincipal(), domain.AuthDisabledPrincipal()} {
+		for _, op := range []domain.EtcdOperation{
+			domain.EtcdOpLeaseGrant, domain.EtcdOpLeaseKeepAlive, domain.EtcdOpLeaseRevoke,
+			domain.EtcdOpLeaseTimeToLive, domain.EtcdOpLeaseList, domain.EtcdOpCompact,
+			domain.EtcdOpMaintenanceStatus, domain.EtcdOpMaintenanceAlarm, domain.EtcdOpMemberList,
+			domain.EtcdOpSnapshot,
+		} {
+			require.NoError(t, d.AuthorizeOperation(t.Context(), principal, op), "%s %s", principal.Kind, op)
+		}
+
+		require.ErrorIs(t, d.AuthorizeOperation(t.Context(), principal, "defrag"), domain.ErrForbidden,
+			"an unknown operation is refused even with authorization off")
 	}
 }

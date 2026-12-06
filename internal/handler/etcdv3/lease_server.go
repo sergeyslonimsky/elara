@@ -223,7 +223,12 @@ func (s *LeaseServer) checkLeaseKeyAccess(ctx context.Context, id int64, action 
 	}
 
 	for _, ref := range refs {
-		if err := s.authz.AuthorizeNamespace(ctx, principal, ref.Namespace, action); err != nil {
+		keys, err := domain.SingleKeyRange(ref)
+		if err == nil {
+			err = s.authz.AuthorizeRange(ctx, principal, keys, action)
+		}
+
+		if err != nil {
 			return denied(ctx, err, "lease_id", id, "namespace", ref.Namespace, "action", action)
 		}
 	}
