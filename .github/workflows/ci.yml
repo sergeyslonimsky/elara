@@ -21,24 +21,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Node
-        uses: actions/setup-node@v7
+      # setup-vp provisions Node and npm from web/package.json devEngines
+      # (runtime / packageManager), caches dependencies keyed on the
+      # lockfile, and runs `vp install`. Pin an exact release: the moving
+      # `v1` tag is frozen upstream.
+      - name: Set up Vite+
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Install dependencies
-        working-directory: web
-        run: npm ci
+          working-directory: web
+          cache: true
+          run-install: |
+            - args: ['--frozen-lockfile']
 
       - name: Lint frontend
         working-directory: web
-        run: npm run lint
+        run: vp check
 
       - name: Test frontend
         working-directory: web
-        run: npm run test:coverage
+        run: vp run test:coverage
 
       - name: Upload frontend coverage
         uses: actions/upload-artifact@v7
@@ -63,7 +64,7 @@ jobs:
 
       - name: Build frontend
         working-directory: web
-        run: npm run build
+        run: vp run build
 
       - name: Upload frontend assets
         uses: actions/upload-artifact@v7
