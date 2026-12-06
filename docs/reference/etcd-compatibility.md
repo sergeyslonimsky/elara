@@ -35,7 +35,7 @@ underlying domain fields this maps to.
 
 | RPC | Support | Notes |
 |---|---|---|
-| `Watch` | ✅ Full | Bidirectional streaming, `CreateRequest`/`CancelRequest`, `StartRevision` for resumable watches (history replay then live), `PrevKv`, `filters` (`NOPUT`/`NODELETE`, applied to replayed and live events). A create request that is refused (out-of-scope key range, undecodable key) cancels only that watch, as etcd does — `Created` + `Canceled` with the error as `CancelReason` — and the stream with every other watch on it stays up. See [Watch & Revisions](../concepts/watch-revisions.md). |
+| `Watch` | ✅ Full | Bidirectional streaming, `CreateRequest`/`CancelRequest`, `StartRevision` for resumable watches (history replay then live), `PrevKv`, `filters` (`NOPUT`/`NODELETE`, applied to replayed and live events). A create request that is refused (out-of-scope key range, undecodable key) cancels only that watch, as etcd does — `Created` + `Canceled` with the error as `CancelReason` — and the stream with every other watch on it stays up. A running watch is cancelled the same way, with `CancelReason` `etcdserver: watch cancelled: authorization unavailable`, if the server cannot decide whether the caller may read an event (as opposed to deciding it may not — such an event is simply not delivered); the client should re-create the watch. See [Watch & Revisions](../concepts/watch-revisions.md). |
 
 ### Maintenance (`maintenance_server.go`)
 
@@ -128,7 +128,8 @@ namespace or lease ID are written to the server log, not sent to the client.
 
 Elara-specific conditions have no etcd equivalent and keep their own messages:
 a malformed `authorization: Bearer` header (`Unauthenticated`), a key that does
-not name a namespace (`InvalidArgument`, `invalid key encoding`), a range bound
+not name a namespace or whose namespace contains a NUL byte (`InvalidArgument`,
+`invalid key encoding`), a range bound
 outside the encodable keyspace — a `range_end` such as `/` or `.`, which etcd
 would simply match nothing with (`InvalidArgument`, `invalid range_end
 encoding`), a locked config or namespace
