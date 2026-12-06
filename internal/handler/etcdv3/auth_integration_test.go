@@ -24,15 +24,21 @@ import (
 func seedProdToken(t *testing.T, s *itest.Suite) (string, string) {
 	t.Helper()
 
-	const raw = "elara_integration-secret"
+	return seedToken(t, s, "ci-abcdef", "elara_integration-secret", []string{"prod"})
+}
+
+// seedToken stores a writer token with the given username, raw secret and
+// namespace scope, and returns its Username and raw secret.
+func seedToken(t *testing.T, s *itest.Suite, username, raw string, namespaces []string) (string, string) {
+	t.Helper()
 
 	tok := &domain.Token{
 		ID:         uuid.New().String(),
 		IssuedBy:   "alice@example.com",
 		Name:       "ci",
-		Username:   "ci-abcdef",
+		Username:   username,
 		TokenHash:  token.HashRawToken(raw),
-		Namespaces: []string{"prod"},
+		Namespaces: namespaces,
 		Role:       domain.RoleWriter,
 		CreatedAt:  time.Now().UTC(),
 	}
@@ -163,4 +169,44 @@ func TestIntegration_EtcdAuth_NoCredentialsRejected(t *testing.T) {
 	_, err = cli.Get(t.Context(), "/prod/api.json")
 	require.Error(t, err)
 	assert.Equal(t, codes.Unauthenticated, status.Code(err))
+}
+
+func TestIntegration_EtcdAuth_MultiNamespaceRangeDeniedForScopedToken(t *testing.T) {
+	t.Parallel()
+
+	s := itest.New(t)
+	addr := s.StartEtcdWithAuth(t)
+	_, adminRaw := seedToken(t, s, "ci-wildcard", "elara_integration-wildcard", []string{"*"})
+	_, scopedRaw := seedToken(t, s, "ci-scoped", "elara_integration-scoped", []string{"a", "c"})
+	ctx := t.Context()
+
+	admin, err := newAuthClient(t, clientv3.Config{Endpoints: []string{addr}, Token: adminRaw})
+	require.NoError(t, err)
+
+	keys := []string{"/a/k.json", "/b/k.json", "/c/k.json"}
+	for _, k := range keys {
+		_, err = admin.Put(ctx, k, `{"v":1}`)
+		require.NoError(t, err)
+	}
+
+	scoped, err := newAuthClient(t, clientv3.Config{Endpoints: []string{addr}, Token: scopedRaw})
+	require.NoError(t, err)
+
+	_, err = scoped.Get(ctx, "/a/", clientv3.WithRange("/c/z"))
+	require.Error(t, err)
+	assert.Equal(t, codes.PermissionDenied, status.Code(err))
+
+	_, err = scoped.Delete(ctx, "/a/", clientv3.WithRange("/c/z"))
+	require.Error(t, err)
+	assert.Equal(t, codes.PermissionDenied, status.Code(err))
+
+	// The suite pre-seeds other namespaces; read back only a..c.
+	resp, err := admin.Get(ctx, "/a/", clientv3.WithRange("/d"))
+	require.NoError(t, err)
+
+	got := make([]string, 0, len(resp.Kvs))
+	for _, kv := range resp.Kvs {
+		got = append(got, string(kv.GetKey()))
+	}
+	assert.ElementsMatch(t, keys, got, "a denied delete removes nothing")
 }

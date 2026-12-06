@@ -7,6 +7,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
 )
@@ -50,31 +51,33 @@ func (s *KVServer) Txn(
 }
 
 func (s *KVServer) checkTxnAccess(ctx context.Context, in configuc.KVTxnInput) error {
+	claims, _ := authctx.ClaimsFromContext(ctx)
+
 	for _, cmp := range in.Compare {
-		if err := s.checkRangeAccess(ctx, cmp.StartNS, cmp.EndNS, domain.ActionRead); err != nil {
+		if err := checkRangeAccess(claims, cmp.StartNS, cmp.EndNS, domain.ActionRead); err != nil {
 			return err
 		}
 	}
 
-	if err := s.checkOpsAccess(ctx, in.Success); err != nil {
+	if err := s.checkOpsAccess(ctx, claims, in.Success); err != nil {
 		return err
 	}
 
-	return s.checkOpsAccess(ctx, in.Failure)
+	return s.checkOpsAccess(ctx, claims, in.Failure)
 }
 
-func (s *KVServer) checkOpsAccess(ctx context.Context, ops []configuc.KVOp) error {
+func (s *KVServer) checkOpsAccess(ctx context.Context, claims *authctx.Claims, ops []configuc.KVOp) error {
 	for _, op := range ops {
 		var err error
 
 		switch op.Kind {
 		case configuc.KVOpRange:
-			err = s.checkRangeAccess(ctx, op.Range.StartNS, op.Range.EndNS, domain.ActionRead)
+			err = checkRangeAccess(claims, op.Range.StartNS, op.Range.EndNS, domain.ActionRead)
 		case configuc.KVOpPut:
 			err = s.checkAccess(ctx, op.Put.Namespace, domain.ActionWrite)
 		case configuc.KVOpDeleteRange:
-			err = s.checkRangeAccess(
-				ctx,
+			err = checkRangeAccess(
+				claims,
 				op.DeleteRange.StartNS,
 				op.DeleteRange.EndNS,
 				domain.ActionWrite,

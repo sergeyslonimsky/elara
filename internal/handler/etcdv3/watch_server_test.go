@@ -282,6 +282,22 @@ func awaitWatchExit(t *testing.T, done <-chan error) {
 	}
 }
 
+// waitWatchResult returns what Watch returned, bounded so that a Watch which
+// keeps running (e.g. a create that should have been rejected) fails the test
+// promptly instead of stalling until the global go test deadline.
+func waitWatchResult(t *testing.T, done <-chan error) error {
+	t.Helper()
+
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for Watch to return")
+
+		return nil
+	}
+}
+
 // waitForSubscriptions blocks until the publisher holds n active
 // subscriptions. createWatcher sends the Created ack before it subscribes,
 // so the ack alone does not mean an event pushed now will be delivered:
@@ -701,7 +717,7 @@ func TestWatchServer_StreamEOF_CleansUpSubscriptions(t *testing.T) {
 
 	stream.close()
 
-	err := <-done
+	err := waitWatchResult(t, done)
 	require.NoError(t, err, "EOF must return nil, not an error")
 
 	// After Watch returns, subscriptions should be released.
@@ -726,7 +742,7 @@ func TestWatchServer_InvalidKey_ReturnsError(t *testing.T) {
 		},
 	})
 
-	err := <-done
+	err := waitWatchResult(t, done)
 	require.Error(t, err, "invalid key returns from Watch() with an error")
 }
 
@@ -748,7 +764,7 @@ func TestWatchServer_Create_DeniedForOutOfScopeNamespace(t *testing.T) {
 		},
 	})
 
-	err := <-done
+	err := waitWatchResult(t, done)
 	require.Error(t, err, "watch on a namespace outside the token's scope must be denied")
 	assert.Equal(t, codes.PermissionDenied, status.Code(err))
 }
@@ -774,7 +790,7 @@ func TestWatchServer_Create_DeniedForScanAllWithScopedToken(t *testing.T) {
 		},
 	})
 
-	err := <-done
+	err := waitWatchResult(t, done)
 	require.Error(t, err, "scanAll watch is not bounded to any namespace, so a scoped token must be denied")
 	assert.Equal(t, codes.PermissionDenied, status.Code(err))
 }
@@ -851,6 +867,58 @@ func TestWatchServer_Create_AllowedForScanAllWithNilClaims(t *testing.T) {
 	awaitWatchExit(t, done)
 }
 
+func TestWatchServer_Create_AllowedForNamespacePrefixWithScopedToken(t *testing.T) {
+	t.Parallel()
+
+	repo := &fakeWatchRepo{rev: 3}
+	pub := &fakeWatchPublisher{}
+	ws := etcdv3.NewWatchServer(repo, pub)
+
+	ctx, cancel := context.WithCancel(
+		authctx.WithClaims(t.Context(), &authctx.Claims{Namespaces: []string{"ns"}}),
+	)
+	stream := newFakeStream(ctx)
+
+	done := make(chan error, 1)
+	go func() { done <- ws.Watch(stream) }()
+
+	stream.pushReq(&etcdserverpb.WatchRequest{
+		RequestUnion: &etcdserverpb.WatchRequest_CreateRequest{
+			CreateRequest: &etcdserverpb.WatchCreateRequest{
+				Key:      []byte("/ns/"),
+				RangeEnd: []byte("/ns0"),
+			},
+		},
+	})
+
+	resps := waitForResps(t, stream, 1)
+	waitForSubscriptions(t, pub, 1)
+	assert.True(t, resps[0].GetCreated(), "a namespace prefix watch needs only that namespace")
+
+	// A sibling namespace sharing the name prefix is outside the watched range.
+	pub.push(domain.WatchEvent{
+		Type: domain.EventTypeCreated, Path: "/foo", Namespace: "ns-x", Revision: 4,
+		Config: &domain.Config{
+			Path: "/foo", Namespace: "ns-x",
+			Content: "v1", Revision: 4, CreateRevision: 4, Version: 1,
+		},
+	})
+	pub.push(domain.WatchEvent{
+		Type: domain.EventTypeCreated, Path: "/foo", Namespace: "ns", Revision: 5,
+		Config: &domain.Config{
+			Path: "/foo", Namespace: "ns",
+			Content: "v1", Revision: 5, CreateRevision: 5, Version: 1,
+		},
+	})
+
+	resps = waitForResps(t, stream, 2)
+	require.Len(t, resps[1].GetEvents(), 1)
+	assert.Equal(t, []byte("/ns/foo"), resps[1].GetEvents()[0].GetKv().GetKey())
+
+	cancel()
+	awaitWatchExit(t, done)
+}
+
 func TestWatchServer_CrossNamespaceRange_DeniedWhenEndOutOfScope(t *testing.T) {
 	t.Parallel()
 
@@ -872,24 +940,20 @@ func TestWatchServer_CrossNamespaceRange_DeniedWhenEndOutOfScope(t *testing.T) {
 		},
 	})
 
-	err := <-done
+	err := waitWatchResult(t, done)
 	require.Error(t, err, "cross-namespace range reaching an out-of-scope namespace must be denied")
 	assert.Equal(t, codes.PermissionDenied, status.Code(err))
 }
 
-func TestWatchServer_CrossNamespaceRange_FiltersNamespaceOutsideScope(t *testing.T) {
+func TestWatchServer_CrossNamespaceRange_DeniedWhenBothBoundsInScope(t *testing.T) {
 	t.Parallel()
 
 	repo := &fakeWatchRepo{rev: 0}
-	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub)
+	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{})
 
-	// Token is scoped to both range boundaries ("a" and "z"), so creation is
-	// allowed — but namespace "m" lying between them in the byte range was
-	// never granted. The per-event check in matchesKey must still reject it.
-	ctx, cancel := context.WithCancel(
-		authctx.WithClaims(context.Background(), &authctx.Claims{Namespaces: []string{"a", "z"}}),
-	)
+	// Scope covers both bounds but not the namespaces between them, so only an
+	// unrestricted token may watch this range.
+	ctx := authctx.WithClaims(t.Context(), &authctx.Claims{Namespaces: []string{"a", "z"}})
 	stream := newFakeStream(ctx)
 
 	done := make(chan error, 1)
@@ -904,28 +968,9 @@ func TestWatchServer_CrossNamespaceRange_FiltersNamespaceOutsideScope(t *testing
 		},
 	})
 
-	waitForResps(t, stream, 1) // Created ack
-	waitForSubscriptions(t, pub, 1)
-
-	// Out of scope despite being inside the requested byte range.
-	pub.push(domain.WatchEvent{Path: "/anything", Namespace: "m", Revision: 2})
-	// In scope.
-	pub.push(domain.WatchEvent{
-		Path: "/x", Namespace: "a", Revision: 3,
-		Config: &domain.Config{Path: "/x", Namespace: "a", Revision: 3, Version: 1},
-	})
-
-	resps := waitForResps(t, stream, 2)
-	require.Len(t, resps[1].GetEvents(), 1)
-	assert.Equal(
-		t,
-		[]byte("/a/x"),
-		resps[1].GetEvents()[0].GetKv().GetKey(),
-		"only the in-scope namespace event is delivered",
-	)
-
-	cancel()
-	awaitWatchExit(t, done)
+	err := waitWatchResult(t, done)
+	require.Error(t, err, "cross-namespace range must require an unrestricted token")
+	assert.Equal(t, codes.PermissionDenied, status.Code(err))
 }
 
 func TestWatchServer_MultipleWatchers_DistinctIDs(t *testing.T) {
