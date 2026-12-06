@@ -179,6 +179,15 @@ func (r KeyRange) Namespace() (string, bool) {
 		return "", false
 	}
 
+	// Both bounds decoding to ns is not enough: a bare start "/{ns}" sorts
+	// below "/{ns}-x/…" and "/{ns}.x/…" (both '-' and '.' sort below '/'),
+	// so ["/ns", "/ns/z") holds keys of those namespaces too. Only a start
+	// inside "/{ns}/" keeps the range within ns, since the end then lies at
+	// or below "/{ns}/…" as well.
+	if !bytes.HasPrefix(r.start, []byte("/"+start.Namespace+"/")) {
+		return "", false
+	}
+
 	return start.Namespace, true
 }
 
