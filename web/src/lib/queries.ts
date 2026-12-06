@@ -61,7 +61,7 @@ type QueryKey = keyof typeof queryKeys;
  * have to handle them.
  */
 export function invalidate(client: QueryClient, key: QueryKey): void {
-	client.invalidateQueries({ queryKey: queryKeys[key]() });
+	void client.invalidateQueries({ queryKey: queryKeys[key]() });
 }
 
 /**

@@ -37,9 +37,10 @@ export function ClientDetailPage() {
 	const isActive = client ? !client.disconnectedAt : false;
 
 	// Activity: live events prepended to the initial server-side ring buffer.
-	const initialEvents = initialQ.data?.recentEvents ?? [];
+	const recentEvents = initialQ.data?.recentEvents;
 	const liveEvents = live.events;
 	const events = useMemo(() => {
+		const initialEvents = recentEvents ?? [];
 		// liveEvents are newest-first; initialEvents are oldest-first
 		// (server returns chronological). Merge so newest is on top.
 		const initialReversed = [...initialEvents].reverse();
@@ -51,7 +52,7 @@ export function ClientDetailPage() {
 			: 0;
 		const newOnly = liveEvents.filter((e) => tsToMs(e.timestamp) > initialMs);
 		return [...newOnly, ...initialReversed];
-	}, [liveEvents, initialEvents]);
+	}, [liveEvents, recentEvents]);
 
 	// Tab title: prefix with (disconnected) when client is gone.
 	useEffect(() => {

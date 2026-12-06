@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { NamespaceSchema } from "@/gen/elara/namespace/v1/namespace_pb";
 import { TokenSchema } from "@/gen/elara/token/v1/token_pb";
 import {
@@ -115,7 +115,7 @@ describe("CreateTokenDialog", () => {
 
 		await ue.click(screen.getByRole("button", { name: /new token/i }));
 		await ue.type(screen.getByLabelText("Name prefix"), "billing-ci");
-		await ue.click(screen.getByRole("combobox", { name: /namespaces/i }));
+		await ue.click(screen.getByRole("button", { name: /namespaces/i }));
 		await ue.click(screen.getByRole("button", { name: "production" }));
 		await ue.keyboard("{Escape}");
 		await ue.click(screen.getByRole("button", { name: "Create" }));

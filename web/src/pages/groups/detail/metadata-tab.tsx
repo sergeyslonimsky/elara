@@ -2,7 +2,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { useMutation } from "@connectrpc/connect-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -46,14 +46,15 @@ export function MetadataTab({ group }: Readonly<MetadataTabProps>) {
 	// Sync form when the server publishes a NEW metadata version (e.g. after
 	// a successful save, or another tab edited it). Anchored on
 	// metadataVersion so refetches that don't change the version don't blow
-	// away in-progress edits.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: only re-sync on version change
+	// away in-progress edits: the effect may re-run when the group object
+	// changes, but only resets once per observed version.
+	const { metadataVersion, displayName, name, description } = group;
+	const syncedVersionRef = useRef(metadataVersion);
 	useEffect(() => {
-		form.reset({
-			name: group.displayName || group.name,
-			description: group.description,
-		});
-	}, [group.metadataVersion, form]);
+		if (syncedVersionRef.current === metadataVersion) return;
+		syncedVersionRef.current = metadataVersion;
+		form.reset({ name: displayName || name, description });
+	}, [metadataVersion, displayName, name, description, form]);
 
 	const mutation = useMutation(updateGroup, {
 		onSuccess: () => {

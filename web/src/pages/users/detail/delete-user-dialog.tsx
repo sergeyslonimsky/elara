@@ -62,7 +62,7 @@ export function DeleteUserDialog({
 			toast.success(`User "${user.email}" deleted`);
 			invalidateUserGroupGraph(queryClient);
 			onOpenChange(false);
-			navigate("/users");
+			void navigate("/users");
 		},
 		onError: toastError,
 	});

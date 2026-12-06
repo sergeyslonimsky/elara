@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { NamespaceSelect } from "./namespace-select";
 
 // Mock useQuery
@@ -27,7 +27,7 @@ describe("NamespaceSelect", () => {
 
 		render(<NamespaceSelect value="default" onChange={onChange} />);
 
-		const trigger = screen.getByRole("combobox");
+		const trigger = screen.getByRole("button", { name: "default" });
 		expect(trigger).toHaveTextContent("default");
 
 		await user.click(trigger);
@@ -50,7 +50,7 @@ describe("NamespaceSelect", () => {
 
 		render(<NamespaceSelect value="" onChange={() => {}} />);
 
-		await user.click(screen.getByRole("combobox"));
+		await user.click(screen.getByRole("button", { name: /namespace/i }));
 		expect(screen.getByText("No namespaces")).toBeInTheDocument();
 	});
 });

@@ -39,7 +39,7 @@ export function DeleteDialog({
 		onSuccess: () => {
 			toast.success("Config deleted");
 			invalidateAllConfigData(queryClient);
-			navigate(backLink);
+			void navigate(backLink);
 		},
 		onError: toastError,
 	});

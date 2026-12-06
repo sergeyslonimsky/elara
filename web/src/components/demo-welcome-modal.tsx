@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,17 +21,15 @@ export function DemoWelcomeModal() {
 	const demoMode =
 		state.status === "authenticated" && state.capabilities.demoMode;
 
-	const [open, setOpen] = useState(false);
-
-	useEffect(() => {
-		if (demoMode && localStorage.getItem(DISMISSED_KEY) !== "1") {
-			setOpen(true);
-		}
-	}, [demoMode]);
+	// Dismissal is the only state; "open" is derived from it and demo mode.
+	const [dismissed, setDismissed] = useState(
+		() => localStorage.getItem(DISMISSED_KEY) === "1",
+	);
+	const open = demoMode && !dismissed;
 
 	function handleOpenChange(next: boolean) {
-		setOpen(next);
 		if (!next) {
+			setDismissed(true);
 			localStorage.setItem(DISMISSED_KEY, "1");
 		}
 	}

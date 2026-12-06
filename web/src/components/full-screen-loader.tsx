@@ -2,9 +2,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export function FullScreenLoader() {
 	return (
-		<div
+		<output
 			className="flex h-screen w-screen items-center justify-center"
-			role="status"
 			aria-label="Loading"
 		>
 			<div className="space-y-4 text-center">
@@ -14,6 +13,6 @@ export function FullScreenLoader() {
 					<Skeleton className="h-4 w-[200px]" />
 				</div>
 			</div>
-		</div>
+		</output>
 	);
 }

@@ -4,8 +4,8 @@ import { useMutation } from "@connectrpc/connect-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -94,8 +94,11 @@ export function CreateTokenDialog() {
 		mode: "onChange",
 	});
 
-	useEffect(() => {
-		if (!open) {
+	// Closing the dialog (via its own controls or "Done") clears the form and
+	// any revealed token, so the next open starts fresh.
+	const handleOpenChange = (next: boolean) => {
+		setOpen(next);
+		if (!next) {
 			form.reset({
 				name: "",
 				namespaces: [],
@@ -104,7 +107,7 @@ export function CreateTokenDialog() {
 			});
 			setCreated(null);
 		}
-	}, [open, form]);
+	};
 
 	const mutation = useMutation(createToken, {
 		onSuccess: (data, vars) => {
@@ -125,14 +128,14 @@ export function CreateTokenDialog() {
 		});
 	};
 
-	const namespaces = form.watch("namespaces");
-	const nameValue = form.watch("name").trim();
+	const namespaces = useWatch({ control: form.control, name: "namespaces" });
+	const nameValue = useWatch({ control: form.control, name: "name" }).trim();
 	const namePreview =
 		nameValue && !form.formState.errors.name ? `${nameValue}-xxxxxx` : null;
-	const permission = form.watch("permission");
+	const permission = useWatch({ control: form.control, name: "permission" });
 
 	return (
-		<Dialog open={open} onOpenChange={setOpen}>
+		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogTrigger render={<Button size="sm" />}>
 				<Plus className="mr-1 h-4 w-4" />
 				New Token
@@ -142,7 +145,7 @@ export function CreateTokenDialog() {
 					<TokenCreatedView
 						username={created.username}
 						rawToken={created.rawToken}
-						onDone={() => setOpen(false)}
+						onDone={() => handleOpenChange(false)}
 					/>
 				) : (
 					<form onSubmit={form.handleSubmit(onSubmit)}>
