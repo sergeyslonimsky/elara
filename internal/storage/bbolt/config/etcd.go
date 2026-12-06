@@ -366,6 +366,11 @@ func collectDeleteTargets(
 
 	var targets []deleteTarget
 
+	// A range can span namespaces, so the start namespace checked by the
+	// caller is not the only one that can be locked. Keys arrive grouped by
+	// namespace, so each namespace is checked once, on its first key.
+	checkedNS := ""
+
 	for k, v := c.Seek(rp.startKey); k != nil; k, v = c.Next() {
 		if shouldBreakRange(k, rp) {
 			break
@@ -375,6 +380,15 @@ func collectDeleteTargets(
 		copy(keyCopy, k)
 
 		ns, path := parseConfigKey(k)
+
+		if ns != checkedNS {
+			if err := validateNamespaceUnlocked(q, ns); err != nil {
+				return nil, fmt.Errorf("delete range: %w", err)
+			}
+
+			checkedNS = ns
+		}
+
 		kv := &domain.KVPair{Namespace: ns, Path: path}
 
 		var m internal.ConfigMeta
