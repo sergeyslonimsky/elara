@@ -405,8 +405,15 @@ func deleteRangeKeysTx(
 	kr domain.KeyRange,
 	returnPrev bool,
 ) ([]*domain.KVPair, int64, error) {
-	if err := validateNamespaceUnlocked(q, kr.Start().Namespace); err != nil {
-		return nil, 0, err
+	// A range confined to a locked namespace is refused even when it holds no
+	// key, as a delete in that namespace always was. Any other range is
+	// checked per namespace it actually touches (collectDeleteTargets): its
+	// decoded start may name a namespace it holds no key of — a bare "/ns"
+	// start reaching only "/ns-x/…" — whose lock must not refuse it.
+	if ns, confined := kr.Namespace(); confined {
+		if err := validateNamespaceUnlocked(q, ns); err != nil {
+			return nil, 0, err
+		}
 	}
 
 	targets, err := collectDeleteTargets(q, kr, returnPrev)
