@@ -250,6 +250,21 @@ describe("ConfigFormPage", () => {
 		).toBeDisabled();
 	});
 
+	it("starts empty on the new-config route when coming from an edit route", async () => {
+		const user = userEvent.setup();
+		renderForm("/config/edit/default/app/a.json");
+		expect(await contentInput()).toHaveValue('{"a":1}');
+
+		await user.click(screen.getByRole("link", { name: "New" }));
+
+		expect(
+			screen.getByRole("heading", { name: "New Config" }),
+		).toBeInTheDocument();
+		expect(filenameInput()).toHaveValue("");
+		expect(await contentInput()).toHaveValue("");
+		expect(screen.getByText("No metadata added")).toBeInTheDocument();
+	});
+
 	it("re-seeds from the server when returning to an edit route via the new route", async () => {
 		const user = userEvent.setup();
 		renderForm("/config/edit/default/app/a.json");
