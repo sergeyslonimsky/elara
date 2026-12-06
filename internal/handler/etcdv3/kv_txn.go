@@ -120,10 +120,13 @@ func txnInput(req *etcdserverpb.TxnRequest) (configuc.KVTxnInput, error) {
 func txnCompare(cmp *etcdserverpb.Compare) (configuc.KVCompare, error) {
 	kr, ok := parseKeyRange(cmp.GetKey(), cmp.GetRangeEnd())
 	if !ok {
+		bound, value := rejectedBound(cmp.GetKey(), cmp.GetRangeEnd())
+
 		return configuc.KVCompare{}, status.Errorf(
 			codes.InvalidArgument,
-			"invalid compare key: %q",
-			string(cmp.GetKey()),
+			"invalid compare %s: %q",
+			bound,
+			string(value),
 		)
 	}
 
@@ -223,7 +226,7 @@ func txnOp(op *etcdserverpb.RequestOp) (configuc.KVOp, error) {
 func txnRangeOp(req *etcdserverpb.RangeRequest) (configuc.KVOp, error) {
 	kr, ok := parseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
-		return configuc.KVOp{}, invalidKey(req.GetKey())
+		return configuc.KVOp{}, invalidRange(req.GetKey(), req.GetRangeEnd())
 	}
 
 	return configuc.KVOp{
@@ -259,7 +262,7 @@ func txnPutOp(req *etcdserverpb.PutRequest) (configuc.KVOp, error) {
 func txnDeleteRangeOp(req *etcdserverpb.DeleteRangeRequest) (configuc.KVOp, error) {
 	kr, ok := parseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
-		return configuc.KVOp{}, invalidKey(req.GetKey())
+		return configuc.KVOp{}, invalidRange(req.GetKey(), req.GetRangeEnd())
 	}
 
 	return configuc.KVOp{

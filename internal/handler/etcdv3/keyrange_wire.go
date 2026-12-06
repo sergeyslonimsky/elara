@@ -3,6 +3,9 @@ package etcdv3
 import (
 	"bytes"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
@@ -52,6 +55,40 @@ func parseKeyRange(key, rangeEnd []byte) (domain.KeyRange, bool) {
 	kr, err := domain.NewKeyRange(start, end)
 
 	return kr, err == nil
+}
+
+// Names of the bounds of an etcd range, as the protocol calls them.
+const (
+	boundKey      = "key"
+	boundRangeEnd = "range_end"
+)
+
+// rejectedBound names the bound of a (key, rangeEnd) pair that parseKeyRange
+// rejected, and returns it: the key when the key alone is unusable, otherwise
+// range_end, so the error a client sees points at the bound it got wrong.
+func rejectedBound(key, rangeEnd []byte) (string, []byte) {
+	if len(rangeEnd) == 0 || len(key) == 0 {
+		return boundKey, key
+	}
+
+	if bytes.Compare(key, []byte{'/'}) > 0 {
+		if _, ok := domain.DecodeKey(key); !ok {
+			return boundKey, key
+		}
+	}
+
+	return boundRangeEnd, rangeEnd
+}
+
+// invalidRange reports a (key, rangeEnd) pair parseKeyRange rejected. A bad
+// key keeps invalidKey's errors; a bad range_end is named as such.
+func invalidRange(key, rangeEnd []byte) error {
+	bound, value := rejectedBound(key, rangeEnd)
+	if bound == boundKey {
+		return invalidKey(key)
+	}
+
+	return status.Errorf(codes.InvalidArgument, "invalid %s encoding: %q", bound, string(value))
 }
 
 // endsAfterAllKeys reports whether a non-empty rangeEnd bounds nothing: either
