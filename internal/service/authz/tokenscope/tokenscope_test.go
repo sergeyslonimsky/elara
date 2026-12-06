@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 )
 
@@ -20,17 +21,17 @@ func TestAuthorizer_AuthorizeRange(t *testing.T) {
 	t.Parallel()
 
 	var (
-		singleKey = domain.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/k"})
-		withinNS  = domain.KeyRangeBetween(
+		singleKey = domaintest.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/k"})
+		withinNS  = domaintest.KeyRangeBetween(
 			domain.KeyRef{Namespace: "ns", Path: "/a"},
-			domain.KeyRef{Namespace: "ns", Path: "/z"},
-		)
-		scanAll = domain.KeyRangeFrom(domain.KeyRef{Namespace: "ns", Path: "/"})
-		crossNS = domain.KeyRangeBetween(
+			domain.KeyRef{Namespace: "ns", Path: "/z"})
+
+		scanAll = domaintest.KeyRangeFrom(domain.KeyRef{Namespace: "ns", Path: "/"})
+		crossNS = domaintest.KeyRangeBetween(
 			domain.KeyRef{Namespace: "a", Path: "/"},
-			domain.KeyRef{Namespace: "c", Path: "/"},
-		)
-		fullKeySpan = domain.FullKeyRange()
+			domain.KeyRef{Namespace: "c", Path: "/"})
+
+		fullKeySpan = domaintest.FullKeyRange()
 	)
 
 	tests := []struct {

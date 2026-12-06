@@ -50,8 +50,8 @@ func (s *KVServer) Txn(
 }
 
 func (s *KVServer) checkTxnAccess(ctx context.Context, in configuc.KVTxnInput) error {
-	for _, cmp := range in.Compare {
-		if err := authorizeRange(ctx, s.authz, cmp.Range, domain.ActionRead); err != nil {
+	for i := range in.Compare {
+		if err := authorizeRange(ctx, s.authz, in.Compare[i].Range, domain.ActionRead); err != nil {
 			return err
 		}
 	}
@@ -118,7 +118,7 @@ func txnInput(req *etcdserverpb.TxnRequest) (configuc.KVTxnInput, error) {
 }
 
 func txnCompare(cmp *etcdserverpb.Compare) (configuc.KVCompare, error) {
-	kr, ok := domain.ParseKeyRange(cmp.GetKey(), cmp.GetRangeEnd())
+	kr, ok := parseKeyRange(cmp.GetKey(), cmp.GetRangeEnd())
 	if !ok {
 		return configuc.KVCompare{}, status.Errorf(
 			codes.InvalidArgument,
@@ -221,7 +221,7 @@ func txnOp(op *etcdserverpb.RequestOp) (configuc.KVOp, error) {
 }
 
 func txnRangeOp(req *etcdserverpb.RangeRequest) (configuc.KVOp, error) {
-	kr, ok := domain.ParseKeyRange(req.GetKey(), req.GetRangeEnd())
+	kr, ok := parseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
 		return configuc.KVOp{}, invalidKey(req.GetKey())
 	}
@@ -257,7 +257,7 @@ func txnPutOp(req *etcdserverpb.PutRequest) (configuc.KVOp, error) {
 }
 
 func txnDeleteRangeOp(req *etcdserverpb.DeleteRangeRequest) (configuc.KVOp, error) {
-	kr, ok := domain.ParseKeyRange(req.GetKey(), req.GetRangeEnd())
+	kr, ok := parseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
 		return configuc.KVOp{}, invalidKey(req.GetKey())
 	}

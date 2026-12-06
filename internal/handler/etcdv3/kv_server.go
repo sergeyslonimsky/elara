@@ -69,7 +69,7 @@ func (s *KVServer) Range(
 	ctx context.Context,
 	req *etcdserverpb.RangeRequest,
 ) (*etcdserverpb.RangeResponse, error) {
-	kr, ok := domain.ParseKeyRange(req.GetKey(), req.GetRangeEnd())
+	kr, ok := parseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
 		return nil, invalidKey(req.GetKey())
 	}
@@ -171,7 +171,7 @@ func (s *KVServer) DeleteRange(
 	ctx context.Context,
 	req *etcdserverpb.DeleteRangeRequest,
 ) (*etcdserverpb.DeleteRangeResponse, error) {
-	kr, ok := domain.ParseKeyRange(req.GetKey(), req.GetRangeEnd())
+	kr, ok := parseKeyRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
 		return nil, invalidKey(req.GetKey())
 	}

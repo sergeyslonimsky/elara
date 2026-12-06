@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 )
 
 func TestDecodeKey(t *testing.T) {
@@ -218,164 +219,38 @@ func TestDecodeKey_EncodeKey_Roundtrip(t *testing.T) {
 	}
 }
 
-func TestParseKeyRange(t *testing.T) {
+func TestNewKeyRange_And_SingleKeyRange_Validate(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name          string
-		key           []byte
-		rangeEnd      []byte
-		wantStart     domain.KeyRef
-		wantEnd       domain.KeyRef
-		wantOK        bool
-		wantSingle    bool
-		wantUnbounded bool
+		name  string
+		build func() (domain.KeyRange, error)
 	}{
 		{
-			name:       "single key",
-			key:        []byte("/default/foo"),
-			rangeEnd:   nil,
-			wantStart:  domain.KeyRef{Namespace: "default", Path: "/foo"},
-			wantOK:     true,
-			wantSingle: true,
+			name:  "single key with empty namespace",
+			build: func() (domain.KeyRange, error) { return domain.SingleKeyRange(domain.KeyRef{Path: "/a"}) },
 		},
 		{
-			name:          "scan all (range_end=\\0)",
-			key:           []byte("/default/"),
-			rangeEnd:      []byte{0},
-			wantStart:     domain.KeyRef{Namespace: "default", Path: "/"},
-			wantOK:        true,
-			wantUnbounded: true,
+			name: "single key with a slash in the namespace",
+			build: func() (domain.KeyRange, error) {
+				return domain.SingleKeyRange(domain.KeyRef{Namespace: "a/b", Path: "/c"})
+			},
 		},
 		{
-			name:      "prefix range within namespace",
-			key:       []byte("/default/"),
-			rangeEnd:  []byte("/default0"), // prefix end byte 0x2f+1 = 0x30
-			wantStart: domain.KeyRef{Namespace: "default", Path: "/"},
-			wantEnd:   domain.KeyRef{Namespace: "default", Path: "0"},
-			wantOK:    true,
+			name:  "start that does not decode",
+			build: func() (domain.KeyRange, error) { return domain.NewKeyRange([]byte("ns/a"), nil) },
 		},
 		{
-			name:      "explicit bounded range",
-			key:       []byte("/ns/a"),
-			rangeEnd:  []byte("/ns/z"),
-			wantStart: domain.KeyRef{Namespace: "ns", Path: "/a"},
-			wantEnd:   domain.KeyRef{Namespace: "ns", Path: "/z"},
-			wantOK:    true,
+			name:  "start with empty namespace",
+			build: func() (domain.KeyRange, error) { return domain.NewKeyRange([]byte("//a"), nil) },
 		},
 		{
-			name:      "prefix range from inside namespace normalised",
-			key:       []byte("/ns/a"),
-			rangeEnd:  []byte("/ns0"),
-			wantStart: domain.KeyRef{Namespace: "ns", Path: "/a"},
-			wantEnd:   domain.KeyRef{Namespace: "ns", Path: "0"},
-			wantOK:    true,
+			name:  "end that does not decode",
+			build: func() (domain.KeyRange, error) { return domain.NewKeyRange([]byte("/ns/a"), []byte("\x01")) },
 		},
 		{
-			name:      "bare namespace start stays multi-namespace",
-			key:       []byte("/ns"),
-			rangeEnd:  []byte("/ns0"),
-			wantStart: domain.KeyRef{Namespace: "ns", Path: "/"},
-			wantEnd:   domain.KeyRef{Namespace: "ns0", Path: "/"},
-			wantOK:    true,
-		},
-		{
-			name:     "invalid key",
-			key:      []byte("bad"),
-			rangeEnd: nil,
-			wantOK:   false,
-		},
-		{
-			name:     "range_end with empty namespace",
-			key:      []byte("/ns/x"),
-			rangeEnd: []byte("//x"),
-			wantOK:   false,
-		},
-		{
-			name:          "slash prefix is a full scan",
-			key:           []byte("/"),
-			rangeEnd:      []byte("0"), // clientv3 Get("/", WithPrefix())
-			wantOK:        true,
-			wantUnbounded: true,
-		},
-		{
-			name:          "empty key prefix is a full scan",
-			key:           []byte{0},
-			rangeEnd:      []byte{0}, // clientv3 Get("", WithPrefix()) and Get("", WithFromKey())
-			wantOK:        true,
-			wantUnbounded: true,
-		},
-		{
-			name:          "slash from-key is a full scan",
-			key:           []byte("/"),
-			rangeEnd:      []byte{0},
-			wantOK:        true,
-			wantUnbounded: true,
-		},
-		{
-			name:     "start below slash bounded by namespace prefix end",
-			key:      []byte{0},
-			rangeEnd: []byte("/prod0"),
-			wantEnd:  domain.KeyRef{Namespace: "prod0", Path: "/"},
-			wantOK:   true,
-		},
-		{
-			name:          "range_end above slash runs to the end",
-			key:           []byte("/ns/x"),
-			rangeEnd:      []byte("bad"),
-			wantStart:     domain.KeyRef{Namespace: "ns", Path: "/x"},
-			wantOK:        true,
-			wantUnbounded: true,
-		},
-		{
-			name:     "empty start with range_end invalid",
-			key:      []byte(""),
-			rangeEnd: []byte{0},
-			wantOK:   false,
-		},
-		{
-			name:     "slash single key invalid",
-			key:      []byte("/"),
-			rangeEnd: nil,
-			wantOK:   false,
-		},
-		{
-			name:     "empty single key invalid",
-			key:      []byte(""),
-			rangeEnd: nil,
-			wantOK:   false,
-		},
-		{
-			name:     "empty start with bounded range_end invalid",
-			key:      []byte(""),
-			rangeEnd: []byte("/ns/z"),
-			wantOK:   false,
-		},
-		{
-			name:     "start without leading slash above slash invalid",
-			key:      []byte("ns/a"),
-			rangeEnd: []byte{0},
-			wantOK:   false,
-		},
-		{
-			name:     "range_end below slash other than NUL invalid",
-			key:      []byte("/ns/a"),
-			rangeEnd: []byte("\x01"),
-			wantOK:   false,
-		},
-		{
-			name:     "range_end of bare slash invalid",
-			key:      []byte("/ns/a"),
-			rangeEnd: []byte("/"),
-			wantOK:   false,
-		},
-		{
-			name:      "bare namespace range_end",
-			key:       []byte("/a/x"),
-			rangeEnd:  []byte("/b"),
-			wantStart: domain.KeyRef{Namespace: "a", Path: "/x"},
-			wantEnd:   domain.KeyRef{Namespace: "b", Path: "/"},
-			wantOK:    true,
+			name:  "end with empty namespace",
+			build: func() (domain.KeyRange, error) { return domain.NewKeyRange(nil, []byte("//x")) },
 		},
 	}
 
@@ -383,21 +258,32 @@ func TestParseKeyRange(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			kr, ok := domain.ParseKeyRange(tc.key, tc.rangeEnd)
-			assert.Equal(t, tc.wantOK, ok)
-
-			if !tc.wantOK {
-				return
-			}
-
-			assert.Equal(t, tc.wantStart, kr.Start())
-
-			end, bounded := kr.End()
-			assert.Equal(t, tc.wantEnd, end)
-			assert.Equal(t, !tc.wantSingle && !tc.wantUnbounded, bounded, "bounded")
-			assert.Equal(t, tc.wantSingle, kr.IsSingle(), "single key")
-			assert.Equal(t, tc.wantUnbounded, kr.IsUnbounded(), "unbounded")
+			kr, err := tc.build()
+			require.ErrorIs(t, err, domain.ErrInvalidKeyRange)
+			assert.False(t, kr.IsValid())
 		})
+	}
+}
+
+func TestKeyRange_ZeroValueIsInvalid(t *testing.T) {
+	t.Parallel()
+
+	var kr domain.KeyRange
+
+	assert.False(t, kr.IsValid())
+	assert.False(t, kr.IsSingle())
+	assert.False(t, kr.IsUnbounded())
+	assert.False(t, kr.IsFull())
+
+	ns, confined := kr.Namespace()
+	assert.False(t, confined, "an invalid range is confined to no namespace")
+	assert.Empty(t, ns)
+
+	_, bounded := kr.End()
+	assert.False(t, bounded)
+
+	for _, ref := range probeKeyRefs() {
+		assert.False(t, kr.Contains(ref), "an invalid range holds no key, not %+v", ref)
 	}
 }
 
@@ -448,7 +334,7 @@ func TestKeyRange_Properties(t *testing.T) {
 			key:           []byte("/ns/"),
 			rangeEnd:      []byte("/ns0"),
 			wantStart:     domain.KeyRef{Namespace: "ns", Path: "/"},
-			wantEnd:       domain.KeyRef{Namespace: "ns", Path: "0"},
+			wantEnd:       domain.KeyRef{Namespace: "ns0", Path: "/"},
 			wantBounded:   true,
 			wantNamespace: "ns",
 			wantConfined:  true,
@@ -458,7 +344,7 @@ func TestKeyRange_Properties(t *testing.T) {
 			key:           []byte("/ns/a"),
 			rangeEnd:      []byte("/ns0"),
 			wantStart:     domain.KeyRef{Namespace: "ns", Path: "/a"},
-			wantEnd:       domain.KeyRef{Namespace: "ns", Path: "0"},
+			wantEnd:       domain.KeyRef{Namespace: "ns0", Path: "/"},
 			wantBounded:   true,
 			wantNamespace: "ns",
 			wantConfined:  true,
@@ -753,7 +639,7 @@ func TestKeyRange_Namespace_Exhaustive(t *testing.T) {
 
 	for _, start := range starts {
 		for _, end := range ends {
-			kr, ok := domain.ParseKeyRange(start, end)
+			kr, ok := parseWire(start, end)
 			if !ok {
 				continue
 			}
@@ -959,54 +845,54 @@ func TestKeyRange_Constructors(t *testing.T) {
 	}{
 		{
 			name: "SingleKeyRange",
-			got:  domain.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/a"}),
+			got:  domaintest.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/a"}),
 			key:  domain.EncodeKey(domain.KeyRef{Namespace: "ns", Path: "/a"}),
 		},
 		{
 			name: "KeyRangeBetween",
-			got: domain.KeyRangeBetween(
+			got: domaintest.KeyRangeBetween(
 				domain.KeyRef{Namespace: "ns", Path: "/a"},
-				domain.KeyRef{Namespace: "ns", Path: "/z"},
-			),
+				domain.KeyRef{Namespace: "ns", Path: "/z"}),
+
 			key:      domain.EncodeKey(domain.KeyRef{Namespace: "ns", Path: "/a"}),
 			rangeEnd: domain.EncodeKey(domain.KeyRef{Namespace: "ns", Path: "/z"}),
 		},
 		{
 			name: "KeyRangeBetween across namespaces",
-			got: domain.KeyRangeBetween(
+			got: domaintest.KeyRangeBetween(
 				domain.KeyRef{Namespace: "a", Path: "/x"},
-				domain.KeyRef{Namespace: "b", Path: "/y"},
-			),
+				domain.KeyRef{Namespace: "b", Path: "/y"}),
+
 			key:      domain.EncodeKey(domain.KeyRef{Namespace: "a", Path: "/x"}),
 			rangeEnd: domain.EncodeKey(domain.KeyRef{Namespace: "b", Path: "/y"}),
 		},
 		{
 			name:     "KeyRangeFrom",
-			got:      domain.KeyRangeFrom(domain.KeyRef{Namespace: "m", Path: "/x"}),
+			got:      domaintest.KeyRangeFrom(domain.KeyRef{Namespace: "m", Path: "/x"}),
 			key:      domain.EncodeKey(domain.KeyRef{Namespace: "m", Path: "/x"}),
 			rangeEnd: []byte{0},
 		},
 		{
 			name:     "NamespaceKeyRange",
-			got:      domain.NamespaceKeyRange("ns"),
+			got:      domaintest.NamespaceKeyRange("ns"),
 			key:      domain.EncodeKey(domain.KeyRef{Namespace: "ns", Path: "/"}),
 			rangeEnd: []byte("/ns0"),
 		},
 		{
 			name:     "FullKeyRange as NUL from-key",
-			got:      domain.FullKeyRange(),
+			got:      domaintest.FullKeyRange(),
 			key:      []byte{0},
 			rangeEnd: []byte{0},
 		},
 		{
 			name:     "FullKeyRange as slash prefix",
-			got:      domain.FullKeyRange(),
+			got:      domaintest.FullKeyRange(),
 			key:      []byte("/"),
 			rangeEnd: []byte("0"),
 		},
 		{
 			name:     "FullKeyRange as slash from-key",
-			got:      domain.FullKeyRange(),
+			got:      domaintest.FullKeyRange(),
 			key:      []byte("/"),
 			rangeEnd: []byte{0},
 		},
@@ -1040,13 +926,48 @@ func TestKeyRange_Constructors(t *testing.T) {
 	}
 }
 
+// mustParseKeyRange builds the range an etcd (key, range_end) pair names,
+// translating the wire sentinels the way the etcd handler does: an empty
+// range_end is a single key, a start at or below "/" starts before every key,
+// and "\x00" or an end above '/' leaves the range unbounded.
 func mustParseKeyRange(t *testing.T, key, rangeEnd []byte) domain.KeyRange {
 	t.Helper()
 
-	kr, ok := domain.ParseKeyRange(key, rangeEnd)
-	require.True(t, ok, "ParseKeyRange(%q, %q) rejected", key, rangeEnd)
+	kr, ok := parseWire(key, rangeEnd)
+	require.True(t, ok, "range (%q, %q) rejected", key, rangeEnd)
 
 	return kr
+}
+
+func parseWire(key, rangeEnd []byte) (domain.KeyRange, bool) {
+	if len(rangeEnd) == 0 {
+		ref, ok := domain.DecodeKey(key)
+		if !ok {
+			return domain.KeyRange{}, false
+		}
+
+		kr, err := domain.SingleKeyRange(ref)
+
+		return kr, err == nil
+	}
+
+	if len(key) == 0 {
+		return domain.KeyRange{}, false
+	}
+
+	start := key
+	if bytes.Compare(key, []byte{'/'}) <= 0 {
+		start = nil
+	}
+
+	end := rangeEnd
+	if bytes.Equal(rangeEnd, []byte{0}) || rangeEnd[0] > '/' {
+		end = nil
+	}
+
+	kr, err := domain.NewKeyRange(start, end)
+
+	return kr, err == nil
 }
 
 // foreignKeyRefs returns keys of namespaces other than ns that sort close to

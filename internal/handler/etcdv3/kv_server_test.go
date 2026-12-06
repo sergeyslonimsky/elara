@@ -15,6 +15,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
 	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
 )
@@ -244,47 +245,29 @@ func (f *fakeKVUsecase) txnCallCount() int {
 
 func (f *fakeKVUsecase) key(ns, path string) string { return ns + "\x00" + path }
 
-// matchKeys returns the map keys that fall within kr. Centralises the
-// range-match logic so RangeQuery and DeleteRangeKeys don't each re-implement
-// it.
-//
-// Multi-key ranges are matched in the bbolt store's order (namespace + 0x00 +
-// path, the order of f.key) on kr's decoded bounds, not in etcd byte order, so
-// the fake answers what the real store answers.
+// matchKeys returns the map keys of the pairs kr contains, in etcd key order
+// as the store answers. Centralises the range-match logic so RangeQuery and
+// DeleteRangeKeys don't each re-implement it.
 func (f *fakeKVUsecase) matchKeys(kr domain.KeyRange) []string {
-	start := kr.Start()
-	startKey := f.key(start.Namespace, start.Path)
-	end, bounded := kr.End()
-	endKey := f.key(end.Namespace, end.Path)
-
 	keys := make([]string, 0, len(f.pairs))
 
 	for k, kv := range f.pairs {
-		switch {
-		case kr.IsSingle():
-			if !kr.Contains(domain.KeyRef{Namespace: kv.Namespace, Path: kv.Path}) {
-				continue
-			}
-		case !bounded:
-			if k < startKey {
-				continue
-			}
-		default:
-			if k < startKey || k >= endKey {
-				continue
-			}
+		if kr.Contains(domain.KeyRef{Namespace: kv.Namespace, Path: kv.Path}) {
+			keys = append(keys, k)
 		}
-
-		keys = append(keys, k)
 	}
 
 	return keys
 }
 
+func etcdKey(kv *domain.KVPair) string {
+	return string(domain.EncodeKey(domain.KeyRef{Namespace: kv.Namespace, Path: kv.Path}))
+}
+
 func sortByKey(kvs []*domain.KVPair) {
 	for i := 1; i < len(kvs); i++ {
 		for j := i; j > 0; j-- {
-			if kvs[j].Namespace+"\x00"+kvs[j].Path < kvs[j-1].Namespace+"\x00"+kvs[j-1].Path {
+			if etcdKey(kvs[j]) < etcdKey(kvs[j-1]) {
 				kvs[j], kvs[j-1] = kvs[j-1], kvs[j]
 			} else {
 				break
@@ -650,7 +633,7 @@ func TestKVServer_Compact_CurrentRevError(t *testing.T) {
 func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 	t.Parallel()
 
-	nsKey := domain.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/k"})
+	nsKey := domaintest.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/k"})
 
 	tests := []struct {
 		name string
@@ -712,7 +695,7 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 			},
 			want: configuc.KVTxnInput{
 				Compare: []configuc.KVCompare{{
-					Range:        domain.NamespaceKeyRange("ns"),
+					Range:        domaintest.NamespaceKeyRange("ns"),
 					Target:       configuc.KVCompareVersion,
 					Result:       configuc.KVCompareLess,
 					WantRevision: 3,
@@ -828,7 +811,7 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 				Success: []configuc.KVOp{{
 					Kind: configuc.KVOpRange,
 					Range: &configuc.KVRangeOp{
-						Range: domain.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/a"}),
+						Range: domaintest.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/a"}),
 						Opts: configuc.KVRangeOpts{
 							Limit:    5,
 							Revision: 9,
@@ -858,7 +841,7 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 				Failure: []configuc.KVOp{{
 					Kind: configuc.KVOpDeleteRange,
 					DeleteRange: &configuc.KVDeleteRangeOp{
-						Range:      domain.KeyRangeFrom(domain.KeyRef{Namespace: "ns", Path: "/"}),
+						Range:      domaintest.KeyRangeFrom(domain.KeyRef{Namespace: "ns", Path: "/"}),
 						ReturnPrev: true,
 					},
 				}},
@@ -1381,7 +1364,7 @@ func TestKVServer_Txn_NamespacePrefixRangeOpAllowed(t *testing.T) {
 
 	assert.Equal(
 		t,
-		&configuc.KVRangeOp{Range: domain.NamespaceKeyRange("allowed")},
+		&configuc.KVRangeOp{Range: domaintest.NamespaceKeyRange("allowed")},
 		uc.lastTxnInput(t).Success[0].Range,
 	)
 }
@@ -1438,7 +1421,7 @@ func TestKVServer_RangeAccess(t *testing.T) {
 			name:      "open-ended range with auth disabled",
 			key:       []byte("/ns/"),
 			rangeEnd:  []byte{0},
-			wantCount: 3, // /ns/a, /ns/b and /ns-x/a
+			wantCount: 2, // /ns/a and /ns/b; /ns-x/a sorts before /ns/ in etcd order
 		},
 	}
 

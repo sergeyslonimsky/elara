@@ -60,9 +60,12 @@ func (r *Repository) RangeQuery(
 		more    bool
 	)
 
-	rp := buildRangeParams(kr)
+	rp, err := buildRangeParams(kr)
+	if err != nil {
+		return nil, false, fmt.Errorf("range query: %w", err)
+	}
 
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	err = r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
 		q := r.dbm.GetQuerier(ctx)
 		metaBkt := q.Bucket(bucketMeta)
 		content := q.Bucket(bucketContent)
@@ -132,13 +135,23 @@ type rangeParams struct {
 	scanAll   bool
 }
 
-func buildRangeParams(kr domain.KeyRange) rangeParams {
+func buildRangeParams(kr domain.KeyRange) (rangeParams, error) {
+	if !kr.IsValid() {
+		return rangeParams{}, domain.ErrInvalidKeyRange
+	}
+
 	start := kr.Start()
 	startKey := configKey(start.Namespace, start.Path)
 
 	var endKey []byte
 	if end, ok := kr.End(); ok {
 		endKey = configKey(end.Namespace, end.Path)
+
+		// The prefix end "/{ns}0" decodes into namespace "{ns}0"; as a storage
+		// bound it would also enclose sibling namespaces such as "{ns}-x".
+		if ns, confined := kr.Namespace(); confined && end.Namespace != ns {
+			endKey = configKey(ns, namespacePrefixEndPath)
+		}
 	}
 
 	return rangeParams{
@@ -146,8 +159,12 @@ func buildRangeParams(kr domain.KeyRange) rangeParams {
 		endKey:    endKey,
 		singleKey: kr.IsSingle(),
 		scanAll:   kr.IsUnbounded(),
-	}
+	}, nil
 }
+
+// namespacePrefixEndPath is the path that, paired with a namespace, sorts
+// after every path of that namespace: '0' is the byte that follows '/'.
+const namespacePrefixEndPath = "0"
 
 func shouldBreakRange(k []byte, rp rangeParams) bool {
 	if rp.singleKey {
@@ -442,10 +459,14 @@ func (r *Repository) DeleteRangeKeys(
 		newRev  int64
 	)
 
-	rp := buildRangeParams(kr)
+	rp, err := buildRangeParams(kr)
+	if err != nil {
+		return nil, 0, fmt.Errorf("delete range keys: %w", err)
+	}
+
 	startNS := kr.Start().Namespace
 
-	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
+	err = r.dbm.WithTx(ctx, func(ctx context.Context) error {
 		kvs, rev, err := deleteRangeKeysTx(r.dbm.GetQuerier(ctx), rp, startNS, returnPrev)
 		deleted = kvs
 		newRev = rev

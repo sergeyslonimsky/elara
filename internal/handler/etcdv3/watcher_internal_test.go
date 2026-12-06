@@ -19,7 +19,7 @@ import (
 func makeWatcher(t *testing.T, key, rangeEnd []byte) *watcher {
 	t.Helper()
 
-	keys, ok := domain.ParseKeyRange(key, rangeEnd)
+	keys, ok := parseKeyRange(key, rangeEnd)
 	if !ok {
 		t.Fatalf("invalid key/rangeEnd: %q / %q", key, rangeEnd)
 	}

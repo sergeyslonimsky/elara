@@ -8,6 +8,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	"github.com/sergeyslonimsky/elara/internal/service/authz/etcdauthz"
 	etcdauthz_mock "github.com/sergeyslonimsky/elara/internal/service/authz/etcdauthz/mocks"
 )
@@ -19,7 +20,7 @@ func TestDispatcher(t *testing.T) {
 		Kind:  domain.PrincipalServiceToken,
 		Token: &domain.TokenGrant{Namespaces: []string{"ns"}, Role: domain.RoleReader},
 	}
-	keys := domain.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/k"})
+	keys := domaintest.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/k"})
 	tokenVerdict := errors.New("token rules verdict")
 
 	tests := []struct {

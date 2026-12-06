@@ -12,6 +12,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	"github.com/sergeyslonimsky/elara/internal/usecase/config"
 )
 
@@ -94,7 +95,7 @@ func putOp(namespace, path, value string) config.KVOp {
 
 // prodKey is the single key path in namespace "prod".
 func prodKey(path string) domain.KeyRange {
-	return domain.SingleKeyRange(domain.KeyRef{Namespace: "prod", Path: path})
+	return domaintest.SingleKeyRange(domain.KeyRef{Namespace: "prod", Path: path})
 }
 
 // expectPut sets up the full dependency chain one Put inside a transaction
