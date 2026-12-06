@@ -79,6 +79,8 @@ const (
 //
 // The zero value is invalid: it holds no key and is confined to no namespace,
 // and storage refuses it. Build a range with SingleKeyRange or NewKeyRange.
+// A range is immutable: the constructors copy the bounds they are given, and
+// everything derived from them is computed once, there.
 type KeyRange struct {
 	kind keyRangeKind
 	// key is the single key (keyRangeSingle only).
@@ -88,6 +90,11 @@ type KeyRange struct {
 	start []byte
 	// end is the encoded upper bound, exclusive (keyRangeBounded only).
 	end []byte
+	// startRef and endRef are start and end decoded.
+	startRef, endRef KeyRef
+	// namespace is the namespace the range is confined to, when confined.
+	namespace string
+	confined  bool
 }
 
 // SingleKeyRange is the range holding only ref. The namespace must be
@@ -103,28 +110,41 @@ func SingleKeyRange(ref KeyRef) (KeyRange, error) {
 		return KeyRange{}, fmt.Errorf("%w: namespace %q", ErrInvalidKeyRange, ref.Namespace)
 	}
 
-	return KeyRange{kind: keyRangeSingle, key: decoded}, nil
+	return KeyRange{
+		kind:      keyRangeSingle,
+		key:       decoded,
+		startRef:  decoded,
+		namespace: decoded.Namespace,
+		confined:  true,
+	}, nil
 }
 
 // NewKeyRange is the multi-key range [start, end) over encoded keys. A nil
 // start starts before every key; a nil end leaves the range without an upper
-// bound. Any bound given must decode (DecodeKey).
+// bound. Any bound given must decode (DecodeKey). The bounds are copied.
 func NewKeyRange(start, end []byte) (KeyRange, error) {
+	r := KeyRange{kind: keyRangeUnbounded}
+
 	if start != nil {
-		if _, ok := DecodeKey(start); !ok {
+		ref, ok := DecodeKey(start)
+		if !ok {
 			return KeyRange{}, fmt.Errorf("%w: start %q", ErrInvalidKeyRange, start)
 		}
+
+		r.start, r.startRef = bytes.Clone(start), ref
 	}
 
-	if end == nil {
-		return KeyRange{kind: keyRangeUnbounded, start: start}, nil
+	if end != nil {
+		ref, ok := DecodeKey(end)
+		if !ok {
+			return KeyRange{}, fmt.Errorf("%w: end %q", ErrInvalidKeyRange, end)
+		}
+
+		r.kind, r.end, r.endRef = keyRangeBounded, bytes.Clone(end), ref
+		r.namespace, r.confined = confinedNamespace(r.start, r.startRef.Namespace, r.end)
 	}
 
-	if _, ok := DecodeKey(end); !ok {
-		return KeyRange{}, fmt.Errorf("%w: end %q", ErrInvalidKeyRange, end)
-	}
-
-	return KeyRange{kind: keyRangeBounded, start: start, end: end}, nil
+	return r, nil
 }
 
 // IsValid reports whether the range was built by a constructor.
@@ -158,29 +178,7 @@ func (r KeyRange) IsFull() bool {
 // '.' sort below '/'), or one ending past "/{ns}0". It also reports false for
 // an invalid range.
 func (r KeyRange) Namespace() (string, bool) {
-	switch r.kind {
-	case keyRangeSingle:
-		return r.key.Namespace, true
-	case keyRangeBounded:
-		start, ok := DecodeKey(r.start)
-		if !ok {
-			return "", false
-		}
-
-		ns := start.Namespace
-		inside := bytes.HasPrefix(r.start, []byte("/"+ns+"/"))
-		endsInside := bytes.Compare(r.end, []byte("/"+ns+"0")) <= 0
-
-		if !inside || !endsInside {
-			return "", false
-		}
-
-		return ns, true
-	case keyRangeInvalid, keyRangeUnbounded:
-		return "", false
-	default:
-		return "", false
-	}
+	return r.namespace, r.confined
 }
 
 // Contains reports whether ref lies in the range, in etcd byte order on its
@@ -206,27 +204,38 @@ func (r KeyRange) Contains(ref KeyRef) bool {
 	}
 }
 
+// Start and End are the decoded bounds, as hints for positioning a scan in
+// storage. Decoding loses information: a bare "/{ns}" and "/{ns}/" both decode
+// to (ns, "/"), though "/{ns}-x/…" lies between them. Never decide membership
+// or confinement from them; that is what Contains and Namespace are for.
+
 // Start returns the decoded lower bound: the key of a single-key range, the
 // zero KeyRef for a range starting before every key.
 func (r KeyRange) Start() KeyRef {
-	if r.kind == keyRangeSingle {
-		return r.key
-	}
-
-	ref, _ := DecodeKey(r.start)
-
-	return ref
+	return r.startRef
 }
 
 // End returns the decoded upper bound (exclusive), and false for a single
 // key, an unbounded range or an invalid one. The bound is decoded as it is:
 // the prefix end "/{ns}0" decodes to ({ns}0, "/").
 func (r KeyRange) End() (KeyRef, bool) {
-	if r.kind != keyRangeBounded {
-		return KeyRef{}, false
+	return r.endRef, r.kind == keyRangeBounded
+}
+
+// confinedNamespace reports the namespace ns a bounded range [start, end) is
+// confined to: start lies inside "/{ns}/" (startNS is its decoded namespace)
+// and end is no later than "/{ns}0", so every key between them is a key of ns.
+func confinedNamespace(start []byte, startNS string, end []byte) (string, bool) {
+	if start == nil {
+		return "", false
 	}
 
-	ref, _ := DecodeKey(r.end)
+	inside := bytes.HasPrefix(start, []byte("/"+startNS+"/"))
+	endsInside := bytes.Compare(end, []byte("/"+startNS+"0")) <= 0
 
-	return ref, true
+	if !inside || !endsInside {
+		return "", false
+	}
+
+	return startNS, true
 }
