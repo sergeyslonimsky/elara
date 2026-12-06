@@ -2,6 +2,8 @@ package config
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -20,6 +22,10 @@ import (
 // of the namespaces' key prefixes "/{ns}/", and within each namespace in path
 // order. The keys it visits are exactly those kr.Contains, in etcd key order,
 // whatever the range spans.
+
+// errCorruptMetaKey reports a meta key without the namespace separator, which
+// the namespace listing cannot step past.
+var errCorruptMetaKey = errors.New("meta key without namespace separator")
 
 // rangeVisitor is called for each key walkRange visits, with the raw storage
 // key and meta value. Returning stop ends the walk.
@@ -41,17 +47,22 @@ func walkRange(c bbolt.Cursor, kr domain.KeyRange, visit rangeVisitor) error {
 	}
 
 	if ns, confined := kr.Namespace(); confined {
-		_, err := walkNamespace(c, kr, ns, kr.Start().Path, visit)
+		_, err := walkNamespace(c, kr, ns, visit)
 
 		return err
 	}
 
-	for _, ns := range namespacesInEtcdOrder(c) {
+	namespaces, err := namespacesInEtcdOrder(c)
+	if err != nil {
+		return err
+	}
+
+	for _, ns := range namespaces {
 		if !namespaceMayIntersect(kr, ns) {
 			continue
 		}
 
-		stop, err := walkNamespace(c, kr, ns, "", visit)
+		stop, err := walkNamespace(c, kr, ns, visit)
 		if err != nil || stop {
 			return err
 		}
@@ -60,31 +71,28 @@ func walkRange(c bbolt.Cursor, kr domain.KeyRange, visit rangeVisitor) error {
 	return nil
 }
 
-// walkNamespace visits the keys of namespace ns that kr contains, from path
-// fromPath on. Within a namespace the contained keys are one contiguous run,
-// so the walk ends at the first key past it.
-func walkNamespace(
-	c bbolt.Cursor,
-	kr domain.KeyRange,
-	ns, fromPath string,
-	visit rangeVisitor,
-) (bool, error) {
+// walkNamespace visits the keys of namespace ns that kr contains. In the
+// namespace holding kr's start it seeks to the start path; in any later one it
+// starts at the first key. Either way every key from there on lies at or above
+// kr's start, so the first key kr does not contain lies past kr's end — as do
+// all keys after it, in this namespace and in every later one. The walk then
+// stops altogether (stop == true): reading on would cost a scan of the rest of
+// the namespace for nothing.
+func walkNamespace(c bbolt.Cursor, kr domain.KeyRange, ns string, visit rangeVisitor) (bool, error) {
+	fromPath := ""
+	if start := kr.Start(); start.Namespace == ns {
+		fromPath = start.Path
+	}
+
 	prefix := configKey(ns, "")
-	inRun := false
 
 	for k, v := c.Seek(configKey(ns, fromPath)); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
 		_, path := parseConfigKey(k)
 		ref := domain.KeyRef{Namespace: ns, Path: path}
 
 		if !kr.Contains(ref) {
-			if inRun {
-				return false, nil
-			}
-
-			continue
+			return true, nil
 		}
-
-		inRun = true
 
 		stop, err := visit(k, v, ref)
 		if err != nil || stop {
@@ -99,19 +107,27 @@ func walkNamespace(
 // keys sort in etcd: by "/{ns}/". It jumps the cursor from one namespace to
 // the next instead of reading every key: ns + 0x01 sorts after every key of ns
 // and before the keys of any longer namespace.
-func namespacesInEtcdOrder(c bbolt.Cursor) []string {
+func namespacesInEtcdOrder(c bbolt.Cursor) ([]string, error) {
 	var namespaces []string
 
-	for k, _ := c.First(); k != nil; k, _ = c.Seek([]byte(namespaces[len(namespaces)-1] + "\x01")) {
+	for k, _ := c.First(); k != nil; {
+		if bytes.IndexByte(k, keySep) <= 0 {
+			// A key without a namespace would seek to "\x01" and come back to
+			// itself forever.
+			return nil, fmt.Errorf("list namespaces: %w: %q", errCorruptMetaKey, k)
+		}
+
 		ns, _ := parseConfigKey(k)
 		namespaces = append(namespaces, ns)
+
+		k, _ = c.Seek([]byte(ns + "\x01"))
 	}
 
 	slices.SortFunc(namespaces, func(a, b string) int {
 		return strings.Compare(a+"/", b+"/")
 	})
 
-	return namespaces
+	return namespaces, nil
 }
 
 // namespaceMayIntersect reports whether kr may hold a key of ns, so that a
