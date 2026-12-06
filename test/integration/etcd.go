@@ -57,11 +57,10 @@ func (s *Suite) startEtcdServer(t *testing.T, authEnabled bool) string {
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	opts := []coregrpc.Option{coregrpc.WithListener(listener)}
-
-	if authEnabled {
-		opts = append(opts, service.EtcdAuthOptions(s.Adapters, false)...)
-	}
+	opts := append(
+		[]coregrpc.Option{coregrpc.WithListener(listener)},
+		service.EtcdAuthOptions(s.Adapters, authEnabled, false)...,
+	)
 
 	grpcServer := coregrpc.NewServer(coregrpc.Config{}, opts...)
 	service.EtcdRoutes(grpcServer, handlers)

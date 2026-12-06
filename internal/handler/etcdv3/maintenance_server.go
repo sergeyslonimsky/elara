@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
+
+	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
 //go:generate mockgen -destination=mocks/mock_maintenance.go -package=etcdv3_mock . MaintenanceRepo
@@ -16,17 +18,22 @@ type MaintenanceRepo interface {
 type MaintenanceServer struct {
 	etcdserverpb.UnimplementedMaintenanceServer
 
-	repo MaintenanceRepo
+	repo  MaintenanceRepo
+	authz Authorizer
 }
 
-func NewMaintenanceServer(repo MaintenanceRepo) *MaintenanceServer {
-	return &MaintenanceServer{repo: repo}
+func NewMaintenanceServer(repo MaintenanceRepo, authz Authorizer) *MaintenanceServer {
+	return &MaintenanceServer{repo: repo, authz: authz}
 }
 
 func (s *MaintenanceServer) Status(
 	ctx context.Context,
 	_ *etcdserverpb.StatusRequest,
 ) (*etcdserverpb.StatusResponse, error) {
+	if err := authorizeOperation(ctx, s.authz, domain.EtcdOpMaintenanceStatus); err != nil {
+		return nil, err
+	}
+
 	rev, _ := s.repo.CurrentRevisionValue(ctx)
 
 	return &etcdserverpb.StatusResponse{
@@ -43,6 +50,10 @@ func (s *MaintenanceServer) Alarm(
 	ctx context.Context,
 	_ *etcdserverpb.AlarmRequest,
 ) (*etcdserverpb.AlarmResponse, error) {
+	if err := authorizeOperation(ctx, s.authz, domain.EtcdOpMaintenanceAlarm); err != nil {
+		return nil, err
+	}
+
 	rev, _ := s.repo.CurrentRevisionValue(ctx)
 
 	return &etcdserverpb.AlarmResponse{Header: newHeader(rev)}, nil

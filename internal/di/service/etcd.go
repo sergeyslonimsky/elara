@@ -7,6 +7,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
 	etcdinterceptor "github.com/sergeyslonimsky/elara/internal/handler/etcdv3/interceptor"
+	"github.com/sergeyslonimsky/elara/internal/service/authz/etcdauthz"
 	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 	grpctransport "github.com/sergeyslonimsky/elara/internal/transport/grpc"
 )
@@ -28,7 +29,7 @@ type EtcdHandlers struct {
 // authEnabled mirrors client.auth.enabled: when off, Auth.Authenticate answers
 // "auth not enabled" so credential-configured clients still connect.
 func NewEtcdHandlers(adapters *Adapters, services *Services, authEnabled bool) *EtcdHandlers {
-	authz := tokenscope.New()
+	authz := etcdauthz.New(tokenscope.New())
 
 	// WatchServer integrates with the connected-clients monitor: each create/cancel
 	// adjusts the active-watches counter on the originating connection. The conn
@@ -40,16 +41,28 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, authEnabled bool) *
 		Auth:        etcdv3.NewAuthServer(services.Token, authEnabled),
 		KV:          etcdv3.NewKVServer(services.Config, authz),
 		Watch:       watchServer,
-		Maintenance: etcdv3.NewMaintenanceServer(adapters.ConfigRepo),
-		Cluster:     etcdv3.NewClusterServer(adapters.ConfigRepo),
+		Maintenance: etcdv3.NewMaintenanceServer(adapters.ConfigRepo, authz),
+		Cluster:     etcdv3.NewClusterServer(adapters.ConfigRepo, authz),
 		Lease:       etcdv3.NewLeaseServer(services.Lease, adapters.ConfigRepo, authz),
 	}
 }
 
-// EtcdAuthOptions returns the gRPC server options that install the etcd
-// token interceptor. With skipPermissions the interceptor injects bypass
-// claims instead of rejecting unauthenticated calls.
-func EtcdAuthOptions(adapters *Adapters, skipPermissions bool) []coregrpc.Option {
+// EtcdAuthOptions returns the gRPC server options that put a principal on
+// every etcd request. With authentication on (or permissions skipped) that is
+// the token interceptor; with skipPermissions it admits a request without a
+// usable token as the bypass principal instead of rejecting it. With
+// authentication off every request is the auth-disabled principal. Either way
+// a handler never sees a request without one.
+func EtcdAuthOptions(adapters *Adapters, authEnabled, skipPermissions bool) []coregrpc.Option {
+	if !authEnabled && !skipPermissions {
+		ai := etcdinterceptor.NewAuthDisabledInterceptor()
+
+		return []coregrpc.Option{
+			coregrpc.WithUnaryInterceptor(ai.Unary()),
+			coregrpc.WithStreamInterceptor(ai.Stream()),
+		}
+	}
+
 	ti := etcdinterceptor.NewTokenInterceptor(
 		adapters.AuthTokens,
 		etcdinterceptor.WithTokenSkipPermissions(skipPermissions),

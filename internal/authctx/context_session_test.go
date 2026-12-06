@@ -71,11 +71,11 @@ func TestAuthInfoFromContext(t *testing.T) {
 	t.Run("from principal fallback", func(t *testing.T) {
 		t.Parallel()
 
-		principal := &auth2.Principal{
-			Kind:     auth2.PrincipalServiceToken,
-			Name:     "Bob",
-			IssuedBy: "bob@example.com",
-			Scope: auth2.Scope{
+		principal := &domain.Principal{
+			Kind: domain.PrincipalServiceToken,
+			Token: &domain.TokenGrant{
+				Name:       "Bob",
+				IssuedBy:   "bob@example.com",
 				Namespaces: []string{"ns1"},
 				Role:       domain.RoleReader,
 			},
@@ -85,12 +85,18 @@ func TestAuthInfoFromContext(t *testing.T) {
 		got, err := auth2.AuthInfoFromContext(ctx)
 
 		require.NoError(t, err)
-		assert.Equal(t, domain.AuthInfo{
-			Email:      "bob@example.com",
-			Name:       "Bob",
-			Namespaces: []string{"ns1"},
-			Role:       "reader",
-		}, got)
+		assert.Equal(t, domain.AuthInfo{Email: "bob@example.com", Name: "Bob"}, got)
+	})
+
+	t.Run("principal without a token grant returns unauthorized", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := auth2.WithPrincipal(t.Context(), &domain.Principal{Kind: domain.PrincipalAuthDisabled})
+
+		got, err := auth2.AuthInfoFromContext(ctx)
+
+		require.ErrorIs(t, err, domain.ErrUnauthorized)
+		assert.Equal(t, domain.AuthInfo{}, got)
 	})
 
 	t.Run("no session and no principal returns unauthorized", func(t *testing.T) {
@@ -107,7 +113,10 @@ func TestAuthInfoFromContext(t *testing.T) {
 
 		user := &domain.User{ID: userID, Email: "alice@example.com", DisplayName: "Alice"}
 		ctx := auth2.WithSession(t.Context(), &domain.Session{ID: "sess-1"}, user)
-		ctx = auth2.WithPrincipal(ctx, &auth2.Principal{IssuedBy: "bob@example.com", Name: "Bob"})
+		ctx = auth2.WithPrincipal(ctx, &domain.Principal{
+			Kind:  domain.PrincipalServiceToken,
+			Token: &domain.TokenGrant{IssuedBy: "bob@example.com", Name: "Bob"},
+		})
 
 		got, err := auth2.AuthInfoFromContext(ctx)
 

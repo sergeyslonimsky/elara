@@ -23,9 +23,9 @@ func TestMaintenance_Status(t *testing.T) {
 	t.Parallel()
 
 	r := &stubRepo{rev: 42}
-	m := NewMaintenanceServer(r)
+	m := NewMaintenanceServer(r, prodAuthz())
 
-	resp, err := m.Status(context.Background(), &etcdserverpb.StatusRequest{})
+	resp, err := m.Status(authDisabledCtx(t), &etcdserverpb.StatusRequest{})
 	require.NoError(t, err)
 
 	assert.Equal(t, etcdVersion, resp.GetVersion())
@@ -39,9 +39,9 @@ func TestMaintenance_Status(t *testing.T) {
 func TestMaintenance_Alarm_ReturnsEmpty(t *testing.T) {
 	t.Parallel()
 
-	m := NewMaintenanceServer(&stubRepo{rev: 7})
+	m := NewMaintenanceServer(&stubRepo{rev: 7}, prodAuthz())
 
-	resp, err := m.Alarm(context.Background(), &etcdserverpb.AlarmRequest{})
+	resp, err := m.Alarm(authDisabledCtx(t), &etcdserverpb.AlarmRequest{})
 	require.NoError(t, err)
 	require.NotNil(t, resp.GetHeader())
 	assert.Equal(t, int64(7), resp.GetHeader().GetRevision())
@@ -51,9 +51,9 @@ func TestMaintenance_Alarm_ReturnsEmpty(t *testing.T) {
 func TestCluster_MemberList(t *testing.T) {
 	t.Parallel()
 
-	c := NewClusterServer(&stubRepo{rev: 3})
+	c := NewClusterServer(&stubRepo{rev: 3}, prodAuthz())
 
-	resp, err := c.MemberList(context.Background(), &etcdserverpb.MemberListRequest{})
+	resp, err := c.MemberList(authDisabledCtx(t), &etcdserverpb.MemberListRequest{})
 	require.NoError(t, err)
 
 	require.Len(t, resp.GetMembers(), 1)

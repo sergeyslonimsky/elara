@@ -380,13 +380,9 @@ func (s *WatchServer) trackWatcher(
 }
 
 // readScope captures the caller's read scope for a watcher's per-event
-// re-check; nil when no caller was authenticated. The principal is the
-// stream's, fixed for its lifetime.
+// re-check. The principal is the stream's, fixed for its lifetime.
 func (s *WatchServer) readScope(ctx context.Context) func(namespace string) bool {
 	principal, _ := authctx.PrincipalFromContext(ctx)
-	if principal == nil {
-		return nil
-	}
 
 	return func(namespace string) bool {
 		return s.authz.AuthorizeNamespace(ctx, principal, namespace, domain.ActionRead) == nil

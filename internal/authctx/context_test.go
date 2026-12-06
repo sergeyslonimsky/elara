@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	auth2 "github.com/sergeyslonimsky/elara/internal/authctx"
+	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
 func TestWithPrincipal_And_PrincipalFromContext(t *testing.T) {
@@ -15,11 +16,11 @@ func TestWithPrincipal_And_PrincipalFromContext(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		principal *auth2.Principal
+		principal *domain.Principal
 	}{
 		{
 			name:      "with principal",
-			principal: &auth2.Principal{IssuedBy: "alice@example.com", Name: "Alice"},
+			principal: &domain.Principal{Kind: domain.PrincipalServiceToken, Token: &domain.TokenGrant{Name: "Alice"}},
 		},
 		{
 			name:      "nil principal",

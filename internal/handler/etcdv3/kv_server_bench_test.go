@@ -10,7 +10,6 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
-	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 	"github.com/sergeyslonimsky/elara/internal/service/schemavalidator"
 	"github.com/sergeyslonimsky/elara/internal/storage/bbolt"
 	configrepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/config"
@@ -328,7 +327,7 @@ func newBenchKVServerSync(b *testing.B, noSync bool) (*etcdv3.KVServer, context.
 
 	// A context carrying no principal is what the Authorizer treats as "auth
 	// disabled, allowed" — the interceptor is not part of what is measured.
-	return etcdv3.NewKVServer(usecase, tokenscope.New()), b.Context()
+	return etcdv3.NewKVServer(usecase, testAuthz()), b.Context()
 }
 
 // benchCASRequest builds the compare-and-swap request once. Txn does not

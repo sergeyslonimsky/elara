@@ -47,7 +47,9 @@ func (s *LeaseServer) LeaseGrant(
 	ctx context.Context,
 	req *etcdserverpb.LeaseGrantRequest,
 ) (*etcdserverpb.LeaseGrantResponse, error) {
-	if err := s.checkLeaseWriteAccess(ctx); err != nil {
+	// Granting is not scoped to a namespace — the keys are, and they are
+	// checked when they are written.
+	if err := authorizeOperation(ctx, s.authz, domain.EtcdOpLeaseGrant); err != nil {
 		return nil, err
 	}
 
@@ -67,6 +69,10 @@ func (s *LeaseServer) LeaseRevoke(
 	ctx context.Context,
 	req *etcdserverpb.LeaseRevokeRequest,
 ) (*etcdserverpb.LeaseRevokeResponse, error) {
+	if err := authorizeOperation(ctx, s.authz, domain.EtcdOpLeaseRevoke); err != nil {
+		return nil, err
+	}
+
 	if err := s.checkLeaseKeyAccess(ctx, req.GetID(), domain.ActionWrite); err != nil {
 		return nil, err
 	}
@@ -91,7 +97,7 @@ func (s *LeaseServer) LeaseRevoke(
 func (s *LeaseServer) LeaseKeepAlive(stream etcdserverpb.Lease_LeaseKeepAliveServer) error {
 	ctx := stream.Context()
 
-	if err := s.checkLeaseWriteAccess(ctx); err != nil {
+	if err := authorizeOperation(ctx, s.authz, domain.EtcdOpLeaseKeepAlive); err != nil {
 		return err
 	}
 
@@ -128,6 +134,10 @@ func (s *LeaseServer) LeaseTimeToLive(
 	ctx context.Context,
 	req *etcdserverpb.LeaseTimeToLiveRequest,
 ) (*etcdserverpb.LeaseTimeToLiveResponse, error) {
+	if err := authorizeOperation(ctx, s.authz, domain.EtcdOpLeaseTimeToLive); err != nil {
+		return nil, err
+	}
+
 	if req.GetKeys() {
 		if err := s.checkLeaseKeyAccess(ctx, req.GetID(), domain.ActionRead); err != nil {
 			return nil, err
@@ -168,6 +178,10 @@ func (s *LeaseServer) LeaseLeases(
 	ctx context.Context,
 	_ *etcdserverpb.LeaseLeasesRequest,
 ) (*etcdserverpb.LeaseLeasesResponse, error) {
+	if err := authorizeOperation(ctx, s.authz, domain.EtcdOpLeaseList); err != nil {
+		return nil, err
+	}
+
 	leases, err := s.usecase.List(ctx)
 	if err != nil {
 		return nil, toLeaseStatus(ctx, err, 0)
@@ -191,21 +205,11 @@ func (s *LeaseServer) LeaseLeases(
 // deletes them. Without this check a service token scoped to one namespace could
 // delete another's keys knowing nothing but a lease ID.
 //
-// A lease holding no keys is allowed through on the write-role check alone —
+// A lease holding no keys is allowed through on the operation check alone —
 // there is nothing to scope it by, and refusing would make a client unable to
 // revoke the lease it just created.
 func (s *LeaseServer) checkLeaseKeyAccess(ctx context.Context, id int64, action domain.Action) error {
-	// Without a principal every check passes; skip the key lookup altogether.
 	principal, _ := authctx.PrincipalFromContext(ctx)
-	if principal == nil {
-		return nil
-	}
-
-	if action == domain.ActionWrite {
-		if err := s.checkLeaseWriteAccess(ctx); err != nil {
-			return err
-		}
-	}
 
 	_, refs, err := s.usecase.TimeToLive(ctx, id, true)
 	if err != nil {
@@ -234,19 +238,6 @@ func (s *LeaseServer) currentRevision(ctx context.Context) int64 {
 	rev, _ := s.revision.CurrentRevisionValue(ctx)
 
 	return rev
-}
-
-// checkLeaseWriteAccess requires a caller that may write somewhere. Granting
-// and renewing are not scoped to a namespace — the keys are, and they are
-// checked when they are written.
-func (s *LeaseServer) checkLeaseWriteAccess(ctx context.Context) error {
-	principal, _ := authctx.PrincipalFromContext(ctx)
-
-	if err := s.authz.AuthorizeWriter(ctx, principal); err != nil {
-		return denied(ctx, err, "operation", "lease")
-	}
-
-	return nil
 }
 
 func keyRefsToWire(refs []domain.KeyRef) [][]byte {

@@ -17,7 +17,6 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
-	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 )
 
 // fakeLeaseUsecase is a hand-written stub, matching how the rest of this package
@@ -141,7 +140,7 @@ func liveLease(id int64, ttl, remaining time.Duration) *domain.Lease {
 }
 
 func newLeaseServer(uc *fakeLeaseUsecase) *etcdv3.LeaseServer {
-	return etcdv3.NewLeaseServer(uc, fakeRevisionRepo{rev: 42}, tokenscope.New())
+	return etcdv3.NewLeaseServer(uc, fakeRevisionRepo{rev: 42}, testAuthz())
 }
 
 func TestLeaseServer_LeaseGrant(t *testing.T) {

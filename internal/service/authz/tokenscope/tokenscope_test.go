@@ -5,24 +5,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 )
 
-func scoped(role domain.Role, namespaces ...string) *authctx.Principal {
-	return &authctx.Principal{
-		Kind:  authctx.PrincipalServiceToken,
-		Scope: authctx.Scope{Namespaces: namespaces, Role: role},
-	}
-}
-
-// bypass mirrors the principal the etcd interceptor injects under
-// dangerously.skip.permissions: wildcard scope with RoleAdmin.
-func bypass() *authctx.Principal {
-	return &authctx.Principal{
-		Kind:  authctx.PrincipalBypass,
-		Scope: authctx.Scope{Namespaces: []string{"*"}, Role: domain.RoleAdmin},
+func scoped(role domain.Role, namespaces ...string) *domain.Principal {
+	return &domain.Principal{
+		Kind:  domain.PrincipalServiceToken,
+		Token: &domain.TokenGrant{Namespaces: namespaces, Role: role},
 	}
 }
 
@@ -45,7 +35,7 @@ func TestAuthorizer_AuthorizeRange(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		principal *authctx.Principal
+		principal *domain.Principal
 		keys      domain.KeyRange
 		action    domain.Action
 		errIs     error
@@ -116,24 +106,16 @@ func TestAuthorizer_AuthorizeRange(t *testing.T) {
 			errIs:     domain.ErrForbidden,
 		},
 		{
-			name:   "nil principal single key",
+			name:   "nil principal single key refused",
 			keys:   singleKey,
-			action: domain.ActionWrite,
+			action: domain.ActionRead,
+			errIs:  domain.ErrForbidden,
 		},
 		{
-			name:   "nil principal bounded range",
-			keys:   withinNS,
-			action: domain.ActionWrite,
-		},
-		{
-			name:   "nil principal scan all",
-			keys:   scanAll,
-			action: domain.ActionWrite,
-		},
-		{
-			name:   "nil principal cross namespace range",
+			name:   "nil principal cross namespace range refused",
 			keys:   crossNS,
-			action: domain.ActionWrite,
+			action: domain.ActionRead,
+			errIs:  domain.ErrForbidden,
 		},
 		{
 			name:      "full keyspace with wildcard reader read",
@@ -162,21 +144,25 @@ func TestAuthorizer_AuthorizeRange(t *testing.T) {
 			errIs:     domain.ErrForbidden,
 		},
 		{
-			name:   "nil principal full keyspace",
-			keys:   fullKeySpan,
-			action: domain.ActionWrite,
-		},
-		{
-			name:      "bypass principal writes full keyspace",
-			principal: bypass(),
-			keys:      fullKeySpan,
-			action:    domain.ActionWrite,
-		},
-		{
-			name:      "bypass principal writes single key",
-			principal: bypass(),
+			name:      "bypass principal refused: not a token",
+			principal: &domain.Principal{Kind: domain.PrincipalBypass},
 			keys:      singleKey,
-			action:    domain.ActionWrite,
+			action:    domain.ActionRead,
+			errIs:     domain.ErrForbidden,
+		},
+		{
+			name:      "auth-disabled principal refused: not a token",
+			principal: &domain.Principal{Kind: domain.PrincipalAuthDisabled},
+			keys:      fullKeySpan,
+			action:    domain.ActionRead,
+			errIs:     domain.ErrForbidden,
+		},
+		{
+			name:      "service-token kind without a grant refused",
+			principal: &domain.Principal{Kind: domain.PrincipalServiceToken},
+			keys:      singleKey,
+			action:    domain.ActionRead,
+			errIs:     domain.ErrForbidden,
 		},
 		{
 			name:      "token with admin role cannot write",
@@ -209,22 +195,26 @@ func TestAuthorizer_AuthorizeNamespaceAndWriter(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		principal    *authctx.Principal
+		principal    *domain.Principal
 		namespace    string
 		action       domain.Action
 		namespaceErr error
 		writerErr    error
 	}{
 		{
-			name:      "nil principal",
-			namespace: "ns",
-			action:    domain.ActionWrite,
+			name:         "nil principal refused",
+			namespace:    "ns",
+			action:       domain.ActionRead,
+			namespaceErr: domain.ErrForbidden,
+			writerErr:    domain.ErrForbidden,
 		},
 		{
-			name:      "bypass principal",
-			principal: bypass(),
-			namespace: "ns",
-			action:    domain.ActionWrite,
+			name:         "bypass principal refused: not a token",
+			principal:    &domain.Principal{Kind: domain.PrincipalBypass},
+			namespace:    "ns",
+			action:       domain.ActionRead,
+			namespaceErr: domain.ErrForbidden,
+			writerErr:    domain.ErrForbidden,
 		},
 		{
 			name:      "writer in scope",
@@ -270,12 +260,76 @@ func TestAuthorizer_AuthorizeNamespaceAndWriter(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			err = authz.AuthorizeWriter(t.Context(), tt.principal)
+			err = authz.AuthorizeOperation(t.Context(), tt.principal, domain.EtcdOpLeaseGrant)
 			if tt.writerErr != nil {
 				require.ErrorIs(t, err, tt.writerErr)
 			} else {
 				require.NoError(t, err)
 			}
+		})
+	}
+}
+
+func TestAuthorizer_AuthorizeOperation(t *testing.T) {
+	t.Parallel()
+
+	writer := scoped(domain.RoleWriter, "ns")
+	reader := scoped(domain.RoleReader, "*")
+
+	tests := []struct {
+		name      string
+		principal *domain.Principal
+		op        domain.EtcdOperation
+		errIs     error
+	}{
+		{name: "writer grants a lease", principal: writer, op: domain.EtcdOpLeaseGrant},
+		{name: "writer keeps a lease alive", principal: writer, op: domain.EtcdOpLeaseKeepAlive},
+		{name: "writer revokes a lease", principal: writer, op: domain.EtcdOpLeaseRevoke},
+		{
+			name: "reader may not grant", principal: reader, op: domain.EtcdOpLeaseGrant,
+			errIs: domain.ErrForbidden,
+		},
+		{
+			name: "reader may not keep alive", principal: reader, op: domain.EtcdOpLeaseKeepAlive,
+			errIs: domain.ErrForbidden,
+		},
+		{
+			name: "reader may not revoke", principal: reader, op: domain.EtcdOpLeaseRevoke,
+			errIs: domain.ErrForbidden,
+		},
+		{name: "reader reads a lease TTL", principal: reader, op: domain.EtcdOpLeaseTimeToLive},
+		{name: "reader lists leases", principal: reader, op: domain.EtcdOpLeaseList},
+		{name: "reader compacts", principal: reader, op: domain.EtcdOpCompact},
+		{name: "reader reads status", principal: reader, op: domain.EtcdOpMaintenanceStatus},
+		{name: "reader reads alarms", principal: reader, op: domain.EtcdOpMaintenanceAlarm},
+		{name: "reader lists members", principal: reader, op: domain.EtcdOpMemberList},
+		{
+			name: "wildcard writer may not snapshot", principal: scoped(domain.RoleWriter, "*"),
+			op: domain.EtcdOpSnapshot, errIs: domain.ErrForbidden,
+		},
+		{
+			name: "unknown operation refused", principal: writer, op: domain.EtcdOperation("defrag"),
+			errIs: domain.ErrForbidden,
+		},
+		{
+			name: "non-token principal refused", principal: &domain.Principal{Kind: domain.PrincipalAuthDisabled},
+			op: domain.EtcdOpMemberList, errIs: domain.ErrForbidden,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tokenscope.New().AuthorizeOperation(t.Context(), tt.principal, tt.op)
+
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
+
+				return
+			}
+
+			require.NoError(t, err)
 		})
 	}
 }

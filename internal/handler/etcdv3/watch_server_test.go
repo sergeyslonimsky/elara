@@ -20,7 +20,6 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
-	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 )
 
 // -----------------------------------------------------------------------------
@@ -328,7 +327,7 @@ func TestWatchServer_Create_SendsCreatedAck(t *testing.T) {
 
 	repo := &fakeWatchRepo{rev: 3}
 	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stream := newFakeStream(ctx)
@@ -356,7 +355,7 @@ func TestWatchServer_RealtimeEvent_Delivered(t *testing.T) {
 
 	repo := &fakeWatchRepo{rev: 0}
 	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stream := newFakeStream(ctx)
@@ -406,7 +405,7 @@ func TestWatchServer_FiltersByNamespace(t *testing.T) {
 
 	repo := &fakeWatchRepo{rev: 0}
 	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stream := newFakeStream(ctx)
@@ -448,7 +447,7 @@ func TestWatchServer_FiltersByExactPathSingleKey(t *testing.T) {
 	// Single-key watch should NOT fire on sibling keys.
 	repo := &fakeWatchRepo{rev: 0}
 	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stream := newFakeStream(ctx)
@@ -513,7 +512,7 @@ func TestWatchServer_HistoricalReplay(t *testing.T) {
 		},
 	}
 	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stream := newFakeStream(ctx)
@@ -550,7 +549,7 @@ func TestWatchServer_HistoricalReplay_DeletesPublished(t *testing.T) {
 			{Revision: 2, Type: domain.EventTypeDeleted, Path: "/foo", Namespace: "default"},
 		},
 	}
-	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{}, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{}, testAuthz())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stream := newFakeStream(ctx)
@@ -597,7 +596,7 @@ func TestWatchServer_HistoricalDedupesWithRealtime(t *testing.T) {
 		},
 	}
 	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stream := newFakeStream(ctx)
@@ -640,7 +639,7 @@ func TestWatchServer_Cancel_StopsWatch(t *testing.T) {
 
 	repo := &fakeWatchRepo{rev: 0}
 	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 	ctx := t.Context()
 
@@ -686,7 +685,7 @@ func TestWatchServer_Progress(t *testing.T) {
 	t.Parallel()
 
 	repo := &fakeWatchRepo{rev: 9}
-	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{}, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{}, testAuthz())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stream := newFakeStream(ctx)
@@ -713,7 +712,7 @@ func TestWatchServer_StreamEOF_CleansUpSubscriptions(t *testing.T) {
 
 	repo := &fakeWatchRepo{rev: 0}
 	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 	ctx := t.Context()
 
@@ -752,7 +751,7 @@ func TestWatchServer_CreateRejected(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		claims     *authctx.Principal
+		claims     *domain.Principal
 		revErr     error
 		req        *etcdserverpb.WatchCreateRequest
 		wantRev    int64
@@ -821,7 +820,7 @@ func TestWatchServer_CreateRejected(t *testing.T) {
 			repo := &fakeWatchRepo{rev: 7, revErr: tt.revErr}
 			pub := &fakeWatchPublisher{}
 			tr := newFakeWatchTracker()
-			ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New()).
+			ws := etcdv3.NewWatchServer(repo, pub, testAuthz()).
 				WithTracker(tr, func(context.Context) string { return "conn-1" })
 
 			ctx := t.Context()
@@ -901,7 +900,7 @@ func TestWatchServer_CreateRejected_KeepsRunningWatcher(t *testing.T) {
 
 			repo := &fakeWatchRepo{rev: 0}
 			pub := &fakeWatchPublisher{}
-			ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+			ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 			ctx := authctx.WithPrincipal(t.Context(), scoped([]string{"prod"}, ""))
 			stream := newFakeStream(ctx)
@@ -953,7 +952,7 @@ func TestWatchServer_Create_AllowedForScanAllWithWildcardToken(t *testing.T) {
 
 	repo := &fakeWatchRepo{rev: 3}
 	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 	ctx, cancel := context.WithCancel(
 		authctx.WithPrincipal(context.Background(), scoped([]string{"*"}, "")),
@@ -996,7 +995,7 @@ func TestWatchServer_Create_AllowedForScanAllWithNilClaims(t *testing.T) {
 
 	repo := &fakeWatchRepo{rev: 3}
 	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stream := newFakeStream(ctx)
@@ -1025,7 +1024,7 @@ func TestWatchServer_Create_AllowedForNamespacePrefixWithScopedToken(t *testing.
 
 	repo := &fakeWatchRepo{rev: 3}
 	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 	ctx, cancel := context.WithCancel(
 		authctx.WithPrincipal(t.Context(), scoped([]string{"ns"}, "")),
@@ -1077,7 +1076,7 @@ func TestWatchServer_MultipleWatchers_DistinctIDs(t *testing.T) {
 
 	repo := &fakeWatchRepo{rev: 0}
 	pub := &fakeWatchPublisher{}
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 	ctx := t.Context()
 
@@ -1161,7 +1160,7 @@ func TestWatchServer_Tracker_IncOnCreateDecOnCancel(t *testing.T) {
 	repo := &fakeWatchRepo{rev: 0}
 	pub := &fakeWatchPublisher{}
 	tr := newFakeWatchTracker()
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New()).WithTracker(tr, func(ctx context.Context) string {
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz()).WithTracker(tr, func(ctx context.Context) string {
 		v, _ := ctx.Value(connIDKeyForTest).(string)
 
 		return v
@@ -1232,7 +1231,7 @@ func TestWatchServer_Tracker_PassesWatchDetail(t *testing.T) {
 	repo := &fakeWatchRepo{rev: 0}
 	pub := &fakeWatchPublisher{}
 	tr := newFakeWatchTracker()
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New()).WithTracker(tr, func(ctx context.Context) string {
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz()).WithTracker(tr, func(ctx context.Context) string {
 		v, _ := ctx.Value(connIDKeyForTest).(string)
 
 		return v
@@ -1292,7 +1291,7 @@ func TestWatchServer_Tracker_NoConnID_NoTracking(t *testing.T) {
 	pub := &fakeWatchPublisher{}
 	tr := newFakeWatchTracker()
 	// extractor returns "" → no tracking
-	ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New()).
+	ws := etcdv3.NewWatchServer(repo, pub, testAuthz()).
 		WithTracker(tr, func(context.Context) string { return "" })
 
 	ctx := t.Context()
@@ -1318,7 +1317,7 @@ func TestWatchServer_ReplayError_IsTolerated(t *testing.T) {
 	t.Parallel()
 
 	repo := &fakeWatchRepo{rev: 5, listErr: errors.New("db unavailable")}
-	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{}, tokenscope.New())
+	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{}, testAuthz())
 
 	ctx := t.Context()
 
@@ -1420,7 +1419,7 @@ func TestWatchServer_Filters(t *testing.T) {
 				},
 			}
 			pub := &fakeWatchPublisher{}
-			ws := etcdv3.NewWatchServer(repo, pub, tokenscope.New())
+			ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
 			ctx, cancel := context.WithCancel(t.Context())
 			stream := newFakeStream(ctx)

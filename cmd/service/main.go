@@ -309,9 +309,10 @@ func etcdServerOptions(
 		opts = append(opts, coregrpc.WithOtel())
 	}
 
-	if cfg.Client.Auth.Enabled || cfg.DangerouslySkipPermissions {
-		opts = append(opts, service.EtcdAuthOptions(adapters, cfg.DangerouslySkipPermissions)...)
-	}
+	opts = append(
+		opts,
+		service.EtcdAuthOptions(adapters, cfg.Client.Auth.Enabled, cfg.DangerouslySkipPermissions)...,
+	)
 
 	return opts
 }
