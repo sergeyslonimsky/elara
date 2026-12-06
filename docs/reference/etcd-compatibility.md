@@ -35,7 +35,7 @@ underlying domain fields this maps to.
 
 | RPC | Support | Notes |
 |---|---|---|
-| `Watch` | ✅ Full | Bidirectional streaming, `CreateRequest`/`CancelRequest`, `StartRevision` for resumable watches (history replay then live), `PrevKv`, `filters` (`NOPUT`/`NODELETE`, applied to replayed and live events). See [Watch & Revisions](../concepts/watch-revisions.md). |
+| `Watch` | ✅ Full | Bidirectional streaming, `CreateRequest`/`CancelRequest`, `StartRevision` for resumable watches (history replay then live), `PrevKv`, `filters` (`NOPUT`/`NODELETE`, applied to replayed and live events). A create request that is refused (out-of-scope key range, undecodable key) cancels only that watch, as etcd does — `Created` + `Canceled` with the error as `CancelReason` — and the stream with every other watch on it stays up. See [Watch & Revisions](../concepts/watch-revisions.md). |
 
 ### Maintenance (`maintenance_server.go`)
 
