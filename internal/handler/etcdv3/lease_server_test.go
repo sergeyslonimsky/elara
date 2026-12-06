@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
+	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -159,13 +160,13 @@ func TestLeaseServer_LeaseGrant(t *testing.T) {
 		assert.Equal(t, 30*time.Second, uc.grantTTL, "seconds on the wire become a Duration inland")
 	})
 
-	t.Run("a taken id is FailedPrecondition, as in etcd", func(t *testing.T) {
+	t.Run("a taken id is etcd's canonical lease-exists error", func(t *testing.T) {
 		t.Parallel()
 
 		srv := newLeaseServer(&fakeLeaseUsecase{grantErr: domain.ErrLeaseExists})
 
 		_, err := srv.LeaseGrant(t.Context(), &etcdserverpb.LeaseGrantRequest{ID: 7, TTL: 30})
-		assert.Equal(t, codes.FailedPrecondition, status.Code(err))
+		require.ErrorIs(t, err, rpctypes.ErrGRPCLeaseExist)
 	})
 
 	t.Run("an invalid ttl is OutOfRange", func(t *testing.T) {
@@ -187,7 +188,7 @@ func TestLeaseServer_LeaseGrant(t *testing.T) {
 		})
 
 		_, err := srv.LeaseGrant(ctx, &etcdserverpb.LeaseGrantRequest{TTL: 30})
-		assert.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.ErrorIs(t, err, rpctypes.ErrGRPCPermissionDenied)
 	})
 }
 
@@ -269,7 +270,7 @@ func TestLeaseServer_LeaseRevoke(t *testing.T) {
 		assert.Equal(t, []int64{7}, uc.revoked)
 	})
 
-	t.Run("an unknown lease is NotFound", func(t *testing.T) {
+	t.Run("an unknown lease is etcd's canonical lease-not-found error", func(t *testing.T) {
 		t.Parallel()
 
 		srv := newLeaseServer(&fakeLeaseUsecase{
@@ -278,7 +279,7 @@ func TestLeaseServer_LeaseRevoke(t *testing.T) {
 		})
 
 		_, err := srv.LeaseRevoke(t.Context(), &etcdserverpb.LeaseRevokeRequest{ID: 7})
-		assert.Equal(t, codes.NotFound, status.Code(err))
+		require.ErrorIs(t, err, rpctypes.ErrGRPCLeaseNotFound)
 	})
 
 	t.Run("a token cannot revoke a lease holding another namespace's keys", func(t *testing.T) {
@@ -297,7 +298,7 @@ func TestLeaseServer_LeaseRevoke(t *testing.T) {
 		})
 
 		_, err := srv.LeaseRevoke(ctx, &etcdserverpb.LeaseRevokeRequest{ID: 7})
-		assert.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.ErrorIs(t, err, rpctypes.ErrGRPCPermissionDenied)
 		assert.Empty(t, uc.revoked, "the revoke must not reach the usecase")
 	})
 

@@ -28,7 +28,7 @@ func TestTokenInterceptor_SkipPermissions(t *testing.T) {
 		tokens   []*domain.Token
 	}{
 		{
-			name:     "missing authorization header",
+			name:     "no credentials",
 			buildCtx: func(ctx context.Context) context.Context { return ctx },
 		},
 		{

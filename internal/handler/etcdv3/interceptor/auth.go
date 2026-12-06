@@ -147,9 +147,12 @@ func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, e
 
 //nolint:wrapcheck // gRPC status errors are terminal; wrapping corrupts the status code
 func extractRawToken(ctx context.Context) (string, error) {
+	// No credentials at all is what etcd answers with ErrGRPCUserEmpty; clientv3
+	// reacts to it by re-running Authenticate when it holds a user and password.
+	// A malformed Bearer header is Elara-only and has no etcd equivalent.
 	md, ok := metadata.FromIncomingContext(ctx)
 	if !ok {
-		return "", status.Error(codes.Unauthenticated, "missing authorization header")
+		return "", rpctypes.ErrGRPCUserEmpty
 	}
 
 	if values := md.Get(rpctypes.TokenFieldNameGRPC); len(values) > 0 && values[0] != "" {
@@ -162,7 +165,7 @@ func extractRawToken(ctx context.Context) (string, error) {
 
 	values := md.Get(authorizationHeader)
 	if len(values) == 0 {
-		return "", status.Error(codes.Unauthenticated, "missing authorization header")
+		return "", rpctypes.ErrGRPCUserEmpty
 	}
 
 	authHeader := values[0]

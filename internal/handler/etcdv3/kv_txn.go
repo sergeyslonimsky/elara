@@ -54,7 +54,7 @@ func (s *KVServer) checkTxnAccess(ctx context.Context, in configuc.KVTxnInput) e
 	claims, _ := authctx.ClaimsFromContext(ctx)
 
 	for _, cmp := range in.Compare {
-		if err := checkRangeAccess(claims, cmp.StartNS, cmp.EndNS, domain.ActionRead); err != nil {
+		if err := checkRangeAccess(ctx, claims, cmp.StartNS, cmp.EndNS, domain.ActionRead); err != nil {
 			return err
 		}
 	}
@@ -72,11 +72,12 @@ func (s *KVServer) checkOpsAccess(ctx context.Context, claims *authctx.Claims, o
 
 		switch op.Kind {
 		case configuc.KVOpRange:
-			err = checkRangeAccess(claims, op.Range.StartNS, op.Range.EndNS, domain.ActionRead)
+			err = checkRangeAccess(ctx, claims, op.Range.StartNS, op.Range.EndNS, domain.ActionRead)
 		case configuc.KVOpPut:
 			err = s.checkAccess(ctx, op.Put.Namespace, domain.ActionWrite)
 		case configuc.KVOpDeleteRange:
 			err = checkRangeAccess(
+				ctx,
 				claims,
 				op.DeleteRange.StartNS,
 				op.DeleteRange.EndNS,
@@ -234,11 +235,7 @@ func txnOp(op *etcdserverpb.RequestOp) (configuc.KVOp, error) {
 func txnRangeOp(req *etcdserverpb.RangeRequest) (configuc.KVOp, error) {
 	startNS, startPath, endNS, endPath, ok := SplitRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
-		return configuc.KVOp{}, status.Errorf(
-			codes.InvalidArgument,
-			"invalid key encoding: %q",
-			string(req.GetKey()),
-		)
+		return configuc.KVOp{}, invalidKey(req.GetKey())
 	}
 
 	return configuc.KVOp{
@@ -256,11 +253,7 @@ func txnRangeOp(req *etcdserverpb.RangeRequest) (configuc.KVOp, error) {
 func txnPutOp(req *etcdserverpb.PutRequest) (configuc.KVOp, error) {
 	namespace, path, ok := SplitKey(req.GetKey())
 	if !ok {
-		return configuc.KVOp{}, status.Errorf(
-			codes.InvalidArgument,
-			"invalid key encoding: %q",
-			string(req.GetKey()),
-		)
+		return configuc.KVOp{}, invalidKey(req.GetKey())
 	}
 
 	if req.GetIgnoreValue() {
@@ -281,11 +274,7 @@ func txnPutOp(req *etcdserverpb.PutRequest) (configuc.KVOp, error) {
 func txnDeleteRangeOp(req *etcdserverpb.DeleteRangeRequest) (configuc.KVOp, error) {
 	startNS, startPath, endNS, endPath, ok := SplitRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
-		return configuc.KVOp{}, status.Errorf(
-			codes.InvalidArgument,
-			"invalid key encoding: %q",
-			string(req.GetKey()),
-		)
+		return configuc.KVOp{}, invalidKey(req.GetKey())
 	}
 
 	return configuc.KVOp{

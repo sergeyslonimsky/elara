@@ -71,15 +71,11 @@ func (s *KVServer) Range(
 ) (*etcdserverpb.RangeResponse, error) {
 	startNS, startPath, endNS, endPath, ok := SplitRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
-		return nil, status.Errorf(
-			codes.InvalidArgument,
-			"invalid key encoding: %q",
-			string(req.GetKey()),
-		)
+		return nil, invalidKey(req.GetKey())
 	}
 
 	claims, _ := authctx.ClaimsFromContext(ctx)
-	if err := checkRangeAccess(claims, startNS, endNS, domain.ActionRead); err != nil {
+	if err := checkRangeAccess(ctx, claims, startNS, endNS, domain.ActionRead); err != nil {
 		return nil, err
 	}
 
@@ -148,11 +144,7 @@ func (s *KVServer) Put(
 ) (*etcdserverpb.PutResponse, error) {
 	namespace, path, ok := SplitKey(req.GetKey())
 	if !ok {
-		return nil, status.Errorf(
-			codes.InvalidArgument,
-			"invalid key encoding: %q",
-			string(req.GetKey()),
-		)
+		return nil, invalidKey(req.GetKey())
 	}
 
 	if err := s.checkAccess(ctx, namespace, domain.ActionWrite); err != nil {
@@ -187,15 +179,11 @@ func (s *KVServer) DeleteRange(
 ) (*etcdserverpb.DeleteRangeResponse, error) {
 	startNS, startPath, endNS, endPath, ok := SplitRange(req.GetKey(), req.GetRangeEnd())
 	if !ok {
-		return nil, status.Errorf(
-			codes.InvalidArgument,
-			"invalid key encoding: %q",
-			string(req.GetKey()),
-		)
+		return nil, invalidKey(req.GetKey())
 	}
 
 	claims, _ := authctx.ClaimsFromContext(ctx)
-	if err := checkRangeAccess(claims, startNS, endNS, domain.ActionWrite); err != nil {
+	if err := checkRangeAccess(ctx, claims, startNS, endNS, domain.ActionWrite); err != nil {
 		return nil, err
 	}
 
@@ -435,7 +423,7 @@ func (s *KVServer) checkAccess(ctx context.Context, namespace string, action dom
 	claims, _ := authctx.ClaimsFromContext(ctx)
 
 	if !namespaceAllowed(claims, namespace, action) {
-		return status.Errorf(codes.PermissionDenied, "permission denied for namespace %q", namespace)
+		return permissionDenied(ctx, "namespace not in token scope", "namespace", namespace, "action", action)
 	}
 
 	return nil

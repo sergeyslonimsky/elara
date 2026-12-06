@@ -3,9 +3,11 @@ package etcdv3
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
+	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -50,7 +52,7 @@ func (s *LeaseServer) LeaseGrant(
 
 	l, err := s.usecase.Grant(ctx, req.GetID(), time.Duration(req.GetTTL())*time.Second)
 	if err != nil {
-		return nil, toLeaseStatus(err, req.GetID())
+		return nil, toLeaseStatus(ctx, err, req.GetID())
 	}
 
 	return &etcdserverpb.LeaseGrantResponse{
@@ -69,7 +71,7 @@ func (s *LeaseServer) LeaseRevoke(
 	}
 
 	if err := s.usecase.Revoke(ctx, req.GetID()); err != nil {
-		return nil, toLeaseStatus(err, req.GetID())
+		return nil, toLeaseStatus(ctx, err, req.GetID())
 	}
 
 	return &etcdserverpb.LeaseRevokeResponse{
@@ -112,7 +114,7 @@ func (s *LeaseServer) LeaseKeepAlive(stream etcdserverpb.Lease_LeaseKeepAliveSer
 		case errors.Is(err, domain.ErrLeaseNotFound), errors.Is(err, domain.ErrLeaseExpired):
 			resp.TTL = 0
 		default:
-			return toLeaseStatus(err, req.GetID())
+			return toLeaseStatus(ctx, err, req.GetID())
 		}
 
 		if err := stream.Send(resp); err != nil {
@@ -143,7 +145,7 @@ func (s *LeaseServer) LeaseTimeToLive(
 			}, nil
 		}
 
-		return nil, toLeaseStatus(err, req.GetID())
+		return nil, toLeaseStatus(ctx, err, req.GetID())
 	}
 
 	return &etcdserverpb.LeaseTimeToLiveResponse{
@@ -167,7 +169,7 @@ func (s *LeaseServer) LeaseLeases(
 ) (*etcdserverpb.LeaseLeasesResponse, error) {
 	leases, err := s.usecase.List(ctx)
 	if err != nil {
-		return nil, toLeaseStatus(err, 0)
+		return nil, toLeaseStatus(ctx, err, 0)
 	}
 
 	out := make([]*etcdserverpb.LeaseStatus, 0, len(leases))
@@ -211,12 +213,13 @@ func (s *LeaseServer) checkLeaseKeyAccess(ctx context.Context, id int64, action 
 			return nil
 		}
 
-		return toLeaseStatus(err, id)
+		return toLeaseStatus(ctx, err, id)
 	}
 
 	for _, ref := range refs {
 		if !namespaceAllowed(claims, ref.Namespace, action) {
-			return status.Errorf(codes.PermissionDenied, "permission denied for namespace %q", ref.Namespace)
+			return permissionDenied(ctx, "lease holds a key outside the token scope",
+				"lease_id", id, "namespace", ref.Namespace, "action", action)
 		}
 	}
 
@@ -242,7 +245,7 @@ func checkLeaseWriteAccess(ctx context.Context) error {
 	}
 
 	if domain.Role(claims.Role) != domain.RoleWriter {
-		return status.Errorf(codes.PermissionDenied, "lease operations require a writer token")
+		return permissionDenied(ctx, "lease operations require a writer token")
 	}
 
 	return nil
@@ -261,15 +264,23 @@ func keyRefsToWire(refs []domain.KeyRef) [][]byte {
 	return keys
 }
 
-// toLeaseStatus maps domain errors onto the status codes etcd uses for the Lease
-// RPCs (see api/v3/v3rpc/rpctypes: NotFound for a missing lease,
-// FailedPrecondition for a taken ID, OutOfRange for a rejected TTL).
-func toLeaseStatus(err error, id int64) error {
+// toLeaseStatus maps domain errors onto etcd's canonical Lease errors, so that
+// clientv3 recognises them (errors.Is(err, rpctypes.ErrLeaseNotFound) is what
+// keepalive and re-grant logic branch on). The lease ID is logged, not sent:
+// the canonical message has no room for it.
+//
+// A non-positive TTL has no etcd equivalent — etcd raises it to its minimum
+// instead of rejecting it — so that one stays an Elara-specific OutOfRange.
+func toLeaseStatus(ctx context.Context, err error, id int64) error {
 	switch {
 	case errors.Is(err, domain.ErrLeaseNotFound), errors.Is(err, domain.ErrLeaseExpired):
-		return status.Errorf(codes.NotFound, "etcdserver: requested lease not found: %d", id)
+		slog.DebugContext(ctx, "etcd lease not found", "lease_id", id, "error", err)
+
+		return rpctypes.ErrGRPCLeaseNotFound
 	case errors.Is(err, domain.ErrLeaseExists):
-		return status.Errorf(codes.FailedPrecondition, "etcdserver: lease already exists: %d", id)
+		slog.DebugContext(ctx, "etcd lease already exists", "lease_id", id)
+
+		return rpctypes.ErrGRPCLeaseExist
 	case errors.Is(err, domain.ErrLeaseTTLInvalid):
 		return status.Errorf(codes.OutOfRange, "etcdserver: invalid lease TTL")
 	default:

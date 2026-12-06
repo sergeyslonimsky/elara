@@ -3,10 +3,8 @@ package etcdv3
 import (
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
@@ -21,7 +19,7 @@ func TestCheckRangeAccess(t *testing.T) {
 		startNS string
 		endNS   string
 		action  domain.Action
-		wantErr string
+		errIs   error
 	}{
 		{
 			name:    "single key in scope",
@@ -34,7 +32,7 @@ func TestCheckRangeAccess(t *testing.T) {
 			claims:  &authctx.Claims{Namespaces: []string{"other"}, Role: string(domain.RoleReader)},
 			startNS: "ns",
 			action:  domain.ActionRead,
-			wantErr: `permission denied for namespace "ns"`,
+			errIs:   rpctypes.ErrGRPCPermissionDenied,
 		},
 		{
 			name:    "bounded range within one namespace",
@@ -49,7 +47,7 @@ func TestCheckRangeAccess(t *testing.T) {
 			startNS: "ns",
 			endNS:   "\x00",
 			action:  domain.ActionRead,
-			wantErr: "range spanning multiple namespaces requires an unrestricted token",
+			errIs:   rpctypes.ErrGRPCPermissionDenied,
 		},
 		{
 			name:    "scan all with wildcard reader read",
@@ -64,7 +62,7 @@ func TestCheckRangeAccess(t *testing.T) {
 			startNS: "ns",
 			endNS:   "\x00",
 			action:  domain.ActionWrite,
-			wantErr: "range spanning multiple namespaces requires an unrestricted token",
+			errIs:   rpctypes.ErrGRPCPermissionDenied,
 		},
 		{
 			name:    "scan all with wildcard writer write",
@@ -79,7 +77,7 @@ func TestCheckRangeAccess(t *testing.T) {
 			startNS: "a",
 			endNS:   "c",
 			action:  domain.ActionRead,
-			wantErr: "range spanning multiple namespaces requires an unrestricted token",
+			errIs:   rpctypes.ErrGRPCPermissionDenied,
 		},
 		{
 			name:    "cross namespace range with wildcard",
@@ -94,7 +92,7 @@ func TestCheckRangeAccess(t *testing.T) {
 			startNS: "ns",
 			endNS:   "ns",
 			action:  domain.ActionWrite,
-			wantErr: `permission denied for namespace "ns"`,
+			errIs:   rpctypes.ErrGRPCPermissionDenied,
 		},
 		{
 			name:    "nil claims single key",
@@ -125,11 +123,12 @@ func TestCheckRangeAccess(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := checkRangeAccess(tt.claims, tt.startNS, tt.endNS, tt.action)
+			err := checkRangeAccess(t.Context(), tt.claims, tt.startNS, tt.endNS, tt.action)
 
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-				assert.Equal(t, codes.PermissionDenied, status.Code(err))
+			if tt.errIs != nil {
+				// The canonical value is what clientv3 maps to rpctypes.ErrPermissionDenied;
+				// the reason (namespace, range shape) is logged, not sent.
+				require.ErrorIs(t, err, tt.errIs)
 
 				return
 			}
