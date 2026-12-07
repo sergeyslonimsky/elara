@@ -34,7 +34,7 @@ func TestRepository_MigrateRevisionRecords_Unrecorded(t *testing.T) {
 
 	// A put to the long key is refused: its records would not fit.
 	_, _, err = repo.PutKey(ctx, "ns", longKeyPath, []byte("v"), domain.LeaseAssignment{})
-	require.ErrorContains(t, err, "namespace and path are 10 bytes too long")
+	require.ErrorContains(t, err, "namespace and path are 8 bytes too long")
 
 	// Once deleted, it is no longer counted.
 	_, _, err = repo.DeleteKeys(ctx, []domain.KeyRef{{Namespace: "ns", Path: longKeyPath}}, false)
