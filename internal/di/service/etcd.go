@@ -5,12 +5,35 @@ import (
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"google.golang.org/grpc"
 
+	"github.com/sergeyslonimsky/elara/internal/di/config"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
 	etcdinterceptor "github.com/sergeyslonimsky/elara/internal/handler/etcdv3/interceptor"
 	"github.com/sergeyslonimsky/elara/internal/service/authz/etcdauthz"
+	"github.com/sergeyslonimsky/elara/internal/service/authz/patscope"
 	"github.com/sergeyslonimsky/elara/internal/service/authz/tokenscope"
 	grpctransport "github.com/sergeyslonimsky/elara/internal/transport/grpc"
 )
+
+// EtcdAuth is how the etcd port admits callers.
+type EtcdAuth struct {
+	// Enabled mirrors client.auth.enabled: credentials are checked.
+	Enabled bool
+	// SkipPermissions admits a request without a usable credential as the
+	// bypass principal (dangerously.skip.permissions).
+	SkipPermissions bool
+	// PATs admits users' personal access tokens next to service tokens.
+	PATs bool
+}
+
+// EtcdAuthFromConfig derives EtcdAuth from the configuration. Personal access
+// tokens are admitted exactly when users can issue them (patsEnabled).
+func EtcdAuthFromConfig(cfg config.Config) EtcdAuth {
+	return EtcdAuth{
+		Enabled:         cfg.Client.Auth.Enabled,
+		SkipPermissions: cfg.DangerouslySkipPermissions,
+		PATs:            patsEnabled(cfg),
+	}
+}
 
 type EtcdHandlers struct {
 	Auth        *etcdv3.AuthServer
@@ -26,10 +49,19 @@ type EtcdHandlers struct {
 // — see plans/etcd-usecase-decoupling/plan.md Ш1. Watch/Maintenance/Cluster
 // are unaffected by that plan and still talk to the repo directly.
 //
-// authEnabled mirrors client.auth.enabled: when off, Auth.Authenticate answers
-// "auth not enabled" so credential-configured clients still connect.
-func NewEtcdHandlers(adapters *Adapters, services *Services, authEnabled bool) *EtcdHandlers {
-	authz := etcdauthz.New(tokenscope.New())
+// With auth.Enabled off, Auth.Authenticate answers "auth not enabled" so
+// credential-configured clients still connect.
+//
+// A PAT is judged against services.PATPermissions, which never skips checks:
+// the shared PDP skips them whenever the UI runs without login, and that must
+// not open the etcd port to a PAT issued before the switch.
+func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth) *EtcdHandlers {
+	authz := etcdauthz.New(tokenscope.New(), patscope.New(services.PATPermissions))
+
+	var authOpts []etcdv3.AuthServerOption
+	if auth.PATs {
+		authOpts = append(authOpts, etcdv3.WithPATLogin(services.PAT))
+	}
 
 	// WatchServer integrates with the connected-clients monitor: each create/cancel
 	// adjusts the active-watches counter on the originating connection. The conn
@@ -38,7 +70,7 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, authEnabled bool) *
 		WithTracker(adapters.ClientRegistry, grpctransport.ConnIDFromContext)
 
 	return &EtcdHandlers{
-		Auth:        etcdv3.NewAuthServer(services.Token, authEnabled),
+		Auth:        etcdv3.NewAuthServer(services.Token, auth.Enabled, authOpts...),
 		KV:          etcdv3.NewKVServer(services.Config, authz),
 		Watch:       watchServer,
 		Maintenance: etcdv3.NewMaintenanceServer(adapters.ConfigRepo, authz),
@@ -53,8 +85,8 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, authEnabled bool) *
 // usable token as the bypass principal instead of rejecting it. With
 // authentication off every request is the auth-disabled principal. Either way
 // a handler never sees a request without one.
-func EtcdAuthOptions(adapters *Adapters, authEnabled, skipPermissions bool) []coregrpc.Option {
-	if !authEnabled && !skipPermissions {
+func EtcdAuthOptions(adapters *Adapters, services *Services, auth EtcdAuth) []coregrpc.Option {
+	if !auth.Enabled && !auth.SkipPermissions {
 		ai := etcdinterceptor.NewAuthDisabledInterceptor()
 
 		return []coregrpc.Option{
@@ -63,10 +95,14 @@ func EtcdAuthOptions(adapters *Adapters, authEnabled, skipPermissions bool) []co
 		}
 	}
 
-	ti := etcdinterceptor.NewTokenInterceptor(
-		adapters.AuthTokens,
-		etcdinterceptor.WithTokenSkipPermissions(skipPermissions),
-	)
+	opts := []etcdinterceptor.TokenInterceptorOption{
+		etcdinterceptor.WithTokenSkipPermissions(auth.SkipPermissions),
+	}
+	if auth.PATs {
+		opts = append(opts, etcdinterceptor.WithPATs(services.PAT))
+	}
+
+	ti := etcdinterceptor.NewTokenInterceptor(adapters.AuthTokens, opts...)
 
 	return []coregrpc.Option{
 		coregrpc.WithUnaryInterceptor(ti.Unary()),

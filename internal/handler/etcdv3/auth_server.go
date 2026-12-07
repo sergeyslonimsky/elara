@@ -5,11 +5,14 @@ package etcdv3
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
@@ -19,27 +22,52 @@ type tokenAuthenticator interface {
 	Authenticate(ctx context.Context, username, password string) (*domain.Token, error)
 }
 
+// patLogin checks a user name and personal access token pair.
+type patLogin interface {
+	Login(ctx context.Context, name, secret, ip string) (*domain.Principal, error)
+}
+
 // AuthServer implements the one piece of etcd's Auth service a client needs
 // to log in: Authenticate. etcd's own user/role management (UserAdd,
 // RoleGrantPermission, …) stays Unimplemented — Elara's RBAC is managed
 // through the UI and ConnectRPC API.
 //
-// The user name is a token's Username, the password is the raw token. The
-// returned auth token is that same raw token: the client already holds it,
-// and the interceptor re-validates it on every request, so a revoked token
-// stops working immediately without any server-side session state.
+// Two credentials log in here, told apart by the password's prefix alone —
+// never by the user name:
+//   - a service token (elara_…): the user name is the token's Username;
+//   - a personal access token (elp_…): the user name is the owner's email.
+//
+// The returned auth token is the password itself: the client already holds
+// it, and the interceptor re-validates it on every request, so a revoked
+// credential stops working immediately without any server-side session state.
 type AuthServer struct {
 	etcdserverpb.UnimplementedAuthServer
 
 	tokens  tokenAuthenticator
+	pats    patLogin
 	enabled bool
+}
+
+type AuthServerOption func(*AuthServer)
+
+// WithPATLogin lets personal access tokens log in. Without it an elp_
+// password fails like any wrong password.
+func WithPATLogin(pats patLogin) AuthServerOption {
+	return func(s *AuthServer) {
+		s.pats = pats
+	}
 }
 
 // NewAuthServer returns an AuthServer. With enabled=false Authenticate
 // answers ErrGRPCAuthNotEnabled, which clientv3 treats as "proceed without a
 // token" — a client configured with credentials still connects.
-func NewAuthServer(tokens tokenAuthenticator, enabled bool) *AuthServer {
-	return &AuthServer{tokens: tokens, enabled: enabled}
+func NewAuthServer(tokens tokenAuthenticator, enabled bool, opts ...AuthServerOption) *AuthServer {
+	s := &AuthServer{tokens: tokens, enabled: enabled}
+	for _, opt := range opts {
+		opt(s)
+	}
+
+	return s
 }
 
 //nolint:wrapcheck // gRPC status errors are terminal; wrapping corrupts the status code
@@ -55,12 +83,14 @@ func (s *AuthServer) Authenticate(
 		return nil, rpctypes.ErrGRPCUserEmpty
 	}
 
-	if _, err := s.tokens.Authenticate(ctx, req.GetName(), req.GetPassword()); err != nil {
+	if err := s.check(ctx, req.GetName(), req.GetPassword()); err != nil {
 		if errors.Is(err, domain.ErrInvalidToken) {
 			slog.InfoContext(ctx, "etcd authenticate rejected", "user", req.GetName(), "reason", err)
 
 			return nil, rpctypes.ErrGRPCAuthFailed
 		}
+
+		slog.ErrorContext(ctx, "etcd authenticate failed", "user", req.GetName(), "err", err)
 
 		return nil, status.Error(codes.Internal, "authenticate failed")
 	}
@@ -69,4 +99,37 @@ func (s *AuthServer) Authenticate(
 		Header: newHeader(0),
 		Token:  req.GetPassword(),
 	}, nil
+}
+
+// check routes the credential by the password's prefix. A credential failure
+// wraps domain.ErrInvalidToken.
+func (s *AuthServer) check(ctx context.Context, name, password string) error {
+	if !domain.IsPATSecret(password) {
+		_, err := s.tokens.Authenticate(ctx, name, password)
+
+		return err
+	}
+
+	if s.pats == nil {
+		return fmt.Errorf("personal access tokens are disabled: %w", domain.ErrInvalidToken)
+	}
+
+	_, err := s.pats.Login(ctx, name, password, peerHost(ctx))
+
+	return err
+}
+
+// peerHost is the caller's address without the port, for the PAT audit trail.
+func peerHost(ctx context.Context) string {
+	p, ok := peer.FromContext(ctx)
+	if !ok || p.Addr == nil {
+		return ""
+	}
+
+	addr := p.Addr.String()
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		return host
+	}
+
+	return addr
 }

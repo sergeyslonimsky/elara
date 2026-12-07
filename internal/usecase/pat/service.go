@@ -27,14 +27,17 @@ type (
 		Get(ctx context.Context, id string) (*domain.PAT, error)
 		ListByUser(ctx context.Context, userID string) ([]*domain.PAT, error)
 		Revoke(ctx context.Context, id string, params pats.RevokeParams) error
+		Validate(ctx context.Context, raw string) (*domain.PAT, error)
+		MarkUsed(ctx context.Context, id, ip string) error
+		UseDue(pat *domain.PAT) bool
 	}
 
 	userScope interface {
 		RequireManageUser(ctx context.Context, actor, target string) error
 	}
 
-	// userReader loads a PAT's owner so that issue can refuse an owner who is
-	// no longer active, inside the issuing transaction.
+	// userReader loads a PAT's owner so that issuing and authenticating can
+	// refuse an owner who is no longer active.
 	userReader interface {
 		GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error)
 	}

@@ -58,6 +58,10 @@ type Services struct {
 	// handler that needs Require(...).
 	Authz *authz.Authz
 
+	// PATPermissions answers a PAT owner's rights on the etcd port. Unlike
+	// the shared PDP it never skips checks.
+	PATPermissions *authz.PDP
+
 	// AdminBootstrap is exposed so cmd/service/main.go can run the idempotent
 	// superadmin seed before the HTTP/gRPC listeners come up. Lives on Services
 	// rather than Manager because it depends on the same repos as the usecases.
@@ -127,6 +131,7 @@ func NewServices(
 		Filter: filteruc.New(pdp, a.NamespaceRepo, a.AuthGroups, a.AuthUsers),
 
 		Authz:          authzSvc,
+		PATPermissions: authz.NewPDP(enforcer),
 		AdminBootstrap: adminBootstrap,
 	}
 

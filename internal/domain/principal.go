@@ -9,6 +9,9 @@ const (
 	// PrincipalServiceToken is a service Token: a 3rd-party credential whose
 	// rights are its own grant (Principal.Token), never its issuer's.
 	PrincipalServiceToken PrincipalKind = "service_token"
+	// PrincipalPAT is a user's personal access token: its rights are the
+	// owner's current rights, narrowed by the PAT's scope (Principal.PAT).
+	PrincipalPAT PrincipalKind = "pat"
 	// PrincipalBypass is the local admin substituted when permission checks are
 	// skipped (dangerously.skip.permissions) and the request carries no usable
 	// token. Every check passes.
@@ -19,19 +22,25 @@ const (
 )
 
 // Principal is the authenticated caller of the etcd-compatible gRPC API. The
-// grant matching Kind is set; the others are nil. A user's personal access
-// token gets a grant of its own here, next to Token, rather than reusing it.
+// grant matching Kind is set; the others are nil. A service token and a
+// personal access token each have a grant of their own and never share one.
 //
-// Build one with ServiceTokenPrincipal, BypassPrincipal or
+// Build one with ServiceTokenPrincipal, PATPrincipal, BypassPrincipal or
 // AuthDisabledPrincipal, which keep Kind and grant consistent.
 type Principal struct {
 	Kind  PrincipalKind
 	Token *TokenGrant
+	PAT   *PATGrant
 }
 
 // ServiceTokenPrincipal is the principal of a caller holding a service token.
 func ServiceTokenPrincipal(grant TokenGrant) *Principal {
 	return &Principal{Kind: PrincipalServiceToken, Token: &grant}
+}
+
+// PATPrincipal is the principal of a caller holding a personal access token.
+func PATPrincipal(grant PATGrant) *Principal {
+	return &Principal{Kind: PrincipalPAT, PAT: &grant}
 }
 
 // BypassPrincipal is the principal admitted when permission checks are
@@ -59,6 +68,18 @@ type TokenGrant struct {
 	IssuedBy   string
 	Namespaces []string
 	Role       Role
+}
+
+// PATGrant is what a personal access token grants: the owner's current rights
+// — looked up on every check, never copied here — narrowed by Scope.
+type PATGrant struct {
+	// PATID identifies the credential.
+	PATID string
+	// OwnerID is the owner's user ID: the subject every check is made for.
+	OwnerID string
+	// OwnerEmail is the owner's email, for log attribution only.
+	OwnerEmail string
+	Scope      PATScope
 }
 
 // EtcdOperation names an etcd RPC that carries no key range, so it is

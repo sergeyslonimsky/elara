@@ -18,7 +18,7 @@ func TestClusterServer_MemberList(t *testing.T) {
 
 	ctrl := gomock.NewController(t)
 	repo := mocketcd.NewMockMaintenanceRepo(ctrl)
-	s := NewClusterServer(repo, etcdauthz.New(tokenscope.New()))
+	s := NewClusterServer(repo, etcdauthz.New(tokenscope.New(), nil))
 
 	repo.EXPECT().CurrentRevisionValue(gomock.Any()).Return(int64(100), nil)
 

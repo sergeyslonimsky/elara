@@ -50,7 +50,8 @@ func (s *Suite) StartEtcdWithAuth(t *testing.T) string {
 func (s *Suite) startEtcdServer(t *testing.T, authEnabled bool) string {
 	t.Helper()
 
-	handlers := service.NewEtcdHandlers(s.Adapters, s.Services, authEnabled)
+	auth := service.EtcdAuth{Enabled: authEnabled, PATs: authEnabled}
+	handlers := service.NewEtcdHandlers(s.Adapters, s.Services, auth)
 
 	ctx, cancel := context.WithCancel(t.Context())
 
@@ -59,7 +60,7 @@ func (s *Suite) startEtcdServer(t *testing.T, authEnabled bool) string {
 
 	opts := append(
 		[]coregrpc.Option{coregrpc.WithListener(listener)},
-		service.EtcdAuthOptions(s.Adapters, authEnabled, false)...,
+		service.EtcdAuthOptions(s.Adapters, s.Services, auth)...,
 	)
 
 	grpcServer := coregrpc.NewServer(coregrpc.Config{}, opts...)

@@ -170,7 +170,7 @@ func run() error {
 	// same port as the etcd API — the response is driven by a.Healthcheck,
 	// same as the HTTP /readyz above.
 	statsHandler := grpctransport.NewStatsHandler(svc.Adapters.ClientRegistry)
-	etcdServer := coregrpc.NewServer(cfg.Client.EtcdServer, etcdServerOptions(a, cfg, svc.Adapters, statsHandler)...)
+	etcdServer := coregrpc.NewServer(cfg.Client.EtcdServer, etcdServerOptions(a, cfg, svc, statsHandler)...)
 	service.EtcdRoutes(etcdServer, svc.EtcdHandlers)
 
 	// frontendServer registered LAST → drains FIRST on SIGTERM.
@@ -296,7 +296,7 @@ func frontendServerOptions(
 func etcdServerOptions(
 	a *coreapp.App,
 	cfg config.Config,
-	adapters *service.Adapters,
+	svc *service.Managers,
 	statsHandler *grpctransport.StatsHandler,
 ) []coregrpc.Option {
 	opts := []coregrpc.Option{
@@ -311,7 +311,7 @@ func etcdServerOptions(
 
 	opts = append(
 		opts,
-		service.EtcdAuthOptions(adapters, cfg.Client.Auth.Enabled, cfg.DangerouslySkipPermissions)...,
+		service.EtcdAuthOptions(svc.Adapters, svc.Services, service.EtcdAuthFromConfig(cfg))...,
 	)
 
 	return opts

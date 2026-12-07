@@ -2,6 +2,9 @@ package interceptor
 
 import (
 	"context"
+	"errors"
+	"log/slog"
+	"net"
 	"strings"
 	"time"
 
@@ -29,13 +32,22 @@ type tokenLookup interface {
 	UpdateLastUsed(ctx context.Context, tokenHash, ip string, at time.Time) error
 }
 
-// TokenInterceptor validates service tokens from gRPC metadata. Two carriers
-// are accepted, both holding the raw token:
+// patAuthenticator admits a personal access token: valid, not revoked or
+// expired, owner active. Credential failures wrap domain.ErrInvalidToken.
+type patAuthenticator interface {
+	Authenticate(ctx context.Context, secret, ip string) (*domain.Principal, error)
+}
+
+// TokenInterceptor validates etcd credentials from gRPC metadata: service
+// tokens (elara_…) and, when enabled, personal access tokens (elp_…). The
+// prefix alone picks the path, and the two never share logic. Two carriers
+// are accepted, both holding the raw credential:
 //   - `token: <raw>` — what clientv3 and etcdctl send after Auth.Authenticate
 //     (or with clientv3.Config.Token);
 //   - `authorization: Bearer <raw>` — the original Elara form.
 type TokenInterceptor struct {
 	tokens          tokenLookup
+	pats            patAuthenticator
 	skipPermissions bool
 }
 
@@ -44,6 +56,14 @@ type TokenInterceptorOption func(*TokenInterceptor)
 func WithTokenSkipPermissions(skip bool) TokenInterceptorOption {
 	return func(i *TokenInterceptor) {
 		i.skipPermissions = skip
+	}
+}
+
+// WithPATs admits personal access tokens. Without it an elp_ credential is
+// refused like an unknown token.
+func WithPATs(pats patAuthenticator) TokenInterceptorOption {
+	return func(i *TokenInterceptor) {
+		i.pats = pats
 	}
 }
 
@@ -102,6 +122,10 @@ func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, e
 		return ctx, err
 	}
 
+	if domain.IsPATSecret(rawToken) {
+		return i.authenticatePAT(ctx, rawToken)
+	}
+
 	hash := tokenuc.HashRawToken(rawToken)
 
 	token, err := i.tokens.GetByHash(ctx, hash)
@@ -140,6 +164,40 @@ func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, e
 	return auth2.WithPrincipal(ctx, principal), nil
 }
 
+// authenticatePAT admits a personal access token. It runs on every request
+// and every stream start, so a revoked PAT or a deactivated owner is refused
+// on the next one; a stream already open keeps its principal.
+//
+//nolint:wrapcheck // gRPC status errors are terminal; wrapping corrupts the status code
+func (i *TokenInterceptor) authenticatePAT(ctx context.Context, secret string) (context.Context, error) {
+	if i.pats == nil {
+		if i.skipPermissions {
+			return i.injectBypassPrincipal(ctx), nil
+		}
+
+		return ctx, rpctypes.ErrGRPCInvalidAuthToken
+	}
+
+	principal, err := i.pats.Authenticate(ctx, secret, extractPeerHost(ctx))
+	if err != nil {
+		if i.skipPermissions {
+			return i.injectBypassPrincipal(ctx), nil
+		}
+
+		if errors.Is(err, domain.ErrInvalidToken) {
+			slog.InfoContext(ctx, "etcd pat rejected", "reason", err)
+
+			return ctx, rpctypes.ErrGRPCInvalidAuthToken
+		}
+
+		slog.ErrorContext(ctx, "etcd pat authentication failed", "err", err)
+
+		return ctx, status.Error(codes.Internal, "authentication failed")
+	}
+
+	return auth2.WithPrincipal(ctx, principal), nil
+}
+
 //nolint:wrapcheck // gRPC status errors are terminal; wrapping corrupts the status code
 func extractRawToken(ctx context.Context) (string, error) {
 	// No credentials at all is what etcd answers with ErrGRPCUserEmpty; clientv3
@@ -151,7 +209,7 @@ func extractRawToken(ctx context.Context) (string, error) {
 	}
 
 	if values := md.Get(rpctypes.TokenFieldNameGRPC); len(values) > 0 && values[0] != "" {
-		if !strings.HasPrefix(values[0], tokenPrefix) {
+		if !hasCredentialPrefix(values[0]) {
 			return "", rpctypes.ErrGRPCInvalidAuthToken
 		}
 
@@ -169,11 +227,17 @@ func extractRawToken(ctx context.Context) (string, error) {
 	}
 
 	rawToken := strings.TrimPrefix(authHeader, bearerPrefix)
-	if !strings.HasPrefix(rawToken, tokenPrefix) {
+	if !hasCredentialPrefix(rawToken) {
 		return "", status.Error(codes.Unauthenticated, "invalid token format")
 	}
 
 	return rawToken, nil
+}
+
+// hasCredentialPrefix reports whether raw looks like an etcd credential: a
+// service token or a personal access token.
+func hasCredentialPrefix(raw string) bool {
+	return strings.HasPrefix(raw, tokenPrefix) || domain.IsPATSecret(raw)
 }
 
 func extractPeerIP(ctx context.Context) string {
@@ -183,6 +247,16 @@ func extractPeerIP(ctx context.Context) string {
 	}
 
 	return p.Addr.String()
+}
+
+// extractPeerHost is the caller's address without the port.
+func extractPeerHost(ctx context.Context) string {
+	addr := extractPeerIP(ctx)
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		return host
+	}
+
+	return addr
 }
 
 // wrappedStream replaces the context of a gRPC ServerStream.
