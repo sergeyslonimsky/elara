@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 	configrepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/config"
 )
 
@@ -276,7 +277,10 @@ func TestRepository_ListKeyRevisions_UIPath(t *testing.T) {
 	assert.Equal(t, "v2", entry.Content)
 }
 
-func TestRepository_GetKVAtRevision_AcrossDelete(t *testing.T) {
+// TestRepository_GetAtRevision_AcrossDelete pins the Web UI's point-in-time
+// read across a key's generations: a delete answers the value before it, and a
+// revision before the key's first put has nothing to answer.
+func TestRepository_GetAtRevision_AcrossDelete(t *testing.T) {
 	t.Parallel()
 
 	repo, nsr, _ := newRepo(t)
@@ -293,22 +297,32 @@ func TestRepository_GetKVAtRevision_AcrossDelete(t *testing.T) {
 	tests := []struct {
 		name     string
 		revision int64
-		want     []byte
+		errIs    error
+		wantRev  int64
+		want     string
 	}{
-		{name: "before the first put", revision: r1 - 1, want: nil},
-		{name: "first put", revision: r1, want: []byte("v1")},
-		{name: "delete keeps the value before it", revision: r2, want: []byte("v1")},
-		{name: "second put", revision: r3, want: []byte("v3")},
-		{name: "after the last write", revision: r3 + 10, want: []byte("v3")},
+		{name: "before the first put", revision: r1 - 1, errIs: storage.ErrResourceNotFound},
+		{name: "first put", revision: r1, wantRev: r1, want: "v1"},
+		{name: "delete keeps the value before it", revision: r2, wantRev: r1, want: "v1"},
+		{name: "second put", revision: r3, wantRev: r3, want: "v3"},
+		{name: "after the last write", revision: r3 + 10, wantRev: r3, want: "v3"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := repo.GetKVAtRevision(t.Context(), "ns", "/a", tt.revision)
+			got, err := repo.GetAtRevision(t.Context(), "/a", "ns", tt.revision)
+
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
+
+				return
+			}
+
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.wantRev, got.Revision)
+			assert.Equal(t, tt.want, got.Content)
 		})
 	}
 }

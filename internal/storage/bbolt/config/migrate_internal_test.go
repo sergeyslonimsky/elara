@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 	storagebbolt "github.com/sergeyslonimsky/elara/internal/storage/bbolt"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
@@ -128,7 +130,9 @@ type readSnapshot struct {
 	Range     []*domain.KVPair
 	Histories [][]*domain.HistoryEntry
 	AtRev     []*domain.HistoryEntry
-	KVAtRev   map[string][]byte
+	// ValueAt is the Web UI's point-in-time value of every key at every
+	// revision, "" where there is none.
+	ValueAt map[string]string
 }
 
 func takeReadSnapshot(t *testing.T, repo *Repository) readSnapshot {
@@ -167,14 +171,22 @@ func takeReadSnapshot(t *testing.T, repo *Repository) readSnapshot {
 		s.AtRev = append(s.AtRev, entry)
 	}
 
-	s.KVAtRev = map[string][]byte{}
+	s.ValueAt = map[string]string{}
 
 	for _, path := range []string{"/a", "/b", "/gone"} {
 		for rev := int64(1); rev <= 6; rev++ {
-			val, err := repo.GetKVAtRevision(ctx, "ns", path, rev)
-			require.NoError(t, err)
+			var val string
 
-			s.KVAtRev[fmt.Sprintf("%s@%d", path, rev)] = val
+			entry, err := repo.GetAtRevision(ctx, path, "ns", rev)
+			switch {
+			case errors.Is(err, storage.ErrResourceNotFound):
+			case err != nil:
+				require.NoError(t, err)
+			default:
+				val = entry.Content
+			}
+
+			s.ValueAt[fmt.Sprintf("%s@%d", path, rev)] = val
 		}
 	}
 
@@ -188,7 +200,7 @@ func TestRepository_MigrateRevisionRecords(t *testing.T) {
 	ctx := t.Context()
 
 	before := takeReadSnapshot(t, repo)
-	require.Equal(t, []byte("a4"), before.KVAtRev["/a@5"], "fixture sanity")
+	require.Equal(t, "a4", before.ValueAt["/a@5"], "fixture sanity")
 
 	seeded, err := repo.MigrateRevisionRecords(ctx)
 	require.NoError(t, err)

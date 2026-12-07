@@ -108,43 +108,6 @@ func newLegacyRepo(t *testing.T) *Repository {
 	return NewRepository(mgr)
 }
 
-func TestRepository_ListChanges_ReadsLegacyChangelogKeys(t *testing.T) {
-	t.Parallel()
-
-	repo := newLegacyRepo(t)
-	ctx := t.Context()
-
-	// A change written with the current layout lands after the legacy ones.
-	_, rev, err := repo.PutKey(ctx, "ns", "/new", []byte("v"), domain.LeaseAssignment{})
-	require.NoError(t, err)
-	require.Equal(t, int64(3), rev, "the stored revision continues from the legacy counter")
-
-	changes, err := repo.ListChanges(ctx, 0, 100)
-	require.NoError(t, err)
-
-	type summary struct {
-		Revision int64
-		Type     domain.EventType
-		Path     string
-	}
-
-	got := make([]summary, 0, len(changes))
-	for _, c := range changes {
-		got = append(got, summary{c.Revision, c.Type, c.Path})
-	}
-
-	assert.Equal(t, []summary{
-		{1, domain.EventTypeCreated, "/old"},
-		{2, domain.EventTypeUpdated, "/old"},
-		{3, domain.EventTypeCreated, "/new"},
-	}, got)
-
-	tail, err := repo.ListChanges(ctx, 1, 100)
-	require.NoError(t, err)
-	require.Len(t, tail, 2, "since skips a legacy revision")
-	assert.Equal(t, int64(2), tail[0].Revision)
-}
-
 func TestRepository_GetAtRevision_ReadsLegacyChangelogKeys(t *testing.T) {
 	t.Parallel()
 

@@ -12,33 +12,6 @@ import (
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
-// GetKVAtRevision returns the value for (namespace, path) as it existed at
-// the given revision: the last value written at or before it, from the
-// revision records or, for revisions older than those, the value-only history
-// rows. Returns (nil, nil) when no value was written at or before that
-// revision.
-func (r *Repository) GetKVAtRevision(
-	ctx context.Context,
-	namespace, path string,
-	revision int64,
-) ([]byte, error) {
-	var out []byte
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
-		val, _, found, err := liveValueAtRevision(r.dbm.GetQuerier(ctx), namespace, path, revision)
-		if found {
-			out = val
-		}
-
-		return err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get kv at revision: %w", err)
-	}
-
-	return out, nil
-}
-
 // CurrentRevisionValue returns the current global revision counter.
 func (r *Repository) CurrentRevisionValue(ctx context.Context) (int64, error) {
 	return r.CurrentRevision(ctx)
