@@ -341,7 +341,7 @@ func listRevisionRecords(q bbolt.Querier, sinceRevision int64, limit int) ([]*do
 			return nil, fmt.Errorf("unmarshal changelog entry %x: %w", k, err)
 		}
 
-		rec, err := recordOfChange(q, records, e, rev)
+		rec, err := recordOfChange(q, records, e.Key(), e, rev)
 		if err != nil {
 			return nil, err
 		}
@@ -356,16 +356,17 @@ func listRevisionRecords(q bbolt.Querier, sinceRevision int64, limit int) ([]*do
 func recordOfChange(
 	q bbolt.Querier,
 	records bbolt.Bucket,
+	ref domain.KeyRef,
 	e internal.ChangelogEntry,
 	rev domain.Revision,
 ) (*domain.RevisionRecord, error) {
-	key := revisionRecordKey(e.Namespace, e.Path, rev)
+	key := revisionRecordKey(ref.Namespace, ref.Path, rev)
 	if v := records.Get(key); v != nil {
-		return decodeRevisionRecord(key, v, historyPrefix(e.Namespace, e.Path), e.Namespace, e.Path)
+		return decodeRevisionRecord(key, v, historyPrefix(ref.Namespace, ref.Path), ref.Namespace, ref.Path)
 	}
 
 	rec := &domain.RevisionRecord{
-		Key:     domain.KeyRef{Namespace: e.Namespace, Path: e.Path},
+		Key:     ref,
 		Rev:     rev,
 		Deleted: domain.EventType(e.Type) == domain.EventTypeDeleted,
 	}
@@ -374,7 +375,7 @@ func recordOfChange(
 		return rec, nil
 	}
 
-	val, _, _, err := liveValueAtRevision(q, e.Namespace, e.Path, rev.Main)
+	val, _, _, err := liveValueAtRevision(q, ref.Namespace, ref.Path, rev.Main)
 	if err != nil {
 		return nil, err
 	}

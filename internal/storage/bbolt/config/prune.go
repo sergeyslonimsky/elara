@@ -133,8 +133,8 @@ func pruneChanges(q bbolt.Querier, upTo int64, limit int) (int, bool, error) {
 
 	done := k == nil || parseChangelogKey(k).Main > upTo
 
-	for _, ch := range batch {
-		if err := pruneChange(q, ch); err != nil {
+	for i := range batch {
+		if err := pruneChange(q, &batch[i]); err != nil {
 			return 0, false, err
 		}
 	}
@@ -151,24 +151,28 @@ func pruneChanges(q bbolt.Querier, upTo int64, limit int) (int, bool, error) {
 }
 
 // pruneChange removes the records ch supersedes and, when ch deleted its key
-// or no longer has a record, ch itself.
-func pruneChange(q bbolt.Querier, ch prunedChange) error {
+// or has no record, ch itself.
+//
+// Superseded records go only when ch's own record exists. A change with none
+// predates revision records, and the key's state at that point is held by a
+// later record (the migration seeded one for every live key), so the entry is
+// history like any superseded one. Or the entry has lost the key's identity:
+// one written before entries kept a key's exact bytes names a key that is not
+// valid UTF-8 by a lossy string, which can be another key's name — whose
+// records must stay.
+func pruneChange(q bbolt.Querier, ch *prunedChange) error {
 	records := q.Bucket(bucketKVRevisions)
-	ref := domain.KeyRef{Namespace: ch.entry.Namespace, Path: ch.entry.Path}
+	ref := ch.entry.Key()
 	rev := parseChangelogKey(ch.key)
-
-	if err := pruneRecordsBefore(q, ref, rev); err != nil {
-		return err
-	}
-
 	key := revisionRecordKey(ref.Namespace, ref.Path, rev)
 
-	// A change with no record predates revision records; the key's state at
-	// that point is held by a later record (the migration seeded one for every
-	// live key), so the entry is history like any superseded one.
 	if v := records.Get(key); v != nil {
+		if err := pruneRecordsBefore(q, ref, rev); err != nil {
+			return err
+		}
+
 		var rec domain.RevisionRecord
-		if err := internal.UnmarshalRevisionRecord(v, &rec); err != nil {
+		if err := internal.UnmarshalRevisionRecordMeta(records.Get(key), &rec); err != nil {
 			return fmt.Errorf("record %x: %w", key, err)
 		}
 
