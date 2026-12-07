@@ -18,32 +18,32 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
-// MocksessionRepository is a mock of sessionRepository interface.
-type MocksessionRepository struct {
+// MockRepository is a mock of Repository interface.
+type MockRepository struct {
 	ctrl     *gomock.Controller
-	recorder *MocksessionRepositoryMockRecorder
+	recorder *MockRepositoryMockRecorder
 	isgomock struct{}
 }
 
-// MocksessionRepositoryMockRecorder is the mock recorder for MocksessionRepository.
-type MocksessionRepositoryMockRecorder struct {
-	mock *MocksessionRepository
+// MockRepositoryMockRecorder is the mock recorder for MockRepository.
+type MockRepositoryMockRecorder struct {
+	mock *MockRepository
 }
 
-// NewMocksessionRepository creates a new mock instance.
-func NewMocksessionRepository(ctrl *gomock.Controller) *MocksessionRepository {
-	mock := &MocksessionRepository{ctrl: ctrl}
-	mock.recorder = &MocksessionRepositoryMockRecorder{mock}
+// NewMockRepository creates a new mock instance.
+func NewMockRepository(ctrl *gomock.Controller) *MockRepository {
+	mock := &MockRepository{ctrl: ctrl}
+	mock.recorder = &MockRepositoryMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MocksessionRepository) EXPECT() *MocksessionRepositoryMockRecorder {
+func (m *MockRepository) EXPECT() *MockRepositoryMockRecorder {
 	return m.recorder
 }
 
 // Create mocks base method.
-func (m *MocksessionRepository) Create(ctx context.Context, s *domain.Session) error {
+func (m *MockRepository) Create(ctx context.Context, s *domain.Session) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Create", ctx, s)
 	ret0, _ := ret[0].(error)
@@ -51,13 +51,13 @@ func (m *MocksessionRepository) Create(ctx context.Context, s *domain.Session) e
 }
 
 // Create indicates an expected call of Create.
-func (mr *MocksessionRepositoryMockRecorder) Create(ctx, s any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) Create(ctx, s any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MocksessionRepository)(nil).Create), ctx, s)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockRepository)(nil).Create), ctx, s)
 }
 
 // Get mocks base method.
-func (m *MocksessionRepository) Get(ctx context.Context, id string) (*domain.Session, error) {
+func (m *MockRepository) Get(ctx context.Context, id string) (*domain.Session, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Get", ctx, id)
 	ret0, _ := ret[0].(*domain.Session)
@@ -66,13 +66,13 @@ func (m *MocksessionRepository) Get(ctx context.Context, id string) (*domain.Ses
 }
 
 // Get indicates an expected call of Get.
-func (mr *MocksessionRepositoryMockRecorder) Get(ctx, id any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) Get(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MocksessionRepository)(nil).Get), ctx, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockRepository)(nil).Get), ctx, id)
 }
 
 // ListActiveByUser mocks base method.
-func (m *MocksessionRepository) ListActiveByUser(ctx context.Context, userID string) ([]*domain.Session, error) {
+func (m *MockRepository) ListActiveByUser(ctx context.Context, userID string) ([]*domain.Session, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ListActiveByUser", ctx, userID)
 	ret0, _ := ret[0].([]*domain.Session)
@@ -81,13 +81,13 @@ func (m *MocksessionRepository) ListActiveByUser(ctx context.Context, userID str
 }
 
 // ListActiveByUser indicates an expected call of ListActiveByUser.
-func (mr *MocksessionRepositoryMockRecorder) ListActiveByUser(ctx, userID any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) ListActiveByUser(ctx, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListActiveByUser", reflect.TypeOf((*MocksessionRepository)(nil).ListActiveByUser), ctx, userID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListActiveByUser", reflect.TypeOf((*MockRepository)(nil).ListActiveByUser), ctx, userID)
 }
 
 // ListByUser mocks base method.
-func (m *MocksessionRepository) ListByUser(ctx context.Context, userID string) ([]*domain.Session, error) {
+func (m *MockRepository) ListByUser(ctx context.Context, userID string) ([]*domain.Session, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ListByUser", ctx, userID)
 	ret0, _ := ret[0].([]*domain.Session)
@@ -96,13 +96,13 @@ func (m *MocksessionRepository) ListByUser(ctx context.Context, userID string) (
 }
 
 // ListByUser indicates an expected call of ListByUser.
-func (mr *MocksessionRepositoryMockRecorder) ListByUser(ctx, userID any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) ListByUser(ctx, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByUser", reflect.TypeOf((*MocksessionRepository)(nil).ListByUser), ctx, userID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByUser", reflect.TypeOf((*MockRepository)(nil).ListByUser), ctx, userID)
 }
 
 // RevokeAllForUser mocks base method.
-func (m *MocksessionRepository) RevokeAllForUser(ctx context.Context, userID, revokedBy string) (int, error) {
+func (m *MockRepository) RevokeAllForUser(ctx context.Context, userID, revokedBy string) (int, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "RevokeAllForUser", ctx, userID, revokedBy)
 	ret0, _ := ret[0].(int)
@@ -111,13 +111,13 @@ func (m *MocksessionRepository) RevokeAllForUser(ctx context.Context, userID, re
 }
 
 // RevokeAllForUser indicates an expected call of RevokeAllForUser.
-func (mr *MocksessionRepositoryMockRecorder) RevokeAllForUser(ctx, userID, revokedBy any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) RevokeAllForUser(ctx, userID, revokedBy any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevokeAllForUser", reflect.TypeOf((*MocksessionRepository)(nil).RevokeAllForUser), ctx, userID, revokedBy)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevokeAllForUser", reflect.TypeOf((*MockRepository)(nil).RevokeAllForUser), ctx, userID, revokedBy)
 }
 
 // Update mocks base method.
-func (m *MocksessionRepository) Update(ctx context.Context, s *domain.Session) error {
+func (m *MockRepository) Update(ctx context.Context, s *domain.Session) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Update", ctx, s)
 	ret0, _ := ret[0].(error)
@@ -125,37 +125,37 @@ func (m *MocksessionRepository) Update(ctx context.Context, s *domain.Session) e
 }
 
 // Update indicates an expected call of Update.
-func (mr *MocksessionRepositoryMockRecorder) Update(ctx, s any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) Update(ctx, s any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MocksessionRepository)(nil).Update), ctx, s)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockRepository)(nil).Update), ctx, s)
 }
 
-// MocksessionEventRepository is a mock of sessionEventRepository interface.
-type MocksessionEventRepository struct {
+// MockEventRepository is a mock of EventRepository interface.
+type MockEventRepository struct {
 	ctrl     *gomock.Controller
-	recorder *MocksessionEventRepositoryMockRecorder
+	recorder *MockEventRepositoryMockRecorder
 	isgomock struct{}
 }
 
-// MocksessionEventRepositoryMockRecorder is the mock recorder for MocksessionEventRepository.
-type MocksessionEventRepositoryMockRecorder struct {
-	mock *MocksessionEventRepository
+// MockEventRepositoryMockRecorder is the mock recorder for MockEventRepository.
+type MockEventRepositoryMockRecorder struct {
+	mock *MockEventRepository
 }
 
-// NewMocksessionEventRepository creates a new mock instance.
-func NewMocksessionEventRepository(ctrl *gomock.Controller) *MocksessionEventRepository {
-	mock := &MocksessionEventRepository{ctrl: ctrl}
-	mock.recorder = &MocksessionEventRepositoryMockRecorder{mock}
+// NewMockEventRepository creates a new mock instance.
+func NewMockEventRepository(ctrl *gomock.Controller) *MockEventRepository {
+	mock := &MockEventRepository{ctrl: ctrl}
+	mock.recorder = &MockEventRepositoryMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MocksessionEventRepository) EXPECT() *MocksessionEventRepositoryMockRecorder {
+func (m *MockEventRepository) EXPECT() *MockEventRepositoryMockRecorder {
 	return m.recorder
 }
 
 // Append mocks base method.
-func (m *MocksessionEventRepository) Append(ctx context.Context, e *domain.SessionEvent) error {
+func (m *MockEventRepository) Append(ctx context.Context, e *domain.SessionEvent) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Append", ctx, e)
 	ret0, _ := ret[0].(error)
@@ -163,13 +163,13 @@ func (m *MocksessionEventRepository) Append(ctx context.Context, e *domain.Sessi
 }
 
 // Append indicates an expected call of Append.
-func (mr *MocksessionEventRepositoryMockRecorder) Append(ctx, e any) *gomock.Call {
+func (mr *MockEventRepositoryMockRecorder) Append(ctx, e any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Append", reflect.TypeOf((*MocksessionEventRepository)(nil).Append), ctx, e)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Append", reflect.TypeOf((*MockEventRepository)(nil).Append), ctx, e)
 }
 
 // ListBySession mocks base method.
-func (m *MocksessionEventRepository) ListBySession(ctx context.Context, sessionID string) ([]*domain.SessionEvent, error) {
+func (m *MockEventRepository) ListBySession(ctx context.Context, sessionID string) ([]*domain.SessionEvent, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ListBySession", ctx, sessionID)
 	ret0, _ := ret[0].([]*domain.SessionEvent)
@@ -178,13 +178,13 @@ func (m *MocksessionEventRepository) ListBySession(ctx context.Context, sessionI
 }
 
 // ListBySession indicates an expected call of ListBySession.
-func (mr *MocksessionEventRepositoryMockRecorder) ListBySession(ctx, sessionID any) *gomock.Call {
+func (mr *MockEventRepositoryMockRecorder) ListBySession(ctx, sessionID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListBySession", reflect.TypeOf((*MocksessionEventRepository)(nil).ListBySession), ctx, sessionID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListBySession", reflect.TypeOf((*MockEventRepository)(nil).ListBySession), ctx, sessionID)
 }
 
 // ListByUser mocks base method.
-func (m *MocksessionEventRepository) ListByUser(ctx context.Context, userID string, limit, offset int) ([]*domain.SessionEvent, error) {
+func (m *MockEventRepository) ListByUser(ctx context.Context, userID string, limit, offset int) ([]*domain.SessionEvent, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ListByUser", ctx, userID, limit, offset)
 	ret0, _ := ret[0].([]*domain.SessionEvent)
@@ -193,9 +193,9 @@ func (m *MocksessionEventRepository) ListByUser(ctx context.Context, userID stri
 }
 
 // ListByUser indicates an expected call of ListByUser.
-func (mr *MocksessionEventRepositoryMockRecorder) ListByUser(ctx, userID, limit, offset any) *gomock.Call {
+func (mr *MockEventRepositoryMockRecorder) ListByUser(ctx, userID, limit, offset any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByUser", reflect.TypeOf((*MocksessionEventRepository)(nil).ListByUser), ctx, userID, limit, offset)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByUser", reflect.TypeOf((*MockEventRepository)(nil).ListByUser), ctx, userID, limit, offset)
 }
 
 // MockClock is a mock of Clock interface.

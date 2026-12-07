@@ -27,7 +27,7 @@ func TestService_Validate(t *testing.T) {
 		{
 			name: "active non-expired session returns session",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				sess := &domain.Session{
@@ -47,7 +47,7 @@ func TestService_Validate(t *testing.T) {
 		{
 			name: "repo Get returns ErrSessionNotFound propagated",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				repo.EXPECT().Get(gomock.Any(), sessionID).Return(nil, domain.ErrSessionNotFound)
@@ -59,7 +59,7 @@ func TestService_Validate(t *testing.T) {
 		{
 			name: "revoked session returns ErrSessionRevoked",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				sess := &domain.Session{
@@ -79,7 +79,7 @@ func TestService_Validate(t *testing.T) {
 		{
 			name: "expired session returns ErrSessionExpired",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				sess := &domain.Session{

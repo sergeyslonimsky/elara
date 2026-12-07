@@ -35,8 +35,8 @@ func TestService_Create(t *testing.T) {
 				UserAgent:  "Mozilla/5.0",
 			},
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				clk.EXPECT().Now().Return(now)
@@ -64,8 +64,8 @@ func TestService_Create(t *testing.T) {
 				UserAgent:  "elara-cli/1.0",
 			},
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				clk.EXPECT().Now().Return(now)
@@ -92,8 +92,8 @@ func TestService_Create(t *testing.T) {
 				IP:         "127.0.0.1",
 			},
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				clk.EXPECT().Now().Return(now)
@@ -115,8 +115,8 @@ func TestService_Create(t *testing.T) {
 				IP:         "127.0.0.1",
 			},
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				clk.EXPECT().Now().Return(now)

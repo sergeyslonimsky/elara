@@ -19,8 +19,8 @@ import (
 )
 
 type (
-	// repository is the read/write surface for individual PATs.
-	repository interface {
+	// Repository is the read/write surface for individual PATs.
+	Repository interface {
 		Create(ctx context.Context, p *domain.PAT) error
 		Get(ctx context.Context, id string) (*domain.PAT, error)
 		GetByHash(ctx context.Context, hash string) (*domain.PAT, error)
@@ -28,8 +28,8 @@ type (
 		ListByUser(ctx context.Context, userID string) ([]*domain.PAT, error)
 	}
 
-	// eventRepository is the append-only surface for PAT audit events.
-	eventRepository interface {
+	// EventRepository is the append-only surface for PAT audit events.
+	EventRepository interface {
 		Append(ctx context.Context, e *domain.PATEvent) error
 	}
 
@@ -42,14 +42,14 @@ type (
 // Service implements the PAT lifecycle. See the package comment for the
 // transaction contract.
 type Service struct {
-	repo   repository
-	events eventRepository
+	repo   Repository
+	events EventRepository
 	clock  Clock
 	limits Limits
 }
 
 // New constructs a Service. limits bound the expiry of every issued PAT.
-func New(repo repository, events eventRepository, clock Clock, limits Limits) *Service {
+func New(repo Repository, events EventRepository, clock Clock, limits Limits) *Service {
 	return &Service{
 		repo:   repo,
 		events: events,

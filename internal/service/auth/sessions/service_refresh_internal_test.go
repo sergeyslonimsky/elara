@@ -27,7 +27,7 @@ func TestService_Refresh(t *testing.T) {
 		{
 			name: "throttle: seen less than 60s ago is a no-op",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				// LastSeenAt = 30s ago, below refreshThrottle of 60s
@@ -50,8 +50,8 @@ func TestService_Refresh(t *testing.T) {
 		{
 			name: "web sliding: extends ExpiresAt and appends Refreshed event when delta > 5min",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				// LastSeenAt = 5 min ago (> throttle); current ExpiresAt = 1h from now
@@ -93,8 +93,8 @@ func TestService_Refresh(t *testing.T) {
 		{
 			name: "web sliding cap: ExpiresAt capped at CreatedAt + 30d",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				// CreatedAt = 29d23h ago → hardCap = CreatedAt + 30d = 1h from now.
@@ -135,8 +135,8 @@ func TestService_Refresh(t *testing.T) {
 		{
 			name: "web small delta (<= 5min): updates LastSeenAt only, no Refreshed event",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				// newExpires = now + 8h; current ExpiresAt = now + 7h59m
@@ -173,8 +173,8 @@ func TestService_Refresh(t *testing.T) {
 		{
 			name: "cli: only LastSeenAt updated, ExpiresAt unchanged, no event",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				originalExpires := now.Add(20 * 24 * time.Hour)
@@ -243,7 +243,7 @@ func TestService_Refresh_ErrorPaths(t *testing.T) {
 		{
 			name: "repo Get error propagated",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				repo.EXPECT().Get(gomock.Any(), sessionID).Return(nil, errors.New("db failure"))
@@ -255,7 +255,7 @@ func TestService_Refresh_ErrorPaths(t *testing.T) {
 		{
 			name: "already revoked is a silent no-op",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				revokedAt := now.Add(-time.Minute)
@@ -279,7 +279,7 @@ func TestService_Refresh_ErrorPaths(t *testing.T) {
 		{
 			name: "expired session is a silent no-op",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				sess := &domain.Session{
@@ -300,8 +300,8 @@ func TestService_Refresh_ErrorPaths(t *testing.T) {
 		{
 			name: "repo Update error propagated from persistRefresh",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				sess := &domain.Session{
@@ -324,8 +324,8 @@ func TestService_Refresh_ErrorPaths(t *testing.T) {
 		{
 			name: "events Append error propagated from persistRefresh",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				sess := &domain.Session{

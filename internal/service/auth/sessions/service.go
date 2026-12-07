@@ -10,8 +10,8 @@ import (
 )
 
 type (
-	// sessionRepository is the read/write surface for individual sessions.
-	sessionRepository interface {
+	// Repository is the read/write surface for individual sessions.
+	Repository interface {
 		Get(ctx context.Context, id string) (*domain.Session, error)
 		Create(ctx context.Context, s *domain.Session) error
 		Update(ctx context.Context, s *domain.Session) error
@@ -20,8 +20,8 @@ type (
 		RevokeAllForUser(ctx context.Context, userID, revokedBy string) (int, error)
 	}
 
-	// sessionEventRepository is the append-only surface for session audit events.
-	sessionEventRepository interface {
+	// EventRepository is the append-only surface for session audit events.
+	EventRepository interface {
 		Append(ctx context.Context, e *domain.SessionEvent) error
 		ListBySession(ctx context.Context, sessionID string) ([]*domain.SessionEvent, error)
 		ListByUser(ctx context.Context, userID string, limit, offset int) ([]*domain.SessionEvent, error)
@@ -43,15 +43,15 @@ type (
 // the Service will either join the transaction in the context or perform
 // an "auto-open" for single-repo operations.
 type Service struct {
-	repo   sessionRepository
-	events sessionEventRepository
+	repo   Repository
+	events EventRepository
 	clock  Clock
 }
 
 // New constructs a Service with the given dependencies.
 func New(
-	repo sessionRepository,
-	events sessionEventRepository,
+	repo Repository,
+	events EventRepository,
 	clock Clock,
 ) *Service {
 	return &Service{
