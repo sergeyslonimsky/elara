@@ -225,6 +225,15 @@ func TestIntegration_EtcdAdminRPCs_Answers(t *testing.T) {
 	assert.Equal(t, put.Header.GetRevision(), after.HashRevision)
 	assert.Equal(t, put.Header.GetRevision(), after.CompactRevision)
 
+	// The read-only auth RPCs answer at the current store revision, as etcd does.
+	usersAfter, err := cli.UserList(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, put.Header.GetRevision(), usersAfter.Header.GetRevision())
+
+	rolesAfter, err := cli.RoleList(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, put.Header.GetRevision(), rolesAfter.Header.GetRevision())
+
 	atCurrent, err := cli.HashKV(ctx, addr, after.HashRevision)
 	require.NoError(t, err)
 	assert.Equal(t, after.Hash, atCurrent.Hash)
