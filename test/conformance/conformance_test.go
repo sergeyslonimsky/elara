@@ -47,8 +47,8 @@ func writeGolden(t *testing.T, srv server, key, elara string) {
 // are compared step by step.
 type scenario struct {
 	name string
-	// noAuth skips the auth-enabled Elara variant (APIs whose behaviour under
-	// the token interceptor is not a wire-conformance question).
+	// noAuth skips the auth-enabled Elara variants, token and PAT (APIs whose
+	// behaviour under the token interceptor is not a wire-conformance question).
 	noAuth bool
 	run    func(e *env)
 }
@@ -75,8 +75,9 @@ func allScenarios() []scenario {
 }
 
 // TestConformance runs every scenario against a fresh embedded etcd, a fresh
-// Elara without client auth and (unless noAuth) a fresh Elara with the
-// production auth interceptor and a wildcard writer token, and requires each
+// Elara without client auth and (unless noAuth) two fresh Elaras with the
+// production auth interceptor — one logged in with a wildcard writer token,
+// one with an unscoped PAT of a user who writes every namespace — and requires each
 // Elara variant's normalised observations to equal etcd's, except where the
 // allowlist pins a known difference.
 func TestConformance(t *testing.T) {
@@ -136,7 +137,10 @@ func TestConformance(t *testing.T) {
 
 			sides := []side{{serverElara, elaraCli}}
 			if !sc.noAuth {
-				sides = append(sides, side{serverElaraAuth, startElaraAuth(t)})
+				sides = append(sides,
+					side{serverElaraAuth, startElaraAuth(t)},
+					side{serverElaraPAT, startElaraPAT(t)},
+				)
 			}
 
 			etcdEnv := newEnv(t, serverEtcd, etcdCli)
