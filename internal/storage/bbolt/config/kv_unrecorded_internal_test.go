@@ -20,10 +20,12 @@ import (
 // This file uses only what predates the kv_unrecorded index, so its
 // regression test also builds against the code before the fix.
 
-// longKeyPath is a path whose meta key ("ns" NUL path) fits bbolt's key size
-// limit while its revision-record keys ("ns" NUL path NUL + 16 bytes) do not:
-// len("ns")+len(path) is 32760.
-var longKeyPath = "/m" + strings.Repeat("x", 32760-len("ns")-len("/m"))
+// longKeyPath is the longest key the writer before revision records accepted:
+// its meta key ("ns" NUL path, +1 byte) and its legacy history key ("ns" NUL
+// path NUL + 8 bytes, +10 bytes) both fit bbolt's 32768-byte key size limit,
+// while its revision-record keys ("ns" NUL path NUL + 16 bytes, +18 bytes) do
+// not: len("ns")+len(path) is 32758.
+var longKeyPath = "/m" + strings.Repeat("x", 32758-len("ns")-len("/m"))
 
 // legacyKey is one key of a store written by a binary that wrote no revision
 // records and accepted keys too long for a record key.
@@ -68,12 +70,11 @@ func writeLegacyKeys(t *testing.T, mgr *bbolt.DBManager, keys []legacyKey) {
 				return err
 			}
 
-			// The history row of a key this long would not fit bbolt's key
-			// size limit either.
-			if hk := historyKey("ns", k.path, k.rev); len(hk) <= maxBoltKeySize {
-				if err := q.Bucket(bucketHistory).Put(hk, []byte(k.value)); err != nil {
-					return err
-				}
+			// The old writer wrote a history row for every put, so a key it
+			// accepted always has one: fail loudly rather than build a
+			// fixture the old writer could not have produced.
+			if err := q.Bucket(bucketHistory).Put(historyKey("ns", k.path, k.rev), []byte(k.value)); err != nil {
+				return err
 			}
 
 			entry := internal.ChangelogEntry{
