@@ -27,6 +27,11 @@ data:
   CLIENT_HISTORY_MAX_AGE: {{ .Values.config.client.history.maxAge | quote }}
   CLIENT_RECENT_EVENTS_CAPACITY: {{ .Values.config.client.recentEvents.capacity | quote }}
 
+  # Revision history retention (0 = keep everything)
+  HISTORY_RETAINREVISIONS: {{ .Values.config.history.retainRevisions | quote }}
+  HISTORY_PRUNE_INTERVAL: {{ .Values.config.history.prune.interval | quote }}
+  HISTORY_PRUNE_BATCH: {{ .Values.config.history.prune.batch | quote }}
+
   # Observability (opt-in)
   METRICS_ENABLED: {{ .Values.metrics.enabled | quote }}
   TRACING_ENABLED: {{ .Values.tracing.enabled | quote }}

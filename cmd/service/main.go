@@ -142,6 +142,14 @@ func run() error {
 		_ = svc.Services.LeaseExpirer.Run(ctx)
 	}()
 
+	// Background worker: discard revision history that has left the retention
+	// window (history.retainRevisions). Retention is server configuration only;
+	// the etcd Compact RPC never deletes. Returns at once when no window is
+	// configured, and otherwise blocks until ctx cancel like the sweep above.
+	go func() {
+		_ = svc.Services.HistoryPruner.Run(ctx)
+	}()
+
 	// Registration order is LIFO for shutdown:
 	//   otelProvider      ← shuts down LAST (telemetry exporters close last)
 	//   promMetrics       ← just before otel (flushes metrics before close)

@@ -170,6 +170,16 @@ config:
     recentEvents:
       # -- Capacity of the recent-events ring buffer.
       capacity: 100
+  history:
+    # -- Keep only the newest N revisions of config history (etcd
+    # point-in-time reads, watch-from-revision, Web UI history), like etcd's
+    # `--auto-compaction-mode=revision`. 0 keeps everything.
+    retainRevisions: 0
+    prune:
+      # -- How often the retention window is applied (Go duration).
+      interval: "5m"
+      # -- Changes discarded per write transaction.
+      batch: 1000
   # -- Overrides the resolved service name used in Prometheus / OTel
   # resource labels. Leave empty to derive from the chart name.
   serviceName: ""

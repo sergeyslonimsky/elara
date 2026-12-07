@@ -40,7 +40,14 @@ messages, each identified by a client-chosen `WatchId`.
   `Canceled` with `CompactRevision` set to the compaction revision, which
   clientv3 reports as `rpctypes.ErrCompacted` on the watch channel. Other
   watches on the same stream are unaffected; a `StartRevision` equal to the
-  compaction revision is served.
+  compaction revision is served. With a retention window configured
+  (`history.retainRevisions`, see
+  [Namespaces & configs](namespaces-configs.md)), the compaction revision
+  follows the current one at a distance of that many revisions, so a client
+  resuming from a revision older than the window gets this cancellation and
+  must re-read the current state before watching again — as with etcd's
+  auto-compaction. The Web UI config history shares the same window. With no
+  window (the default) the compaction revision never moves.
 - **`PrevKv`** — set the flag on `WatchCreateRequest` (`clientv3.WithPrevKV()`)
   and a PUT over an existing key and every DELETE carry `PrevKv`: the key as it
   was just before the event's revision — value, create and mod revision,
