@@ -270,3 +270,73 @@ func TestKVTxnInput_hasWrites(t *testing.T) {
 		})
 	}
 }
+
+func TestKVTxnInput_rangesAtRevision(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		in       KVTxnInput
+		expected bool
+	}{
+		{name: "empty", in: KVTxnInput{}, expected: false},
+		{
+			name: "range at the latest revision",
+			in: KVTxnInput{
+				Success: []KVOp{{Kind: KVOpRange, Range: &KVRangeOp{}}},
+			},
+			expected: false,
+		},
+		{
+			name: "range at a revision in the success branch",
+			in: KVTxnInput{
+				Success: []KVOp{{Kind: KVOpRange, Range: &KVRangeOp{Opts: KVRangeOpts{Revision: 3}}}},
+			},
+			expected: true,
+		},
+		{
+			// The branch is unknown until the compares run, so both count.
+			name: "range at a revision in the failure branch",
+			in: KVTxnInput{
+				Success: []KVOp{{Kind: KVOpPut, Put: &KVPutOp{}}},
+				Failure: []KVOp{{Kind: KVOpRange, Range: &KVRangeOp{Opts: KVRangeOpts{Revision: 3}}}},
+			},
+			expected: true,
+		},
+		{
+			name: "range at a revision buried in a nested transaction",
+			in: KVTxnInput{
+				Success: []KVOp{{
+					Kind: KVOpTxn,
+					Txn: &KVTxnInput{
+						Failure: []KVOp{{Kind: KVOpRange, Range: &KVRangeOp{Opts: KVRangeOpts{Revision: 3}}}},
+					},
+				}},
+			},
+			expected: true,
+		},
+		{
+			name: "writes only",
+			in: KVTxnInput{
+				Success: []KVOp{
+					{Kind: KVOpPut, Put: &KVPutOp{}},
+					{Kind: KVOpDeleteRange, DeleteRange: &KVDeleteRangeOp{}},
+				},
+			},
+			expected: false,
+		},
+		{
+			name:     "nil range and nil nested transaction",
+			in:       KVTxnInput{Success: []KVOp{{Kind: KVOpRange}, {Kind: KVOpTxn}}},
+			expected: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.expected, tt.in.rangesAtRevision())
+		})
+	}
+}

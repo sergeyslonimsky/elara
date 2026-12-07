@@ -136,13 +136,14 @@ func TestService_Txn(t *testing.T) {
 				},
 			},
 			mockFunc: func(m mocks) {
+				// The bounds are read once, before any op; the range fails that
+				// check, so its own read transaction never opens.
 				expectPassthroughTx(m, 2)
-				expectPut(m, "prod", "/a.json", "x", 5)
-				expectReadTx(m, nil)
 				m.kv.EXPECT().RevisionBounds(gomock.Any()).Return(domain.RevisionBounds{Current: 5}, nil)
+				expectPut(m, "prod", "/a.json", "x", 6)
 			},
 			errIs:   domain.ErrFutureRevision,
-			wantErr: "range: revision 10, current 5: revision is in the future",
+			wantErr: "txn tx: txn range: revision 10, current 5: revision is in the future",
 		},
 		{
 			name: "a range below the compacted revision fails a read-only transaction",
@@ -385,9 +386,9 @@ func TestService_Txn(t *testing.T) {
 				}},
 			},
 			mockFunc: func(m mocks) {
-				// Outer Txn, nested Txn, and the nested Put each open a
-				// boundary the mock cannot flatten.
-				expectPassthroughTx(m, 3)
+				// The outer Txn and the nested Put each open a boundary the
+				// mock cannot flatten; the nested Txn joins the outer one.
+				expectPassthroughTx(m, 2)
 				expectPut(m, "prod", "/nested.json", "v", 4)
 			},
 			want: config.KVTxnResult{
@@ -425,6 +426,201 @@ func TestService_Txn(t *testing.T) {
 				require.ErrorIs(t, err, tt.errIs)
 			}
 			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// rangeAtRev is a single-key range op at revision rev.
+func rangeAtRev(path string, rev int64) config.KVOp {
+	return config.KVOp{
+		Kind: config.KVOpRange,
+		Range: &config.KVRangeOp{
+			Range: prodKey(path),
+			Opts:  config.KVRangeOpts{Revision: rev},
+		},
+	}
+}
+
+// expectRevisionStore models the store's revision bounds the way bbolt does:
+// starting at before, and advanced by every Put to the revision it allocates.
+// A range checked after a Put therefore sees the Put's revision as current —
+// which is exactly what a range at a revision must not be checked against.
+func expectRevisionStore(m mocks, before domain.RevisionBounds, boundsReads int, puts ...string) {
+	bounds := before
+
+	m.kv.EXPECT().RevisionBounds(gomock.Any()).Times(boundsReads).DoAndReturn(
+		func(context.Context) (domain.RevisionBounds, error) { return bounds, nil },
+	)
+
+	for _, path := range puts {
+		m.schemaValidator.EXPECT().
+			Validate(gomock.Any(), "prod", path, "v", domain.FormatJSON).
+			Return(nil)
+		m.kv.EXPECT().
+			PutKey(gomock.Any(), "prod", path, []byte("v"), gomock.Any()).
+			DoAndReturn(func(context.Context, string, string, []byte, domain.LeaseAssignment) (*domain.KVPair, int64, error) {
+				bounds.Current++
+
+				return nil, bounds.Current, nil
+			})
+	}
+}
+
+// TestService_Txn_RangeAtRevisionChecksTheReadView covers etcd's rule that a
+// range inside a writing Txn is checked against the revision before the Txn,
+// not against the one the Txn's own writes have already allocated.
+func TestService_Txn_RangeAtRevisionChecksTheReadView(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		input       config.KVTxnInput
+		mockFunc    func(m mocks, log *callLog)
+		errIs       error
+		wantErr     string
+		want        config.KVTxnResult
+		wantLog     []string
+		wantBatches int
+	}{
+		{
+			name: "a range at the revision the txn's own put allocates is in the future",
+			input: config.KVTxnInput{
+				Success: []config.KVOp{putOp("prod", "/a.json", "v"), rangeAtRev("/a.json", 6)},
+			},
+			mockFunc: func(m mocks, log *callLog) {
+				expectLoggedTx(m, log, 2)
+				expectRevisionStore(m, domain.RevisionBounds{Current: 5}, 1, "/a.json")
+			},
+			errIs:   domain.ErrFutureRevision,
+			wantErr: "txn tx: txn range: revision 6, current 5: revision is in the future",
+			// The Put's own boundary commits inside the outer one, which rolls
+			// back: nothing the Txn wrote survives.
+			wantLog: []string{"tx begin", "tx begin", "tx commit", "tx rollback"},
+		},
+		{
+			name: "a range below the compacted revision fails the whole write transaction",
+			input: config.KVTxnInput{
+				Success: []config.KVOp{putOp("prod", "/a.json", "v"), rangeAtRev("/a.json", 2)},
+			},
+			mockFunc: func(m mocks, log *callLog) {
+				expectLoggedTx(m, log, 2)
+				expectRevisionStore(m, domain.RevisionBounds{Current: 5, Compacted: 3}, 1, "/a.json")
+			},
+			errIs:   domain.ErrRevisionUnavailable,
+			wantErr: "txn tx: txn range: revision 2, compacted 3: revision is no longer available",
+			wantLog: []string{"tx begin", "tx begin", "tx commit", "tx rollback"},
+		},
+		{
+			name: "a nested range at the revision the outer put allocates is in the future",
+			input: config.KVTxnInput{
+				Success: []config.KVOp{
+					putOp("prod", "/a.json", "v"),
+					{
+						Kind: config.KVOpTxn,
+						Txn:  &config.KVTxnInput{Success: []config.KVOp{rangeAtRev("/a.json", 6)}},
+					},
+				},
+			},
+			mockFunc: func(m mocks, log *callLog) {
+				expectLoggedTx(m, log, 2)
+				expectRevisionStore(m, domain.RevisionBounds{Current: 5}, 1, "/a.json")
+			},
+			errIs:   domain.ErrFutureRevision,
+			wantErr: "txn tx: txn nested: txn range: revision 6, current 5: revision is in the future",
+			wantLog: []string{"tx begin", "tx begin", "tx commit", "tx rollback"},
+		},
+		{
+			name: "a range at the pre-txn revision after a put succeeds",
+			input: config.KVTxnInput{
+				Success: []config.KVOp{putOp("prod", "/a.json", "v"), rangeAtRev("/b.json", 5)},
+			},
+			mockFunc: func(m mocks, log *callLog) {
+				expectLoggedTx(m, log, 2)
+				// Read up front, then again by the range's own RangeQuery,
+				// which by then sees the Put's revision.
+				expectRevisionStore(m, domain.RevisionBounds{Current: 5}, 2, "/a.json")
+				expectReadTx(m, log)
+				m.kv.EXPECT().
+					RangeQuery(gomock.Any(), prodKey("/b.json"), int64(0), int64(5), false).
+					Return([]*domain.KVPair{{Namespace: "prod", Path: "/b.json", Value: []byte("old")}}, false, nil)
+			},
+			want: config.KVTxnResult{
+				Succeeded: true,
+				Revision:  6,
+				Responses: []config.KVOpResult{
+					{Kind: config.KVOpPut, Put: &config.KVPutResult{Revision: 6}},
+					{
+						Kind: config.KVOpRange,
+						Range: &config.KVRangeResult{
+							KVs:      []*domain.KVPair{{Namespace: "prod", Path: "/b.json", Value: []byte("old")}},
+							Revision: 6,
+						},
+					},
+				},
+			},
+			wantLog: []string{
+				"tx begin",
+				"tx begin", "tx commit",
+				"read tx begin", "read tx end",
+				"tx commit",
+			},
+			wantBatches: 1,
+		},
+		{
+			// No range reads at a revision, so the bounds are not needed: the
+			// mock has no RevisionBounds expectation and fails on a call.
+			name: "a writing txn with no range at a revision does not read the bounds",
+			input: config.KVTxnInput{
+				Success: []config.KVOp{putOp("prod", "/a.json", "v")},
+			},
+			mockFunc: func(m mocks, log *callLog) {
+				expectLoggedTx(m, log, 2)
+				expectRevisionStore(m, domain.RevisionBounds{Current: 5}, 0, "/a.json")
+			},
+			want: config.KVTxnResult{
+				Succeeded: true,
+				Revision:  6,
+				Responses: []config.KVOpResult{
+					{Kind: config.KVOpPut, Put: &config.KVPutResult{Revision: 6}},
+				},
+			},
+			wantLog:     []string{"tx begin", "tx begin", "tx commit", "tx commit"},
+			wantBatches: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc, m, _ := setupService(t)
+			expectNamespacesRegistered(m)
+
+			capture := &notifyCapture{}
+			captureNotifications(m, capture)
+
+			log := &callLog{}
+			tt.mockFunc(m, log)
+
+			got, err := svc.Txn(t.Context(), tt.input)
+
+			assert.Equal(t, tt.wantLog, log.snapshot())
+
+			capture.mu.Lock()
+			batches := len(capture.batches)
+			capture.mu.Unlock()
+			// A failed Txn publishes nothing: the Put's event was buffered and
+			// dropped with the rollback.
+			assert.Equal(t, tt.wantBatches, batches)
+
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
 				require.ErrorContains(t, err, tt.wantErr)
 
 				return

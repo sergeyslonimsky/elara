@@ -149,6 +149,29 @@ func txnScenarios() []scenario {
 				},
 				nil)
 			e.get("after_future_rev_txn", "/conf/txn/f")
+
+			// etcd checks a range against the Txn's read view, the revision
+			// before the Txn: a range at the revision its own put allocates is
+			// still in the future, and the put is rolled back with it.
+			e.txn("put_and_next_rev_get",
+				nil,
+				[]clientv3.Op{
+					clientv3.OpPut("/conf/txn/f", "v3"),
+					clientv3.OpGet("/conf/txn/f", clientv3.WithRev(e.rev(2))),
+				},
+				nil)
+			e.get("after_next_rev_txn", "/conf/txn/f")
+
+			// A range at the revision before the Txn reads the state before
+			// the put next to it.
+			e.txn("put_and_current_rev_get",
+				nil,
+				[]clientv3.Op{
+					clientv3.OpPut("/conf/txn/f", "v4"),
+					clientv3.OpGet("/conf/txn/f", clientv3.WithRev(e.rev(1))),
+				},
+				nil)
+			e.get("after_current_rev_txn", "/conf/txn/f")
 		}},
 	}
 }
