@@ -135,13 +135,11 @@ func (h *Handler) OIDCCallback(
 		return nil, connect.NewError(connect.CodeUnauthenticated, domain.ErrUnauthorized)
 	}
 
-	ip, ua := clientInfo(req.Header())
-
 	user, sess, err := h.uc.Callback(ctx, authuc.CallbackParams{
 		Code:      req.Msg.GetCode(),
 		Nonce:     nonce,
-		IP:        ip,
-		UserAgent: ua,
+		IP:        v2.ClientIP(req.Header(), req.Peer().Addr),
+		UserAgent: req.Header().Get("User-Agent"),
 	})
 	if err != nil {
 		return nil, mapOIDCCallbackError(ctx, err)
@@ -170,13 +168,11 @@ func (h *Handler) BasicLogin(
 		)
 	}
 
-	ip, ua := clientInfo(req.Header())
-
 	user, sess, err := h.uc.BasicLogin(ctx, authuc.LoginParams{
 		Email:     req.Msg.GetEmail(),
 		Password:  req.Msg.GetPassword(),
-		IP:        ip,
-		UserAgent: ua,
+		IP:        v2.ClientIP(req.Header(), req.Peer().Addr),
+		UserAgent: req.Header().Get("User-Agent"),
 	})
 	if err != nil {
 		return nil, v2.ToConnectError(err)
@@ -221,17 +217,4 @@ func extractCookieFromRequest(header http.Header, name string) (string, error) {
 	}
 
 	return cookie.Value, nil
-}
-
-// clientInfo extracts IP and User-Agent from HTTP headers.
-// IP is the first value from X-Forwarded-For; User-Agent is taken verbatim.
-func clientInfo(header http.Header) (string, string) {
-	var ip string
-
-	if xff := header.Get("X-Forwarded-For"); xff != "" {
-		first, _, _ := strings.Cut(xff, ",")
-		ip = strings.TrimSpace(first)
-	}
-
-	return ip, header.Get("User-Agent")
 }
