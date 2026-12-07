@@ -10,8 +10,9 @@ owner's **current** rights from their groups, optionally narrowed by the PAT's
 scope. When the owner is removed from a group, deactivated or deleted, or
 revokes the PAT, that takes effect on the next request.
 
-PATs need both switches on: UI auth (`ui.auth.enabled`, so there are users)
-and client auth (`client.auth.enabled`, so the etcd port checks credentials).
+PATs need both switches on: UI auth (`ui.auth.enabled` with basic or OIDC
+login, so there are users) and client auth (`client.auth.enabled`, so the
+etcd port checks credentials).
 
 ## PAT or service Token?
 
@@ -19,7 +20,7 @@ and client auth (`client.auth.enabled`, so the etcd port checks credentials).
 |---|---|---|
 | For | a 3rd-party service | a person using etcdctl or scripts |
 | Rights | its own role and namespaces | the owner's current rights via groups, narrowed by an optional scope |
-| Owner deactivated or deleted | unaffected | revoked, in the same transaction |
+| Owner deactivated or deleted, or password reset by an admin | unaffected | revoked, in the same transaction |
 | Owner removed from a group | unaffected | rights shrink on the next request |
 | Expiry | optional | mandatory: one month by default, at most one year |
 | etcdctl `--user` | the token's username | the owner's email |
@@ -97,8 +98,10 @@ page, under the same rule as deactivating that user: user write permission
 over them (globally or through a group they manage) **and** holding every
 permission the user has. Administrators cannot issue a PAT for another user.
 
-Deactivating or deleting a user revokes all their PATs together with their
-sessions. Reactivating the user does not restore them.
+Deactivating or deleting a user, and an administrator resetting their
+password, revoke all their PATs together with their sessions. Reactivating
+the user does not restore them. Changing your own password does not touch
+your PATs.
 
 ## Configuration
 

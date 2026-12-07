@@ -43,7 +43,7 @@ Every service except `AuthService` is mounted behind the auth interceptor
 either the `elara_session` cookie or `Authorization: Bearer <session-id>`
 (the Bearer header wins if both are present).
 
-Three services are also **conditionally mounted**: if their feature flag is off,
+Four services are also **conditionally mounted**: if their feature flag is off,
 the routes do not exist at all and calls return HTTP 404, not `Unauthenticated`.
 
 | Service | Auth | Mounted when |
@@ -57,6 +57,7 @@ the routes do not exist at all and calls return HTTP 404, not `Unauthenticated`.
 | `TransferService`, `WebhookService` | Session required | always |
 | `UserService`, `GroupService` | Session required | `ui.auth.enabled=true` |
 | `TokenService` | Session required | `client.auth.enabled=true` |
+| `PATService` | Session required | `client.auth.enabled=true` and `ui.auth.enabled=true` with a real login type (not passthrough) |
 
 !!! warning "Forced password change blocks almost everything"
     While the session's user has `password_change_required` set (bootstrap
@@ -108,7 +109,7 @@ not mounted.
 
 | RPC | Description |
 |-----|-------------|
-| `GetCapabilities` | Returns `etcd_token_auth_enabled` (is `TokenService` mounted?), `user_management_enabled` (are `UserService`/`GroupService` mounted?), and `demo_mode` (instance seeded with sample data). |
+| `GetCapabilities` | Returns `etcd_token_auth_enabled` (is `TokenService` mounted?), `user_management_enabled` (are `UserService`/`GroupService` mounted?), `demo_mode` (instance seeded with sample data), and `pats_enabled` (is `PATService` mounted?) with `pat_default_ttl` / `pat_max_ttl`, the expiry limits a PAT is issued under. |
 
 ---
 
@@ -211,13 +212,14 @@ when `client.auth.enabled=true`.
 ## PATService
 
 Users' [personal access tokens](../auth/personal-access-tokens.md) for the
-**etcd-compatible gRPC API** on `:2379`. Mounted only when both
-`ui.auth.enabled=true` and `client.auth.enabled=true`. Every RPC requires a
+**etcd-compatible gRPC API** on `:2379`. Mounted only when
+`client.auth.enabled=true` and `ui.auth.enabled=true` with a real login type
+(basic or OIDC; passthrough has no user to own a PAT). Every RPC requires a
 session; a PAT itself is never accepted on this API.
 
 | RPC | Description |
 |-----|-------------|
-| `IssuePAT` | Issues a PAT owned by the caller with a `name`, an optional `scope` (`read_only`, `namespaces`) and an optional `expires_at` (default one month, at most one year; both configurable). **The `secret` is returned exactly once here**; only its hash is stored. There is no way to issue a PAT for another user. |
+| `IssuePAT` | Issues a PAT owned by the caller (who must be active) with a `name`, an optional `scope` (`read_only`, `namespaces`) and an optional `expires_at` (default one month, at most one year; both configurable). **The `secret` is returned exactly once here**; only its hash is stored. There is no way to issue a PAT for another user. |
 | `ListMyPATs` | The caller's PATs that are not revoked (expired ones included), newest first. Never the secret. |
 | `RevokeMyPAT` | Revokes one of the caller's PATs. Another user's PAT id answers `NotFound`. |
 | `ListUserPATs` | Another user's PATs that are not revoked. Requires the rule for managing that user: user write permission over them plus holding every permission they have (`PermissionDenied` otherwise). |
