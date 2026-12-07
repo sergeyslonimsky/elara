@@ -215,25 +215,30 @@ func TestIntegration_Txn_HeaderRevisionMatchesThePutItMade(t *testing.T) {
 	cli := s.StartEtcd(t)
 	ctx := t.Context()
 
-	grant, err := cli.Grant(ctx, 60)
-	require.NoError(t, err)
-
+	// put builds the Then-branch Put. A lease is granted inside the parallel
+	// subtest, right before use: a parallel subtest can wait for a free slot
+	// longer than any fixed TTL granted up front.
 	tests := []struct {
 		name string
 		key  string
-		put  func(key string) clientv3.Op
+		put  func(t *testing.T, key string) clientv3.Op
 	}{
 		{
 			name: "plain put",
 			key:  "/prod/txn-rev.json",
-			put:  func(key string) clientv3.Op { return clientv3.OpPut(key, "v") },
+			put:  func(_ *testing.T, key string) clientv3.Op { return clientv3.OpPut(key, "v") },
 		},
 		{
 			// What every recipe actually issues: the campaign key is written
 			// under the session's lease.
 			name: "put under a lease",
 			key:  "/prod/txn-rev-leased.json",
-			put: func(key string) clientv3.Op {
+			put: func(t *testing.T, key string) clientv3.Op {
+				t.Helper()
+
+				grant, err := cli.Grant(ctx, 60)
+				require.NoError(t, err)
+
 				return clientv3.OpPut(key, "v", clientv3.WithLease(grant.ID))
 			},
 		},
@@ -245,7 +250,7 @@ func TestIntegration_Txn_HeaderRevisionMatchesThePutItMade(t *testing.T) {
 
 			resp, err := cli.Txn(ctx).
 				If(clientv3.Compare(clientv3.CreateRevision(tt.key), "=", 0)).
-				Then(tt.put(tt.key)).
+				Then(tt.put(t, tt.key)).
 				Else(clientv3.OpGet(tt.key)).
 				Commit()
 			require.NoError(t, err)
