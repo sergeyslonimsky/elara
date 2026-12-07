@@ -137,3 +137,85 @@ func TestNamespacesInEtcdOrder_RejectsKeyWithoutNamespace(t *testing.T) {
 	_, err := namespacesInEtcdOrder(c)
 	require.ErrorIs(t, err, errCorruptMetaKey)
 }
+
+// TestRepository_RangeQuery_AtRevisionAroundNUL is the regression for the
+// record-key cursor around NUL: a key's records are filed under key + NUL +
+// revision, so the raw seek for "/a\x00" lands on /a's records (Seek must step
+// past /a), and the records of a legacy "/a\x00b" sit right after /a's (Next
+// must not skip them).
+func TestRepository_RangeQuery_AtRevisionAroundNUL(t *testing.T) {
+	t.Parallel()
+
+	nsRef := func(path string) domain.KeyRef { return domain.KeyRef{Namespace: "ns", Path: path} }
+
+	tests := []struct {
+		name string
+		// legacyNUL seeds "/a\x00b" at revision 5, as a binary from before NUL
+		// was refused wrote it, and migrates it to records.
+		legacyNUL bool
+		kr        domain.KeyRange
+		rev       int64
+		want      []string
+	}{
+		{
+			name: "range from /a NUL starts past /a",
+			kr:   domaintest.KeyRangeBetween(nsRef("/a\x00"), nsRef("/c")),
+			rev:  4,
+			want: []string{"/b"},
+		},
+		{
+			name:      "legacy NUL key is listed after the key it extends",
+			legacyNUL: true,
+			kr:        domaintest.NamespaceKeyRange("ns"),
+			rev:       5,
+			want:      []string{"/a", "/a\x00b", "/b", "/c"},
+		},
+		{
+			name:      "range from /a NUL starts at the legacy NUL key",
+			legacyNUL: true,
+			kr:        domaintest.KeyRangeBetween(nsRef("/a\x00"), nsRef("/c")),
+			rev:       5,
+			want:      []string{"/a\x00b", "/b"},
+		},
+		{
+			name:      "legacy NUL key before its creation is absent",
+			legacyNUL: true,
+			kr:        domaintest.NamespaceKeyRange("ns"),
+			rev:       4,
+			want:      []string{"/a", "/b", "/c"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo, mgr := newReconcileRepo(t, false)
+
+			if tt.legacyNUL {
+				applyOldBinaryWrites(t, mgr, []oldBinaryWrite{
+					{typ: domain.EventTypeCreated, path: "/a\x00b", value: "nul"},
+				})
+
+				_, err := repo.MigrateRevisionRecords(t.Context())
+				require.NoError(t, err)
+			}
+
+			for _, keysOnly := range []bool{false, true} {
+				kvs, _, err := repo.RangeQuery(t.Context(), tt.kr, 0, tt.rev, keysOnly)
+				require.NoError(t, err)
+
+				got := make([]string, 0, len(kvs))
+				for _, kv := range kvs {
+					got = append(got, kv.Path)
+
+					if keysOnly {
+						assert.Nil(t, kv.Value, "keys-only read of %q carries no value", kv.Path)
+					}
+				}
+
+				assert.Equal(t, tt.want, got, "keysOnly=%v", keysOnly)
+			}
+		})
+	}
+}

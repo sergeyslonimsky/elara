@@ -227,26 +227,46 @@ func recordAtRevision(c bbolt.Cursor, ref domain.KeyRef, upper domain.Revision) 
 //
 // The keys it returns are fresh copies, never slices of the database page:
 // Next builds its seek key from the current one.
+//
+// Record keys do not sort exactly as config keys: a key's records are filed
+// under key + "\x00" + revision, and so are the records of every path that
+// extends the key with NUL. Next seeks to key + "\x00\x01", past every
+// revision below 2^56 — all a store reaches — and onto the records of the next
+// key, such an extension included unless its path continues with a second
+// NUL. Paths with NUL can only predate NUL being refused in paths.
 type recordKeyCursor struct {
 	c   bbolt.Cursor
 	cur []byte
 }
 
+// pastRevisionsByte follows a key and its NUL in a seek past all its records:
+// it is the first byte of a big-endian revision of 2^56 or more.
+const pastRevisionsByte = 0x01
+
 func (rc *recordKeyCursor) First() ([]byte, []byte) { return rc.land(rc.c.First()) }
 
-func (rc *recordKeyCursor) Seek(prefix []byte) ([]byte, []byte) { return rc.land(rc.c.Seek(prefix)) }
+// Seek lands on the first config key at or above prefix. The record the raw
+// seek reaches can belong to a key below prefix — "/a" when seeking
+// "/a\x00", since its records are filed under "/a\x00…" — so such keys are
+// stepped past.
+func (rc *recordKeyCursor) Seek(prefix []byte) ([]byte, []byte) {
+	k, v := rc.land(rc.c.Seek(prefix))
+	for k != nil && bytes.Compare(k, prefix) < 0 {
+		k, v = rc.Next()
+	}
+
+	return k, v
+}
 
 func (rc *recordKeyCursor) Next() ([]byte, []byte) {
 	if rc.cur == nil {
 		return nil, nil
 	}
 
-	// No record can carry this revision, so the seek lands on the first key
-	// after the current key's newest record.
-	past := make([]byte, 0, len(rc.cur)+1+changelogKeySize)
-	past = append(past, rc.cur...)
-	past = append(past, keySep)
-	past = append(past, changelogKey(domain.Revision{Main: math.MaxInt64, Sub: math.MaxInt64})...)
+	// No record carries a revision of 2^56 or more, so the seek lands on the
+	// first key after the current key's newest record: the records of a path
+	// that extends it with NUL, or the next key.
+	past := append(bytes.Clone(rc.cur), keySep, pastRevisionsByte)
 
 	return rc.land(rc.c.Seek(past))
 }
