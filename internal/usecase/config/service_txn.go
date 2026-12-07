@@ -136,12 +136,19 @@ type KVTxnResult struct {
 // take the writable path because bbolt permits one writer at a time, and that
 // would queue every read-only Txn behind every writer;
 // BenchmarkTxn_RangeOnly guards that.
+//
+// A range at a revision is checked against the store as it was before the
+// Txn, as etcd checks it against the Txn's read view: a range at the revision
+// the Txn's own writes are committed at is a future revision, even when it
+// runs after them.
 func (s *Service) Txn(ctx context.Context, in KVTxnInput) (KVTxnResult, error) {
 	if !in.hasWrites() {
 		var res KVTxnResult
 
 		err := s.txm.WithReadTx(ctx, func(ctx context.Context) error {
-			r, err := s.runTxn(ctx, in)
+			// Nothing allocates a revision, so each range's own check sees
+			// the state before the Txn.
+			r, err := s.runTxn(ctx, in, nil)
 			if err != nil {
 				return err
 			}
@@ -162,7 +169,12 @@ func (s *Service) Txn(ctx context.Context, in KVTxnInput) (KVTxnResult, error) {
 	var res KVTxnResult
 
 	err := s.txm.WithTx(outer, func(ctx context.Context) error {
-		r, err := s.runTxn(ctx, in)
+		before, err := s.boundsBeforeTxn(ctx, in)
+		if err != nil {
+			return err
+		}
+
+		r, err := s.runTxn(ctx, in, before)
 		if err != nil {
 			return err
 		}
@@ -209,7 +221,49 @@ func opsWrite(ops []KVOp) bool {
 	return false
 }
 
-func (s *Service) runTxn(ctx context.Context, in KVTxnInput) (KVTxnResult, error) {
+// rangesAtRevision reports whether any range of either branch, nested ones
+// included, reads at a past revision.
+func (in KVTxnInput) rangesAtRevision() bool {
+	return opsRangeAtRevision(in.Success) || opsRangeAtRevision(in.Failure)
+}
+
+func opsRangeAtRevision(ops []KVOp) bool {
+	for _, op := range ops {
+		switch op.Kind {
+		case KVOpRange:
+			if op.Range != nil && op.Range.Opts.Revision > 0 {
+				return true
+			}
+		case KVOpTxn:
+			if op.Txn != nil && op.Txn.rangesAtRevision() {
+				return true
+			}
+		case KVOpPut, KVOpDeleteRange:
+		}
+	}
+
+	return false
+}
+
+// boundsBeforeTxn returns the store's revision bounds before in writes
+// anything, or nil when no range of in reads at a revision and so none needs
+// them.
+func (s *Service) boundsBeforeTxn(ctx context.Context, in KVTxnInput) (*domain.RevisionBounds, error) {
+	if !in.rangesAtRevision() {
+		return nil, nil //nolint:nilnil // nil bounds mean no range needs checking.
+	}
+
+	bounds, err := s.kv.RevisionBounds(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("revision bounds: %w", err)
+	}
+
+	return &bounds, nil
+}
+
+// runTxn evaluates in within the transaction in ctx. before, when set, holds
+// the bounds every range at a revision is checked against.
+func (s *Service) runTxn(ctx context.Context, in KVTxnInput, before *domain.RevisionBounds) (KVTxnResult, error) {
 	succeeded, err := s.evalCompares(ctx, in.Compare)
 	if err != nil {
 		return KVTxnResult{}, err
@@ -220,7 +274,7 @@ func (s *Service) runTxn(ctx context.Context, in KVTxnInput) (KVTxnResult, error
 		ops = in.Failure
 	}
 
-	responses, lastRev, err := s.runOps(ctx, ops)
+	responses, lastRev, err := s.runOps(ctx, ops, before)
 	if err != nil {
 		return KVTxnResult{}, err
 	}
@@ -305,13 +359,13 @@ func (s *Service) evalCompare(ctx context.Context, cmp KVCompare) (bool, error) 
 	return true, nil
 }
 
-func (s *Service) runOps(ctx context.Context, ops []KVOp) ([]KVOpResult, int64, error) {
+func (s *Service) runOps(ctx context.Context, ops []KVOp, before *domain.RevisionBounds) ([]KVOpResult, int64, error) {
 	results := make([]KVOpResult, 0, len(ops))
 
 	var lastRev int64
 
 	for _, op := range ops {
-		res, rev, err := s.runOp(ctx, op)
+		res, rev, err := s.runOp(ctx, op, before)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -326,16 +380,16 @@ func (s *Service) runOps(ctx context.Context, ops []KVOp) ([]KVOpResult, int64, 
 	return results, lastRev, nil
 }
 
-func (s *Service) runOp(ctx context.Context, op KVOp) (KVOpResult, int64, error) {
+func (s *Service) runOp(ctx context.Context, op KVOp, before *domain.RevisionBounds) (KVOpResult, int64, error) {
 	switch op.Kind {
 	case KVOpRange:
-		return s.runRangeOp(ctx, op.Range)
+		return s.runRangeOp(ctx, op.Range, before)
 	case KVOpPut:
 		return s.runPutOp(ctx, op.Put)
 	case KVOpDeleteRange:
 		return s.runDeleteRangeOp(ctx, op.DeleteRange)
 	case KVOpTxn:
-		return s.runNestedTxnOp(ctx, op.Txn)
+		return s.runNestedTxnOp(ctx, op.Txn, before)
 	default:
 		return KVOpResult{}, 0, fmt.Errorf(
 			"run op: %w",
@@ -344,7 +398,17 @@ func (s *Service) runOp(ctx context.Context, op KVOp) (KVOpResult, int64, error)
 	}
 }
 
-func (s *Service) runRangeOp(ctx context.Context, op *KVRangeOp) (KVOpResult, int64, error) {
+func (s *Service) runRangeOp(
+	ctx context.Context,
+	op *KVRangeOp,
+	before *domain.RevisionBounds,
+) (KVOpResult, int64, error) {
+	if before != nil {
+		if err := checkReadRevision(op.Opts.Revision, *before); err != nil {
+			return KVOpResult{}, 0, fmt.Errorf("txn range: %w", err)
+		}
+	}
+
 	kvs, rev, more, err := s.RangeQuery(ctx, op.Range, op.Opts)
 	if err != nil {
 		return KVOpResult{}, 0, fmt.Errorf("txn range: %w", err)
@@ -379,7 +443,11 @@ func (s *Service) runDeleteRangeOp(ctx context.Context, op *KVDeleteRangeOp) (KV
 	}, rev, nil
 }
 
-func (s *Service) runNestedTxnOp(ctx context.Context, in *KVTxnInput) (KVOpResult, int64, error) {
+func (s *Service) runNestedTxnOp(
+	ctx context.Context,
+	in *KVTxnInput,
+	before *domain.RevisionBounds,
+) (KVOpResult, int64, error) {
 	if in == nil {
 		return KVOpResult{}, 0, fmt.Errorf(
 			"run op: %w",
@@ -387,11 +455,10 @@ func (s *Service) runNestedTxnOp(ctx context.Context, in *KVTxnInput) (KVOpResul
 		)
 	}
 
-	// Calls Txn rather than runTxn so a nested read-only transaction keeps its
-	// own boundary decision. Inside an outer writable transaction its WithTx
-	// flattens; the collector is likewise already installed, so its events join
-	// the outer flush.
-	res, err := s.Txn(ctx, *in)
+	// runTxn rather than Txn: the outer Txn's transaction already holds this
+	// one (a read-only outer one only nests read-only ones), its collector
+	// takes the events, and the bounds stay those from before the outer Txn.
+	res, err := s.runTxn(ctx, *in, before)
 	if err != nil {
 		return KVOpResult{}, 0, fmt.Errorf("txn nested: %w", err)
 	}
