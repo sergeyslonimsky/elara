@@ -66,6 +66,13 @@ func TestService_Create(t *testing.T) {
 			wantErr: "validate path",
 		},
 		{
+			name:  "path with NUL",
+			input: &domain.Config{Path: "/app/a\x00b", Namespace: "prod"},
+			mockFunc: func(_ context.Context, _ mocks) {
+			},
+			wantErr: "validate path: validation: path: path must not contain NUL bytes",
+		},
+		{
 			name:  "namespace does not exist",
 			input: &domain.Config{Path: "/app/config.json", Namespace: "prod"},
 			mockFunc: func(ctx context.Context, m mocks) {

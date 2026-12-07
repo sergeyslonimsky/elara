@@ -239,7 +239,7 @@ func txnRangeOp(req *etcdserverpb.RangeRequest) (configuc.KVOp, error) {
 }
 
 func txnPutOp(req *etcdserverpb.PutRequest) (configuc.KVOp, error) {
-	ref, ok := domain.DecodeKey(req.GetKey())
+	ref, ok := domain.DecodeStorableKey(req.GetKey())
 	if !ok {
 		return configuc.KVOp{}, invalidKey(req.GetKey())
 	}

@@ -63,6 +63,22 @@ func DecodeKey(key []byte) (KeyRef, bool) {
 	return KeyRef{Namespace: string(namespace), Path: string(path)}, true
 }
 
+// DecodeStorableKey decodes key like DecodeKey and also reports false when its
+// path holds a NUL byte, which no stored key may: storage files a key's
+// revision records under "<ns>\x00<path>\x00", so the records of "/a\x00b"
+// would sort among those of "/a" and be skipped by a walk over "/a".
+//
+// Only keys being written are checked this way. A range bound may hold NUL,
+// since clients page with start = lastKey + "\x00", which names no stored key.
+func DecodeStorableKey(key []byte) (KeyRef, bool) {
+	ref, ok := DecodeKey(key)
+	if !ok || strings.IndexByte(ref.Path, 0) >= 0 {
+		return KeyRef{}, false
+	}
+
+	return ref, true
+}
+
 type keyRangeKind uint8
 
 const (

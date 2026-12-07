@@ -80,3 +80,87 @@ func TestKVServer_RefusesNULInNamespace(t *testing.T) {
 		})
 	}
 }
+
+// A path holding NUL would file its revision records among another key's
+// ("/a\x00b" sorts inside the records of "/a"), so no such key is written.
+func TestKVServer_RefusesNULInWrittenPath(t *testing.T) {
+	t.Parallel()
+
+	const nulPath = "/ns/a\x00b"
+
+	tests := []struct {
+		name string
+		call func(*etcdv3.KVServer) error
+	}{
+		{
+			name: "Put",
+			call: func(s *etcdv3.KVServer) error {
+				_, err := s.Put(t.Context(), &etcdserverpb.PutRequest{Key: []byte(nulPath), Value: []byte("v")})
+
+				return err
+			},
+		},
+		{
+			name: "Txn put in success branch",
+			call: func(s *etcdv3.KVServer) error {
+				_, err := s.Txn(t.Context(), &etcdserverpb.TxnRequest{
+					Success: []*etcdserverpb.RequestOp{putOp(nulPath)},
+				})
+
+				return err
+			},
+		},
+		{
+			name: "Txn put in failure branch",
+			call: func(s *etcdv3.KVServer) error {
+				_, err := s.Txn(t.Context(), &etcdserverpb.TxnRequest{
+					Failure: []*etcdserverpb.RequestOp{putOp(nulPath)},
+				})
+
+				return err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			uc := newFakeKVUsecase()
+			s := etcdv3.NewKVServer(uc, testAuthz())
+
+			err := tt.call(s)
+			require.Error(t, err)
+			assert.Equal(t, codes.InvalidArgument, status.Code(err))
+			assert.Contains(t, status.Convert(err).Message(), "invalid key encoding")
+			assert.Empty(t, uc.pairs, "nothing was written")
+			assert.Zero(t, uc.txnCallCount(), "the usecase was not reached")
+		})
+	}
+}
+
+// Range bounds keep accepting NUL in the path: clients page with
+// start = lastKey + "\x00", which names no stored key.
+func TestKVServer_Range_NULInStartBoundAccepted(t *testing.T) {
+	t.Parallel()
+
+	uc := newFakeKVUsecase()
+	s := etcdv3.NewKVServer(uc, testAuthz())
+
+	for _, k := range []string{"/ns/a", "/ns/b"} {
+		_, err := s.Put(t.Context(), &etcdserverpb.PutRequest{Key: []byte(k), Value: []byte("v")})
+		require.NoError(t, err)
+	}
+
+	resp, err := s.Range(t.Context(), &etcdserverpb.RangeRequest{
+		Key: []byte("/ns/a\x00"), RangeEnd: []byte("/ns/c"),
+	})
+	require.NoError(t, err)
+
+	keys := make([]string, 0, len(resp.GetKvs()))
+	for _, kv := range resp.GetKvs() {
+		keys = append(keys, string(kv.GetKey()))
+	}
+
+	assert.Equal(t, []string{"/ns/b"}, keys)
+}
