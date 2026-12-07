@@ -84,11 +84,11 @@ A request outside your rights (or outside the PAT's scope) fails with
 namespace — for example `etcdctl get "" --prefix` — needs rights on every
 namespace (`*`) and a PAT whose scope does not narrow namespaces.
 
-Leases carry no key, so granting, renewing and revoking one needs a PAT that
-is not read-only and an owner who can write to at least one namespace the PAT
-reaches. A read-only PAT cannot `compact` either. Lease and cluster queries (`lease timetolive`, `lease list`,
-`endpoint status`, `member list`) are open to any PAT. `Snapshot` is not
-available to a PAT.
+Leases carry no key, so granting, renewing and revoking one — and `compact`,
+which is a write in etcd — needs a PAT that is not read-only and an owner who
+can write to at least one namespace the PAT reaches. Lease and cluster queries
+(`lease timetolive`, `lease list`, `endpoint status`, `alarm list`,
+`member list`) are open to any PAT. `Snapshot` is not available to a PAT.
 
 A revoked PAT or a deactivated owner is refused on the next call or stream.
 A `watch` or lease keep-alive stream that is already open keeps running until
