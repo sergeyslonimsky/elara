@@ -207,11 +207,17 @@ func walkRangeAtRevision(
 }
 
 // revisionKeyCursor lists every key with revision records, merged with the
-// keys kv_unrecorded holds when it holds any.
+// keys kv_unrecorded holds when it holds any. A store that holds records of a
+// path with NUL (see sysKVNULPathsName) is listed by a scannedKeyCursor, since
+// the seeks of a recordKeyCursor can skip such a path; every other store gets
+// the recordKeyCursor.
 //
 //nolint:ireturn // the cursor depends on what the store holds; walkRange takes any keyCursor
 func revisionKeyCursor(q bbolt.Querier) keyCursor {
-	recorded := &recordKeyCursor{c: q.Bucket(bucketKVRevisions).Cursor()}
+	var recorded keyCursor = &recordKeyCursor{c: q.Bucket(bucketKVRevisions).Cursor()}
+	if q.Bucket(bucketSys).Get([]byte(sysKVNULPathsName)) != nil {
+		recorded = newScannedKeyCursor(q.Bucket(bucketKVRevisions).Cursor())
+	}
 
 	unrecorded := q.Bucket(bucketKVUnrecorded).Cursor()
 	if k, _ := unrecorded.First(); k == nil {
@@ -264,7 +270,9 @@ func recordAtRevision(
 // extends the key with NUL. Next seeks to key + "\x00\x01", past every
 // revision below 2^56 — all a store reaches — and onto the records of the next
 // key, such an extension included unless its path continues with a second
-// NUL. Paths with NUL can only predate NUL being refused in paths.
+// NUL: the records of "/a\x00\x00b" sort among those of "/a", and are skipped
+// with them. Paths with NUL can only predate NUL being refused in paths, and
+// a store holding records of one is listed by a scannedKeyCursor instead.
 type recordKeyCursor struct {
 	c   bbolt.Cursor
 	cur []byte
@@ -314,4 +322,55 @@ func (rc *recordKeyCursor) land(k, _ []byte) ([]byte, []byte) {
 	rc.cur = bytes.Clone(k[:len(k)-changelogKeySize-1])
 
 	return rc.cur, nil
+}
+
+// scannedKeyCursor lists the same keys as a recordKeyCursor, exactly, for
+// any bytes in a path: it reads every record key once, cuts off the fixed
+// separator and revision each ends with, and sorts what remains. Unlike the
+// seeks of a recordKeyCursor this is right when the records of two keys
+// interleave, at the cost of reading the whole bucket and holding one copy of
+// every key per walk.
+type scannedKeyCursor struct {
+	keys [][]byte
+	pos  int
+}
+
+func newScannedKeyCursor(c bbolt.Cursor) *scannedKeyCursor {
+	var keys [][]byte
+
+	for k, _ := c.First(); k != nil; k, _ = c.Next() {
+		if len(k) <= changelogKeySize {
+			continue
+		}
+
+		key := k[:len(k)-changelogKeySize-1]
+		if n := len(keys); n > 0 && bytes.Equal(keys[n-1], key) {
+			continue
+		}
+
+		keys = append(keys, bytes.Clone(key))
+	}
+
+	slices.SortFunc(keys, bytes.Compare)
+
+	return &scannedKeyCursor{keys: slices.CompactFunc(keys, bytes.Equal)}
+}
+
+func (sc *scannedKeyCursor) First() ([]byte, []byte) { return sc.at(0) }
+
+func (sc *scannedKeyCursor) Next() ([]byte, []byte) { return sc.at(sc.pos + 1) }
+
+func (sc *scannedKeyCursor) Seek(prefix []byte) ([]byte, []byte) {
+	i, _ := slices.BinarySearchFunc(sc.keys, prefix, bytes.Compare)
+
+	return sc.at(i)
+}
+
+func (sc *scannedKeyCursor) at(i int) ([]byte, []byte) {
+	sc.pos = min(i, len(sc.keys))
+	if sc.pos >= len(sc.keys) {
+		return nil, nil
+	}
+
+	return sc.keys[sc.pos], nil
 }
