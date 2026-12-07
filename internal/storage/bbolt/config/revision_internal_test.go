@@ -85,7 +85,7 @@ func newLegacyRepo(t *testing.T) *Repository {
 			1: {domain.EventTypeCreated, "v1"},
 			2: {domain.EventTypeUpdated, "v2"},
 		} {
-			if err := writeHistory(q, "ns", "/old", rev, []byte(change.content)); err != nil {
+			if err := q.Bucket(bucketHistory).Put(historyKey("ns", "/old", rev), []byte(change.content)); err != nil {
 				return err
 			}
 

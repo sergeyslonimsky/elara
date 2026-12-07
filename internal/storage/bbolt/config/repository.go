@@ -25,6 +25,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -41,12 +42,15 @@ const (
 	bucketNamespaces    = "namespaces"
 	bucketChangelog     = "changelog"
 	bucketHistory       = "history"
+	bucketKVRevisions   = "kv_revisions"
 	bucketSys           = "sys"
 	bucketLockHistory   = "lock_history"
 	bucketLockChangelog = "lock_changelog"
 
-	sysRevisionKeyName = "revision"
-	sysLockSeqKeyName  = "lock_event_seq"
+	sysRevisionKeyName         = "revision"
+	sysCompactRevisionKeyName  = "compact_revision"
+	sysKVRevisionsMigratedName = "kv_revisions_migrated"
+	sysLockSeqKeyName          = "lock_event_seq"
 )
 
 // Repository stores and retrieves configs in bbolt.
@@ -410,8 +414,9 @@ func (r *Repository) SearchByPath(
 }
 
 // GetConfigHistory returns the last `limit` history entries for a config,
-// newest first. Merges content history (history + changelog buckets) with
-// the config's own lock events and its namespace's lock events.
+// newest first. Merges content history (revision records, the value-only
+// history rows that predate them, and the changelog) with the config's own
+// lock events and its namespace's lock events.
 func (r *Repository) GetConfigHistory(
 	ctx context.Context,
 	path, namespace string,
@@ -423,7 +428,10 @@ func (r *Repository) GetConfigHistory(
 		q := r.dbm.GetQuerier(ctx)
 		prefix := historyPrefix(namespace, path)
 
-		contentEntries := collectContentHistory(q, namespace, path)
+		contentEntries, err := collectContentHistory(q, namespace, path)
+		if err != nil {
+			return err
+		}
 
 		lockEntries := collectConfigLockHistory(q, prefix)
 		lockEntries = append(lockEntries, collectNamespaceLockHistory(q, namespace)...)
@@ -451,36 +459,17 @@ func (r *Repository) GetAtRevision(
 
 	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
 		q := r.dbm.GetQuerier(ctx)
-		history := q.Bucket(bucketHistory)
-		changelog := q.Bucket(bucketChangelog)
-		seekKey := historyKey(namespace, path, revision)
-		prefix := historyPrefix(namespace, path)
 
-		c := history.Cursor()
-		k, v := c.Seek(seekKey)
-
-		if k == nil || !bytes.HasPrefix(k, prefix) {
-			k, v = c.Prev()
-		} else if !bytes.Equal(k, seekKey) {
-			k, v = c.Prev()
+		val, rev, found, err := liveValueAtRevision(q, namespace, path, revision)
+		if err != nil {
+			return err
 		}
 
-		if k == nil || !bytes.HasPrefix(k, prefix) {
+		if !found {
 			return fmt.Errorf("config history %s: %w", path, storage.ErrResourceNotFound)
 		}
 
-		rev := parseRevision(k[len(prefix):])
-
-		entry = &domain.HistoryEntry{
-			Revision:    rev,
-			Content:     string(v),
-			ContentHash: computeHash(v),
-		}
-
-		if cl, ok := changelogEntryOf(changelog, rev, namespace, path); ok {
-			entry.EventType = domain.EventType(cl.Type)
-			entry.Timestamp = cl.Timestamp
-		}
+		entry = contentHistoryEntry(q.Bucket(bucketChangelog), namespace, path, rev, val)
 
 		return nil
 	})
@@ -730,6 +719,10 @@ func deleteConfigTx(ctx context.Context, q bbolt.Querier, path, namespace string
 		return 0, fmt.Errorf("delete meta: %w", err)
 	}
 
+	if err := writeTombstone(q, domain.KeyRef{Namespace: namespace, Path: path}, rev); err != nil {
+		return 0, err
+	}
+
 	if err := writeChangelog(q, rev, domain.EventTypeDeleted, path, namespace, 0); err != nil {
 		return 0, err
 	}
@@ -737,8 +730,8 @@ func deleteConfigTx(ctx context.Context, q bbolt.Querier, path, namespace string
 	return rev.Main, nil
 }
 
-// writeConfigEntry persists content, meta, history, and changelog for one
-// config write in a single tx.
+// writeConfigEntry persists content, meta, the revision record, and the
+// changelog for one config write in a single tx.
 func writeConfigEntry(
 	q bbolt.Querier,
 	key []byte,
@@ -750,23 +743,24 @@ func writeConfigEntry(
 		return fmt.Errorf("put content: %w", err)
 	}
 
-	if err := bbolt.Put(q, bucketMeta, key, internal.DomainToConfigMeta(cfg)); err != nil {
+	meta := internal.DomainToConfigMeta(cfg)
+	if err := bbolt.Put(q, bucketMeta, key, meta); err != nil {
 		return fmt.Errorf("put meta: %w", err)
 	}
 
-	if err := writeHistory(q, cfg.Namespace, cfg.Path, rev.Main, []byte(cfg.Content)); err != nil {
+	err := appendRevisionRecord(q, domain.RevisionRecord{
+		Key:       domain.KeyRef{Namespace: cfg.Namespace, Path: cfg.Path},
+		Rev:       rev,
+		Value:     []byte(cfg.Content),
+		Version:   meta.Version,
+		CreateRev: meta.CreateRevision,
+		Lease:     meta.Lease,
+	})
+	if err != nil {
 		return err
 	}
 
 	return writeChangelog(q, rev, eventType, cfg.Path, cfg.Namespace, cfg.Version)
-}
-
-func writeHistory(q bbolt.Querier, namespace, path string, revision int64, content []byte) error {
-	if err := q.Bucket(bucketHistory).Put(historyKey(namespace, path, revision), content); err != nil {
-		return fmt.Errorf("put history: %w", err)
-	}
-
-	return nil
 }
 
 func writeChangelog(
@@ -929,36 +923,88 @@ func validateNamespaceUnlocked(q bbolt.Querier, namespace string) error {
 	return nil
 }
 
-func collectContentHistory(q bbolt.Querier, namespace, path string) []*domain.HistoryEntry {
-	history := q.Bucket(bucketHistory)
+// collectContentHistory lists a config's content changes, oldest first: the
+// value-only history rows that predate its revision records, then the live
+// records. Tombstones are left out — the UI history has never listed deletes —
+// and a revision that changed the config twice is listed once, with the later
+// value.
+func collectContentHistory(q bbolt.Querier, namespace, path string) ([]*domain.HistoryEntry, error) {
 	changelog := q.Bucket(bucketChangelog)
+	records := q.Bucket(bucketKVRevisions).Cursor()
 	prefix := historyPrefix(namespace, path)
 
-	var entries []*domain.HistoryEntry
+	legacyUpper := int64(math.MaxInt64)
+	if first, ok := firstRecordMain(records, prefix); ok {
+		legacyUpper = first
+	}
 
-	c := history.Cursor()
-	for k, _ := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, _ = c.Next() {
-		keyCopy := make([]byte, len(k))
-		copy(keyCopy, k)
+	entries := collectLegacyContentHistory(q, namespace, path, legacyUpper)
 
-		content := history.Get(keyCopy)
-		rev := parseRevision(keyCopy[len(prefix):])
-
-		entry := &domain.HistoryEntry{
-			Revision:    rev,
-			Content:     string(content),
-			ContentHash: computeHash(content),
+	for k, v := records.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = records.Next() {
+		if !isRevisionRecordOf(k, prefix) {
+			continue
 		}
 
-		if cl, ok := changelogEntryOf(changelog, rev, namespace, path); ok {
-			entry.EventType = domain.EventType(cl.Type)
-			entry.Timestamp = cl.Timestamp
+		rec, err := decodeRevisionRecord(k, v, prefix, namespace, path)
+		if err != nil {
+			return nil, err
+		}
+
+		if rec.Deleted {
+			continue
+		}
+
+		entry := contentHistoryEntry(changelog, namespace, path, rec.Rev.Main, rec.Value)
+		if n := len(entries); n > 0 && entries[n-1].Revision == entry.Revision {
+			entries[n-1] = entry
+
+			continue
 		}
 
 		entries = append(entries, entry)
 	}
 
+	return entries, nil
+}
+
+// collectLegacyContentHistory lists the value-only history rows of a config
+// written below main revision upper, oldest first.
+func collectLegacyContentHistory(q bbolt.Querier, namespace, path string, upper int64) []*domain.HistoryEntry {
+	changelog := q.Bucket(bucketChangelog)
+	prefix := historyPrefix(namespace, path)
+
+	var entries []*domain.HistoryEntry
+
+	history := q.Bucket(bucketHistory).Cursor()
+	for k, v := history.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = history.Next() {
+		if rev := parseRevision(k[len(prefix):]); rev < upper {
+			entries = append(entries, contentHistoryEntry(changelog, namespace, path, rev, v))
+		}
+	}
+
 	return entries
+}
+
+// contentHistoryEntry builds the UI history entry for the value a config held
+// at main revision rev, taking its event type and time from the changelog.
+func contentHistoryEntry(
+	changelog bbolt.Bucket,
+	namespace, path string,
+	rev int64,
+	value []byte,
+) *domain.HistoryEntry {
+	entry := &domain.HistoryEntry{
+		Revision:    rev,
+		Content:     string(value),
+		ContentHash: computeHash(value),
+	}
+
+	if cl, ok := changelogEntryOf(changelog, rev, namespace, path); ok {
+		entry.EventType = domain.EventType(cl.Type)
+		entry.Timestamp = cl.Timestamp
+	}
+
+	return entry
 }
 
 func collectConfigLockHistory(q bbolt.Querier, prefix []byte) []*domain.HistoryEntry {

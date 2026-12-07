@@ -66,11 +66,25 @@ the second `/` onward (leading slash included) is the config path. See
 [Reference → etcd API compatibility](../reference/etcd-compatibility.md) for
 the full RPC support matrix.
 
-**History.** Every write appends a revision-stamped entry to the history
-bucket. You can list a config's history and read it as it existed at any past
-revision (`internal/usecase/config/service_history.go`, `GetKVAtRevision`) —
-this is what backs etcd point-in-time reads and watch-from-revision. See
+**History.** Every change to a key — UI or etcd, put or delete — appends one
+revision record to the `kv_revisions` bucket, in the same transaction that
+updates the key's current state. A record holds what etcd keeps per revision:
+the value, the version, the create revision, the lease, and a link to the
+key's previous record; a delete leaves a tombstone. Records are keyed by
+namespace, path and revision, so one key's history is a single ordered scan
+(`internal/storage/bbolt/config/kv_revisions.go`, record format in
+`internal/storage/internal/revision_record.go`). You can list a config's
+history and read it as it existed at any past revision
+(`internal/usecase/config/service_history.go`, `GetKVAtRevision`) — this is
+what backs etcd point-in-time reads and watch-from-revision. See
 [Watch & Revisions](watch-revisions.md).
+
+Databases written before revision records existed kept only values, in the
+`history` bucket. On first start the server seeds one record per live key from
+its current state and records the current revision as the compaction point
+(`sys/compact_revision`; a fresh database starts at 0); the old
+`history` rows stay and still back the Web UI history for revisions older than
+a key's first record.
 
 **Config locking.** Individual configs can be locked and unlocked
 (`internal/usecase/config/service_update.go`). While a config is locked, any
