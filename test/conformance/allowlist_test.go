@@ -71,9 +71,6 @@ const (
 		"create_revision 0 instead of the key's create revision"
 	gapWatchFutureRev = "a watch whose start_revision is above the current revision " +
 		"delivers every event from now on instead of only events at or after start_revision"
-	gapWatchSameRevision = "a watch delivers only the first event of a revision: the " +
-		"watcher's dedup ('rev <= lastSent' in WatchServer.forwardEvent) drops the other " +
-		"keys of a multi-key DeleteRange or lease revoke, which share one revision"
 	gapHistoryRead = "a Range at a past revision reports the key's current version (and, " +
 		"when other keys changed in between, a wrong mod_revision) instead of the values " +
 		"at that revision"
@@ -94,9 +91,6 @@ const (
 		"leased key and '= 0' on an unleased or missing key are false"
 	gapMissingValueCompare = "a Txn compare Value(missing key) = \"\" succeeds; etcd treats " +
 		"a value compare on a missing key as false"
-	gapTxnRevision = "a Txn spends one revision per write op instead of one revision for " +
-		"the whole transaction: ops get different mod revisions, the header reports the " +
-		"last one, and watchers see one response per op"
 	gapNestedTxnHeader = "a nested txn response carries a header where etcd sends an " +
 		"empty one"
 	gapTxnDuplicateKey = "a Txn writing the same key twice (put+put or put+delete) is " +
@@ -142,20 +136,16 @@ var allowlist = func() map[string]expectedDiff {
 		// --- Known product gaps ----------------------------------------------
 		entries(gap, gapWatchPrevKv,
 			"watch_prev_kv/events", "watch_prev_kv/events.revs",
-			"lease_expiry/events", "lease_expiry/events.revs"),
+			"lease_expiry/events", "lease_expiry/events.revs",
+			"lease_revoke_watch/events", "lease_revoke_watch/events.revs"),
 		entries(gap, gapWatchPrevKv+"; "+gapReplayCreateRev,
 			"watch_start_revision_prev_kv/events", "watch_start_revision_prev_kv/events.revs"),
-		entries(gap, gapWatchPrevKv+"; "+gapWatchSameRevision,
-			"lease_revoke_watch/events", "lease_revoke_watch/events.revs"),
 		entries(gap, gapProgressNotify, "watch_progress_notify/progress", "watch_progress_notify/progress.revs"),
 		entries(gap, gapFutureRev,
 			"kv_history/future_rev", "kv_history/future_rev.count", "kv_history/future_rev.revs"),
 		entries(gap, gapReplayCreateRev,
 			"watch_start_revision/events.revs", "watch_start_revision_filter/events_nodelete.revs"),
 		entries(gap, gapWatchFutureRev, "watch_future_revision/events", "watch_future_revision/events.revs"),
-		entries(gap, gapWatchSameRevision,
-			"watch_delete_range/events", "watch_delete_range/events.revs",
-			"ns_watches/events_a", "ns_watches/events_a.revs"),
 		entries(gap, gapHistoryRead,
 			"kv_history/at_rev_before_overwrite", "kv_history/at_rev_before_overwrite.revs",
 			"kv_history/prefix_at_rev", "compact/get_at_compact_rev",
@@ -186,11 +176,8 @@ var allowlist = func() map[string]expectedDiff {
 		entries(gap, gapMissingValueCompare,
 			"txn_compares/missing_value_equal_empty", "txn_compares/missing_value_equal_empty.count",
 			"txn_compares/missing_value_equal_empty.revs"),
-		entries(gap, gapTxnRevision,
-			"txn_multi_op/multi_op.revs", "txn_multi_op/after_multi_op.revs", "txn_multi_op/after_nested.revs",
-			"watch_txn/txn.revs", "watch_txn/events", "watch_txn/events.revs"),
-		entries(gap, gapTxnRevision+"; "+gapNestedTxnHeader, "txn_multi_op/nested_txn.revs"),
-		entries(gap, gapNestedTxnHeader, "txn_compares/nested_txn_failure_branch.revs"),
+		entries(gap, gapNestedTxnHeader,
+			"txn_compares/nested_txn_failure_branch.revs", "txn_multi_op/nested_txn.revs"),
 		entries(gap, gapTxnDuplicateKey,
 			"txn_errors/duplicate_put", "txn_errors/duplicate_put.revs",
 			"txn_errors/put_and_delete_same_key", "txn_errors/put_and_delete_same_key.revs"),
@@ -200,7 +187,7 @@ var allowlist = func() map[string]expectedDiff {
 		entries(gap, gapCancelUnknown+"; "+gapWatchIDs,
 			"watch_raw_cancel/cancel_unknown_then_create", "watch_raw_cancel/cancel_unknown_then_create.ids",
 			"watch_raw_cancel/cancel_unknown_then_create.revs"),
-		entries(gap, gapFragment+"; "+gapWatchSameRevision+"; "+gapWatchPrevKv,
+		entries(gap, gapFragment+"; "+gapWatchPrevKv,
 			"watch_raw_fragment/events", "watch_raw_fragment/events.revs"),
 	}
 

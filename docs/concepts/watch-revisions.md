@@ -2,10 +2,12 @@
 
 ## Global Revision
 
-Elara maintains a single **monotonic revision counter** that increments on every
-config write across all namespaces — the etcd `mod_revision` model. Each write
-stamps the config's `Revision` (and, on create, `CreateRevision`) with the
-counter's value and records a history entry at that revision.
+Elara maintains a single **monotonic revision counter** that increments once per
+write transaction across all namespaces — the etcd `mod_revision` model. A
+single Put, a DeleteRange, a lease revoke, a UI create/update/delete and a whole
+etcd `Txn` each advance it by exactly one, however many keys they touch: every
+key the transaction writes is stamped with that revision as its `Revision` (and,
+on create, `CreateRevision`), and a history entry is recorded at it.
 
 This counter is what enables point-in-time reads and etcd
 watch-from-revision, and it surfaces on the dashboard as the **Global Revision**
@@ -32,6 +34,8 @@ messages, each identified by a client-chosen `WatchId`.
 - **Event-type filters** — `NOPUT` / `NODELETE` in `WatchCreateRequest.filters`
   (`clientv3.WithFilterPut()` / `WithFilterDelete()`) drop events of that type
   server-side, both during history replay and in live delivery.
+- The events of one revision arrive together in a single `WatchResponse`, in
+  the order the transaction made them — in live delivery and in replay alike.
 - Every event is namespace/prefix filtered server-side against the watch's
   key range — clients only receive events for keys they actually asked about.
 

@@ -49,6 +49,31 @@ type WatchEvent struct {
 	Timestamp time.Time
 }
 
+// NewConfigWatchEvent builds the event announcing that cfg was written or had
+// its lock toggled; the event carries cfg's revision.
+func NewConfigWatchEvent(eventType EventType, cfg *Config) WatchEvent {
+	return WatchEvent{
+		Type:      eventType,
+		Path:      cfg.Path,
+		Namespace: cfg.Namespace,
+		Revision:  cfg.Revision,
+		Config:    cfg,
+		Timestamp: time.Now(),
+	}
+}
+
+// NewDeleteWatchEvent builds the event announcing that the config at
+// namespace/path was deleted at revision.
+func NewDeleteWatchEvent(path, namespace string, revision int64) WatchEvent {
+	return WatchEvent{
+		Type:      EventTypeDeleted,
+		Path:      path,
+		Namespace: namespace,
+		Revision:  revision,
+		Timestamp: time.Now(),
+	}
+}
+
 type ChangelogEntry struct {
 	Revision  int64
 	Type      EventType

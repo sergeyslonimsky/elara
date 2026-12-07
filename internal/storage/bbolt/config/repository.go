@@ -84,15 +84,15 @@ func (r *Repository) Create(ctx context.Context, cfg *domain.Config) error {
 		cfg.CreatedAt = now
 		cfg.UpdatedAt = now
 
-		revision, err := nextRevision(q)
+		rev, err := allocateRevision(ctx, q)
 		if err != nil {
 			return err
 		}
 
-		cfg.Revision = revision
-		cfg.CreateRevision = revision
+		cfg.Revision = rev.Main
+		cfg.CreateRevision = rev.Main
 
-		return writeConfigEntry(q, key, cfg, revision, domain.EventTypeCreated)
+		return writeConfigEntry(q, key, cfg, rev, domain.EventTypeCreated)
 	})
 	if err != nil {
 		return fmt.Errorf("create config: %w", err)
@@ -143,7 +143,7 @@ func (r *Repository) Get(ctx context.Context, path, namespace string) (*domain.C
 // mismatch; domain.ErrNamespaceLocked if the parent namespace is locked.
 func (r *Repository) Update(ctx context.Context, cfg *domain.Config) error {
 	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
-		return updateConfigTx(r.dbm.GetQuerier(ctx), cfg)
+		return updateConfigTx(ctx, r.dbm.GetQuerier(ctx), cfg)
 	})
 	if err != nil {
 		return fmt.Errorf("update config: %w", err)
@@ -160,7 +160,7 @@ func (r *Repository) Delete(ctx context.Context, path, namespace string) (int64,
 	var newRev int64
 
 	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
-		rev, err := deleteConfigTx(r.dbm.GetQuerier(ctx), path, namespace)
+		rev, err := deleteConfigTx(ctx, r.dbm.GetQuerier(ctx), path, namespace)
 		newRev = rev
 
 		return err
@@ -423,7 +423,7 @@ func (r *Repository) GetConfigHistory(
 		q := r.dbm.GetQuerier(ctx)
 		prefix := historyPrefix(namespace, path)
 
-		contentEntries := collectContentHistory(q, prefix)
+		contentEntries := collectContentHistory(q, namespace, path)
 
 		lockEntries := collectConfigLockHistory(q, prefix)
 		lockEntries = append(lockEntries, collectNamespaceLockHistory(q, namespace)...)
@@ -477,12 +477,9 @@ func (r *Repository) GetAtRevision(
 			ContentHash: computeHash(v),
 		}
 
-		if clData := changelog.Get(revisionBytes(rev)); clData != nil {
-			var cl internal.ChangelogEntry
-			if err := (bbolt.JSONCodec[internal.ChangelogEntry]{}).Unmarshal(clData, &cl); err == nil {
-				entry.EventType = domain.EventType(cl.Type)
-				entry.Timestamp = cl.Timestamp
-			}
+		if cl, ok := changelogEntryOf(changelog, rev, namespace, path); ok {
+			entry.EventType = domain.EventType(cl.Type)
+			entry.Timestamp = cl.Timestamp
 		}
 
 		return nil
@@ -513,7 +510,13 @@ func (r *Repository) CurrentRevision(ctx context.Context) (int64, error) {
 	return rev, nil
 }
 
-// ListChanges returns changelog entries strictly after sinceRevision, up to limit.
+// ListChanges returns changelog entries strictly after sinceRevision, up to
+// limit, in commit order.
+//
+// A revision is never split: once limit is reached, the remaining entries of
+// the last revision are still returned. A caller paging by the last entry's
+// revision would otherwise skip them, and one revision must reach a watcher as
+// one unit.
 func (r *Repository) ListChanges(
 	ctx context.Context,
 	sinceRevision int64,
@@ -527,13 +530,17 @@ func (r *Repository) ListChanges(
 		seekKey := revisionBytes(sinceRevision + 1)
 
 		c := changelog.Cursor()
-		for k, v := c.Seek(seekKey); k != nil && len(entries) < limit; k, v = c.Next() {
+		for k, v := c.Seek(seekKey); k != nil; k, v = c.Next() {
+			rev := parseChangelogKey(k).Main
+			if len(entries) >= limit && (len(entries) == 0 || rev != entries[len(entries)-1].Revision) {
+				break
+			}
+
 			var e internal.ChangelogEntry
 			if err := codec.Unmarshal(v, &e); err != nil {
 				return fmt.Errorf("unmarshal changelog entry: %w", err)
 			}
 
-			rev := parseRevision(k)
 			entries = append(entries, internal.ChangelogEntryToDomain(e, rev))
 		}
 
@@ -653,7 +660,7 @@ func (r *Repository) toggleConfigLock(
 
 // updateConfigTx is the inner body of Update — it expects to run inside a
 // write transaction (q must be tx-backed).
-func updateConfigTx(q bbolt.Querier, cfg *domain.Config) error {
+func updateConfigTx(ctx context.Context, q bbolt.Querier, cfg *domain.Config) error {
 	if err := validateNamespaceUnlocked(q, cfg.Namespace); err != nil {
 		return err
 	}
@@ -680,18 +687,18 @@ func updateConfigTx(q bbolt.Querier, cfg *domain.Config) error {
 	cfg.UpdatedAt = now
 	cfg.CreateRevision = existing.CreateRevision
 
-	revision, err := nextRevision(q)
+	rev, err := allocateRevision(ctx, q)
 	if err != nil {
 		return err
 	}
 
-	cfg.Revision = revision
+	cfg.Revision = rev.Main
 
-	return writeConfigEntry(q, key, cfg, revision, domain.EventTypeUpdated)
+	return writeConfigEntry(q, key, cfg, rev, domain.EventTypeUpdated)
 }
 
 // deleteConfigTx is the inner body of Delete.
-func deleteConfigTx(q bbolt.Querier, path, namespace string) (int64, error) {
+func deleteConfigTx(ctx context.Context, q bbolt.Querier, path, namespace string) (int64, error) {
 	if err := validateNamespaceUnlocked(q, namespace); err != nil {
 		return 0, err
 	}
@@ -710,7 +717,7 @@ func deleteConfigTx(q bbolt.Querier, path, namespace string) (int64, error) {
 		return 0, fmt.Errorf("config %q: %w", path, domain.ErrLocked)
 	}
 
-	revision, err := nextRevision(q)
+	rev, err := allocateRevision(ctx, q)
 	if err != nil {
 		return 0, err
 	}
@@ -723,11 +730,11 @@ func deleteConfigTx(q bbolt.Querier, path, namespace string) (int64, error) {
 		return 0, fmt.Errorf("delete meta: %w", err)
 	}
 
-	if err := writeChangelog(q, revision, domain.EventTypeDeleted, path, namespace, 0); err != nil {
+	if err := writeChangelog(q, rev, domain.EventTypeDeleted, path, namespace, 0); err != nil {
 		return 0, err
 	}
 
-	return revision, nil
+	return rev.Main, nil
 }
 
 // writeConfigEntry persists content, meta, history, and changelog for one
@@ -736,7 +743,7 @@ func writeConfigEntry(
 	q bbolt.Querier,
 	key []byte,
 	cfg *domain.Config,
-	revision int64,
+	rev domain.Revision,
 	eventType domain.EventType,
 ) error {
 	if err := q.Bucket(bucketContent).Put(key, []byte(cfg.Content)); err != nil {
@@ -747,11 +754,11 @@ func writeConfigEntry(
 		return fmt.Errorf("put meta: %w", err)
 	}
 
-	if err := writeHistory(q, cfg.Namespace, cfg.Path, revision, []byte(cfg.Content)); err != nil {
+	if err := writeHistory(q, cfg.Namespace, cfg.Path, rev.Main, []byte(cfg.Content)); err != nil {
 		return err
 	}
 
-	return writeChangelog(q, revision, eventType, cfg.Path, cfg.Namespace, cfg.Version)
+	return writeChangelog(q, rev, eventType, cfg.Path, cfg.Namespace, cfg.Version)
 }
 
 func writeHistory(q bbolt.Querier, namespace, path string, revision int64, content []byte) error {
@@ -764,7 +771,7 @@ func writeHistory(q bbolt.Querier, namespace, path string, revision int64, conte
 
 func writeChangelog(
 	q bbolt.Querier,
-	revision int64,
+	rev domain.Revision,
 	eventType domain.EventType,
 	path, namespace string,
 	version int64,
@@ -777,11 +784,44 @@ func writeChangelog(
 		Timestamp: time.Now(),
 	}
 
-	if err := bbolt.Put(q, bucketChangelog, revisionBytes(revision), entry); err != nil {
+	if err := bbolt.Put(q, bucketChangelog, changelogKey(rev), entry); err != nil {
 		return fmt.Errorf("put changelog: %w", err)
 	}
 
 	return nil
+}
+
+// changelogEntryOf returns the changelog entry recording the change to
+// namespace/path at main revision rev. A revision can hold changes to several
+// keys, so its entries are scanned for the one naming this key; were the key
+// changed twice in that revision, the later change wins, as it does in the
+// history bucket.
+func changelogEntryOf(
+	changelog bbolt.Bucket,
+	rev int64,
+	namespace, path string,
+) (internal.ChangelogEntry, bool) {
+	codec := bbolt.JSONCodec[internal.ChangelogEntry]{}
+	prefix := revisionBytes(rev)
+
+	var (
+		found internal.ChangelogEntry
+		ok    bool
+	)
+
+	c := changelog.Cursor()
+	for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
+		var e internal.ChangelogEntry
+		if err := codec.Unmarshal(v, &e); err != nil {
+			continue
+		}
+
+		if e.Namespace == namespace && e.Path == path {
+			found, ok = e, true
+		}
+	}
+
+	return found, ok
 }
 
 func writeLockHistory(q bbolt.Querier, namespace, path string, eventType domain.EventType) error {
@@ -812,18 +852,6 @@ func writeLockHistory(q bbolt.Querier, namespace, path string, eventType domain.
 	}
 
 	return nil
-}
-
-func nextRevision(q bbolt.Querier) (int64, error) {
-	sys := q.Bucket(bucketSys)
-	current := parseRevision(sys.Get([]byte(sysRevisionKeyName)))
-	next := current + 1
-
-	if err := sys.Put([]byte(sysRevisionKeyName), revisionBytes(next)); err != nil {
-		return 0, fmt.Errorf("update revision: %w", err)
-	}
-
-	return next, nil
 }
 
 func nextLockSeq(q bbolt.Querier) (int64, error) {
@@ -901,10 +929,10 @@ func validateNamespaceUnlocked(q bbolt.Querier, namespace string) error {
 	return nil
 }
 
-func collectContentHistory(q bbolt.Querier, prefix []byte) []*domain.HistoryEntry {
+func collectContentHistory(q bbolt.Querier, namespace, path string) []*domain.HistoryEntry {
 	history := q.Bucket(bucketHistory)
 	changelog := q.Bucket(bucketChangelog)
-	codec := bbolt.JSONCodec[internal.ChangelogEntry]{}
+	prefix := historyPrefix(namespace, path)
 
 	var entries []*domain.HistoryEntry
 
@@ -922,12 +950,9 @@ func collectContentHistory(q bbolt.Querier, prefix []byte) []*domain.HistoryEntr
 			ContentHash: computeHash(content),
 		}
 
-		if clData := changelog.Get(revisionBytes(rev)); clData != nil {
-			var cl internal.ChangelogEntry
-			if err := codec.Unmarshal(clData, &cl); err == nil {
-				entry.EventType = domain.EventType(cl.Type)
-				entry.Timestamp = cl.Timestamp
-			}
+		if cl, ok := changelogEntryOf(changelog, rev, namespace, path); ok {
+			entry.EventType = domain.EventType(cl.Type)
+			entry.Timestamp = cl.Timestamp
 		}
 
 		entries = append(entries, entry)

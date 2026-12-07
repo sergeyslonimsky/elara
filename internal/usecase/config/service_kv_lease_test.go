@@ -224,6 +224,7 @@ func TestService_DeleteKeys(t *testing.T) {
 	require.Len(t, published, 2, "every deleted key is published, leased or not")
 	assert.Equal(t, int64(9), published[0].revision)
 	assert.Equal(t, int64(9), published[1].revision, "one revision for the whole set")
+	assert.Equal(t, 1, capture.batchCount(), "the whole set is published in one batch")
 }
 
 func TestService_DeleteRangeKeys_ReleasesLeaseClaims(t *testing.T) {

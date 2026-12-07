@@ -30,9 +30,11 @@ type WatchRepo interface {
 	GetKVAtRevision(ctx context.Context, namespace, path string, revision int64) ([]byte, error)
 }
 
-// WatchPublisher is the pub/sub surface for realtime events.
+// WatchPublisher is the pub/sub surface for realtime events. Each value
+// received holds the events of one revision, which etcd delivers in one
+// WatchResponse.
 type WatchPublisher interface {
-	Subscribe(ctx context.Context, pathPrefix, namespace string) (<-chan domain.WatchEvent, func())
+	SubscribeBatches(ctx context.Context, pathPrefix, namespace string) (<-chan []domain.WatchEvent, func())
 }
 
 // WatchTracker is the optional surface for the monitor registry. WatchServer
@@ -319,7 +321,7 @@ func (s *WatchServer) createWatcher(
 
 	// Subscribe to realtime events *before* replaying history so we don't miss events.
 	subCtx, cancel := context.WithCancel(ctx)
-	events, unsubscribe := s.publisher.Subscribe(subCtx, subPrefix, subNamespace)
+	events, unsubscribe := s.publisher.SubscribeBatches(subCtx, subPrefix, subNamespace)
 
 	noPut, noDelete := watchFilters(req.GetFilters())
 
@@ -503,7 +505,7 @@ func (s *WatchServer) runWatcher(
 	ctx context.Context,
 	w *watcher,
 	startRevision, currentRev int64,
-	events <-chan domain.WatchEvent,
+	events <-chan []domain.WatchEvent,
 	send func(*etcdserverpb.WatchResponse) error,
 ) {
 	var lastSent int64
@@ -532,7 +534,7 @@ func (s *WatchServer) runWatcher(
 func (s *WatchServer) forwardRealtime(
 	ctx context.Context,
 	w *watcher,
-	events <-chan domain.WatchEvent,
+	events <-chan []domain.WatchEvent,
 	lastSent int64,
 	send func(*etcdserverpb.WatchResponse) error,
 ) {
@@ -541,12 +543,12 @@ func (s *WatchServer) forwardRealtime(
 		case <-ctx.Done():
 			return
 
-		case ev, ok := <-events:
+		case batch, ok := <-events:
 			if !ok {
 				return
 			}
 
-			newLastSent, err := s.forwardEvent(w, ev, lastSent, send)
+			newLastSent, err := s.forwardBatch(w, batch, lastSent, send)
 			if err != nil {
 				if !s.cancelOnAuthzError(ctx, w, err, send) {
 					slog.Debug("watch send failed", "error", err, "watch_id", w.id)
@@ -560,28 +562,47 @@ func (s *WatchServer) forwardRealtime(
 	}
 }
 
-// forwardEvent applies match + dedup filtering and sends the event to the
-// client. Returns the updated lastSent revision.
-func (s *WatchServer) forwardEvent(
+// forwardBatch applies dedup + match filtering to the events of one revision
+// and sends the ones that remain to the client in a single response, as etcd
+// does. Returns the updated lastSent revision.
+func (s *WatchServer) forwardBatch(
 	w *watcher,
-	ev domain.WatchEvent,
+	batch []domain.WatchEvent,
 	lastSent int64,
 	send func(*etcdserverpb.WatchResponse) error,
 ) (int64, error) {
-	matched, err := w.matchEvent(ev)
-	if err != nil || !matched {
-		return lastSent, err
+	if len(batch) == 0 {
+		return lastSent, nil
 	}
 
-	rev := revisionOfEvent(ev)
+	// Replay already delivered this revision as a whole, so the whole batch
+	// is a duplicate, not only its first event.
+	rev := revisionOfEvent(batch[0])
 	if rev > 0 && rev <= lastSent {
+		return lastSent, nil
+	}
+
+	events := make([]*mvccpb.Event, 0, len(batch))
+
+	for _, ev := range batch {
+		matched, err := w.matchEvent(ev)
+		if err != nil {
+			return lastSent, err
+		}
+
+		if matched {
+			events = append(events, eventToProto(ev))
+		}
+	}
+
+	if len(events) == 0 {
 		return lastSent, nil
 	}
 
 	resp := &etcdserverpb.WatchResponse{
 		Header:  newHeader(rev),
 		WatchId: w.id,
-		Events:  []*mvccpb.Event{eventToProto(ev)},
+		Events:  events,
 	}
 
 	if err := send(resp); err != nil {
@@ -620,20 +641,13 @@ func (s *WatchServer) replayHistory(
 			return lastSent, nil
 		}
 
-		for _, e := range entries {
-			if err := ctx.Err(); err != nil {
-				return lastSent, fmt.Errorf("replay entry: %w", err)
-			}
-
-			since = e.Revision
-
-			newLastSent, err := s.replayEntry(ctx, w, e, lastSent, send)
-			if err != nil {
-				return lastSent, err
-			}
-
-			lastSent = newLastSent
+		newLastSent, err := s.replayEntries(ctx, w, entries, lastSent, send)
+		if err != nil {
+			return newLastSent, err
 		}
+
+		lastSent = newLastSent
+		since = entries[len(entries)-1].Revision
 
 		if len(entries) < batchSize {
 			return lastSent, nil
@@ -641,51 +655,102 @@ func (s *WatchServer) replayHistory(
 	}
 }
 
-// replayEntry sends a single changelog entry to the watcher's stream if it
-// matches the watcher's key range. Returns the (possibly updated) lastSent
-// revision.
-func (s *WatchServer) replayEntry(
+// replayEntries replays one page of ListChanges, one response per revision.
+// ListChanges never splits a revision, so each run of equal revision here is a
+// whole one. Returns the (possibly updated) lastSent revision.
+func (s *WatchServer) replayEntries(
 	ctx context.Context,
 	w *watcher,
-	e *domain.ChangelogEntry,
+	entries []*domain.ChangelogEntry,
 	lastSent int64,
 	send func(*etcdserverpb.WatchResponse) error,
 ) (int64, error) {
-	matched, err := w.matchChangelog(e)
-	if err != nil || !matched {
-		return lastSent, err
-	}
-
-	var value []byte
-
-	if e.Type != domain.EventTypeDeleted {
-		v, err := s.repo.GetKVAtRevision(ctx, e.Namespace, e.Path, e.Revision)
-		if err != nil {
-			slog.Warn("watch history lookup failed",
-				"error", err,
-				"ns", e.Namespace,
-				"path", e.Path,
-				"rev", e.Revision)
+	for start := 0; start < len(entries); {
+		if err := ctx.Err(); err != nil {
+			return lastSent, fmt.Errorf("replay entry: %w", err)
 		}
 
-		value = v
+		end := start + 1
+		for end < len(entries) && entries[end].Revision == entries[start].Revision {
+			end++
+		}
+
+		newLastSent, err := s.replayRevision(ctx, w, entries[start:end], lastSent, send)
+		if err != nil {
+			return lastSent, err
+		}
+
+		lastSent = newLastSent
+		start = end
 	}
 
+	return lastSent, nil
+}
+
+// replayRevision sends the changelog entries of one revision that match the
+// watcher in a single response, in the order they were made. Returns the
+// (possibly updated) lastSent revision.
+func (s *WatchServer) replayRevision(
+	ctx context.Context,
+	w *watcher,
+	entries []*domain.ChangelogEntry,
+	lastSent int64,
+	send func(*etcdserverpb.WatchResponse) error,
+) (int64, error) {
+	events := make([]*mvccpb.Event, 0, len(entries))
+
+	for _, e := range entries {
+		matched, err := w.matchChangelog(e)
+		if err != nil {
+			return lastSent, err
+		}
+
+		if matched {
+			events = append(events, changelogToEvent(e, s.replayValue(ctx, e)))
+		}
+	}
+
+	if len(events) == 0 {
+		return lastSent, nil
+	}
+
+	rev := entries[0].Revision
+
 	resp := &etcdserverpb.WatchResponse{
-		Header:  newHeader(e.Revision),
+		Header:  newHeader(rev),
 		WatchId: w.id,
-		Events:  []*mvccpb.Event{changelogToEvent(e, value)},
+		Events:  events,
 	}
 
 	if err := send(resp); err != nil {
 		return lastSent, err
 	}
 
-	if e.Revision > lastSent {
-		lastSent = e.Revision
+	if rev > lastSent {
+		lastSent = rev
 	}
 
 	return lastSent, nil
+}
+
+// replayValue returns the value a replayed put wrote, or nil for a delete. A
+// failed lookup is logged and replayed without a value rather than ending the
+// watch.
+func (s *WatchServer) replayValue(ctx context.Context, e *domain.ChangelogEntry) []byte {
+	if e.Type == domain.EventTypeDeleted {
+		return nil
+	}
+
+	v, err := s.repo.GetKVAtRevision(ctx, e.Namespace, e.Path, e.Revision)
+	if err != nil {
+		slog.Warn("watch history lookup failed",
+			"error", err,
+			"ns", e.Namespace,
+			"path", e.Path,
+			"rev", e.Revision)
+	}
+
+	return v
 }
 
 func (w *watcher) matchEvent(ev domain.WatchEvent) (bool, error) {

@@ -95,6 +95,9 @@ type (
 		NotifyCreated(ctx context.Context, cfg *domain.Config)
 		NotifyUpdated(ctx context.Context, cfg *domain.Config)
 		NotifyDeleted(ctx context.Context, path, namespace string, revision int64)
+		// NotifyBatch publishes the events of one revision together, so a
+		// watcher receives them as one unit.
+		NotifyBatch(ctx context.Context, events []domain.WatchEvent)
 		NotifyConfigLocked(ctx context.Context, cfg *domain.Config)
 		NotifyConfigUnlocked(ctx context.Context, cfg *domain.Config)
 		Subscribe(

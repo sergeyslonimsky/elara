@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -402,8 +403,12 @@ func TestService_Txn_PublishesAfterTheCommit(t *testing.T) {
 		PutKey(gomock.Any(), "prod", "/lock.json", []byte("mine"), gomock.Any()).
 		Return(nil, int64(1), nil)
 	m.watcher.EXPECT().
-		NotifyCreated(gomock.Any(), gomock.Any()).
-		Do(func(_ context.Context, _ *domain.Config) { log.add("notify created") })
+		NotifyBatch(gomock.Any(), gomock.Any()).
+		Do(func(_ context.Context, events []domain.WatchEvent) {
+			for _, ev := range events {
+				log.add("notify " + ev.Type.String())
+			}
+		})
 
 	_, err := svc.Txn(t.Context(), config.KVTxnInput{
 		Compare: []config.KVCompare{{
@@ -423,7 +428,7 @@ func TestService_Txn_PublishesAfterTheCommit(t *testing.T) {
 		"tx begin",
 		"tx commit",
 		"tx commit",
-		"notify created",
+		"notify CREATED",
 	}, log.snapshot())
 }
 
@@ -463,34 +468,54 @@ func TestService_Txn_PublishesEachWriteOnceAfterTheOuterCommit(t *testing.T) {
 
 	log := &callLog{}
 
-	expectLoggedTx(m, log, 3)
+	expectLoggedTx(m, log, 4)
 	expectPut(m, "prod", "/a.json", "v", 1)
-	expectPut(m, "prod", "/b.json", "v", 2)
+	m.schemaValidator.EXPECT().
+		Validate(gomock.Any(), "prod", "/b.json", "v", domain.FormatJSON).
+		Return(nil)
+	m.kv.EXPECT().
+		PutKey(gomock.Any(), "prod", "/b.json", []byte("v"), gomock.Any()).
+		Return(&domain.KVPair{Namespace: "prod", Path: "/b.json", Value: []byte("old")}, int64(2), nil)
+	m.kv.EXPECT().
+		DeleteRangeKeys(gomock.Any(), prodKey("/c.json"), false).
+		Return([]*domain.KVPair{{Namespace: "prod", Path: "/c.json"}}, int64(2), nil)
 	m.watcher.EXPECT().
-		NotifyCreated(gomock.Any(), gomock.Any()).
-		Times(2).
-		Do(func(_ context.Context, cfg *domain.Config) { log.add("notify " + cfg.Path) })
+		NotifyBatch(gomock.Any(), gomock.Any()).
+		Do(func(_ context.Context, events []domain.WatchEvent) {
+			parts := make([]string, 0, len(events))
+			for _, ev := range events {
+				parts = append(parts, ev.Type.String()+" "+ev.Path)
+			}
+
+			log.add("notify batch: " + strings.Join(parts, " "))
+		})
 
 	res, err := svc.Txn(t.Context(), config.KVTxnInput{
 		Success: []config.KVOp{
 			putOp("prod", "/a.json", "v"),
 			putOp("prod", "/b.json", "v"),
+			{
+				Kind:        config.KVOpDeleteRange,
+				DeleteRange: &config.KVDeleteRangeOp{Range: prodKey("/c.json")},
+			},
 		},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), res.Revision, "the response header carries the highest revision")
 
-	// Two writes, two notifications, one flush: both land after the outermost
-	// commit rather than one after each inner boundary.
+	// Three writes, one notification: every event of the transaction reaches
+	// the watcher in one batch, in op order, after the outermost commit rather
+	// than one after each inner boundary.
 	assert.Equal(t, []string{
 		"tx begin",
 		"tx begin",
 		"tx commit",
 		"tx begin",
 		"tx commit",
+		"tx begin",
 		"tx commit",
-		"notify /a.json",
-		"notify /b.json",
+		"tx commit",
+		"notify batch: CREATED /a.json UPDATED /b.json DELETED /c.json",
 	}, log.snapshot())
 }
 
