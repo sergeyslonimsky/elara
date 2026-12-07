@@ -32,3 +32,9 @@ etcdctl --user '<token username>:<raw token>' get /my-namespace/app.yaml
 
 See [Sessions & Tokens](sessions-tokens.md#tokens-service-credentials-for-etcd-clients)
 for how to issue a token and every way to use it.
+
+A person can instead log in as themselves with a
+[personal access token](personal-access-tokens.md): their email as the user
+name and the `elp_…` secret as the password. It acts with that person's
+current group permissions, optionally narrowed, and needs UI auth with a real
+login as well.
