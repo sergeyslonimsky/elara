@@ -171,6 +171,12 @@ func lookupHistoryAtRevision(history bbolt.Bucket, namespace, path string, revis
 		k, v = c.Prev()
 	}
 
+	// Rows of a path that extends this one with a NUL byte share the prefix;
+	// only a row exactly one revision longer than it is this path's.
+	for k != nil && bytes.HasPrefix(k, prefix) && len(k) != len(prefix)+revisionSize {
+		k, v = c.Prev()
+	}
+
 	if k == nil || !bytes.HasPrefix(k, prefix) {
 		return nil, 0, false
 	}
