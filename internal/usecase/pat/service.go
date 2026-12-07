@@ -1,12 +1,16 @@
 // Package pat is the usecase layer of users' personal access tokens: issue,
-// list and revoke one's own PATs, and list or revoke another user's PATs as
-// an admin. It owns the transaction boundary of every write.
+// list and revoke one's own PATs, list or revoke another user's PATs as an
+// admin, and admit a PAT on the etcd port (Login, Authenticate). It owns the
+// transaction boundary of every write.
 //
 // Authorization:
 //   - Own PATs need only an authenticated session.
 //   - Another user's PATs follow the rule for another user's sessions:
 //     authz.Scope.RequireManageUser (User:Write scope + anti-escalation).
 //   - Nobody issues a PAT on someone else's behalf; there is no such input.
+//   - Login and Authenticate have no session actor: the PAT secret is the
+//     credential, and they only decide whether it is still good and whose it
+//     is. What it may do is decided by the etcd authorizer (patscope).
 package pat
 
 //go:generate mockgen -destination=mocks/service_mock.go -package=pat_mock -source=service.go

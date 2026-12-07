@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
 	"strings"
 	"time"
 
@@ -13,11 +12,11 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
 	auth2 "github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3/internal/grpcpeer"
 	tokenuc "github.com/sergeyslonimsky/elara/internal/usecase/token"
 )
 
@@ -147,7 +146,7 @@ func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, e
 		return ctx, rpctypes.ErrGRPCInvalidAuthToken
 	}
 
-	peerIP := extractPeerIP(ctx)
+	peerIP := grpcpeer.Addr(ctx)
 	go func() {
 		_ = i.tokens.UpdateLastUsed(context.Background(), hash, peerIP, time.Now())
 	}()
@@ -178,7 +177,7 @@ func (i *TokenInterceptor) authenticatePAT(ctx context.Context, secret string) (
 		return ctx, rpctypes.ErrGRPCInvalidAuthToken
 	}
 
-	principal, err := i.pats.Authenticate(ctx, secret, extractPeerHost(ctx))
+	principal, err := i.pats.Authenticate(ctx, secret, grpcpeer.Host(ctx))
 	if err != nil {
 		if i.skipPermissions {
 			return i.injectBypassPrincipal(ctx), nil
@@ -238,25 +237,6 @@ func extractRawToken(ctx context.Context) (string, error) {
 // service token or a personal access token.
 func hasCredentialPrefix(raw string) bool {
 	return strings.HasPrefix(raw, tokenPrefix) || domain.IsPATSecret(raw)
-}
-
-func extractPeerIP(ctx context.Context) string {
-	p, ok := peer.FromContext(ctx)
-	if !ok || p.Addr == nil {
-		return ""
-	}
-
-	return p.Addr.String()
-}
-
-// extractPeerHost is the caller's address without the port.
-func extractPeerHost(ctx context.Context) string {
-	addr := extractPeerIP(ctx)
-	if host, _, err := net.SplitHostPort(addr); err == nil {
-		return host
-	}
-
-	return addr
 }
 
 // wrappedStream replaces the context of a gRPC ServerStream.

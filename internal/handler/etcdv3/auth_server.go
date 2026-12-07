@@ -7,15 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3/internal/grpcpeer"
 )
 
 type tokenAuthenticator interface {
@@ -24,7 +23,7 @@ type tokenAuthenticator interface {
 
 // patLogin checks a user name and personal access token pair.
 type patLogin interface {
-	Login(ctx context.Context, name, secret, ip string) (*domain.Principal, error)
+	Login(ctx context.Context, name, secret, ip string) error
 }
 
 // AuthServer implements the one piece of etcd's Auth service a client needs
@@ -114,22 +113,5 @@ func (s *AuthServer) check(ctx context.Context, name, password string) error {
 		return fmt.Errorf("personal access tokens are disabled: %w", domain.ErrInvalidToken)
 	}
 
-	_, err := s.pats.Login(ctx, name, password, peerHost(ctx))
-
-	return err
-}
-
-// peerHost is the caller's address without the port, for the PAT audit trail.
-func peerHost(ctx context.Context) string {
-	p, ok := peer.FromContext(ctx)
-	if !ok || p.Addr == nil {
-		return ""
-	}
-
-	addr := p.Addr.String()
-	if host, _, err := net.SplitHostPort(addr); err == nil {
-		return host
-	}
-
-	return addr
+	return s.pats.Login(ctx, name, password, grpcpeer.Host(ctx))
 }

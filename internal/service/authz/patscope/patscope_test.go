@@ -301,8 +301,8 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 		wantErr   string
 	}
 
-	// 7 fixed cases, 5 open operations, 3 lease operations × 7 cases.
-	tests := make([]opCase, 0, 7+5+3*7)
+	// 9 fixed cases, 5 open operations, 3 lease operations × 7 cases.
+	tests := make([]opCase, 0, 9+5+3*7)
 	tests = append(tests, []opCase{
 		{
 			name:      "nil principal is refused",
@@ -355,10 +355,32 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 			wantErr:   "compaction requires a scope that allows writes",
 		},
 		{
-			name:      "compact through a writable scope is allowed without asking casbin",
+			name:      "compact by an owner who writes nothing in scope is refused",
 			principal: patPrincipal(onlyNS),
 			op:        domain.EtcdOpCompact,
-			mockFunc:  none,
+			mockFunc: func(perms *patscope_mock.Mockpermissions) {
+				writable(perms, authz.NewDomainSet("elsewhere"))
+			},
+			errIs:   domain.ErrForbidden,
+			wantErr: "compaction requires write access to a namespace in scope",
+		},
+		{
+			name:      "compact by an owner with no writable namespace is refused",
+			principal: patPrincipal(unscoped),
+			op:        domain.EtcdOpCompact,
+			mockFunc: func(perms *patscope_mock.Mockpermissions) {
+				writable(perms, authz.NewDomainSet())
+			},
+			errIs:   domain.ErrForbidden,
+			wantErr: "compaction requires write access to a namespace in scope",
+		},
+		{
+			name:      "compact by an owner writing a scoped namespace is allowed",
+			principal: patPrincipal(nsAndOther),
+			op:        domain.EtcdOpCompact,
+			mockFunc: func(perms *patscope_mock.Mockpermissions) {
+				writable(perms, authz.NewDomainSet("other"))
+			},
 		},
 	}...)
 

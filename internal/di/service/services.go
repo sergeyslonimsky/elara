@@ -59,7 +59,8 @@ type Services struct {
 	Authz *authz.Authz
 
 	// PATPermissions answers a PAT owner's rights on the etcd port. Unlike
-	// the shared PDP it never skips checks.
+	// the shared PDP it never skips checks: defense in depth, independent of
+	// the config validation that keeps skip-permissions and PATs apart.
 	PATPermissions *authz.PDP
 
 	// AdminBootstrap is exposed so cmd/service/main.go can run the idempotent

@@ -89,8 +89,8 @@ func (a *Authorizer) AuthorizeRange(
 // AuthorizeOperation reports whether principal may run an RPC that carries no
 // key range. Leases are granted, renewed and revoked only through a scope that
 // allows writes, by an owner who can write to a namespace the scope reaches;
-// compaction is a write in etcd, so a read-only scope refuses it; the
-// read-only cluster RPCs are open to any PAT; a snapshot is refused until the
+// compaction is a write in etcd and follows the same rule; the read-only
+// cluster RPCs are open to any PAT; a snapshot is refused until the
 // superadmin-capable rule exists.
 func (a *Authorizer) AuthorizeOperation(
 	_ context.Context,
@@ -104,21 +104,9 @@ func (a *Authorizer) AuthorizeOperation(
 
 	switch op {
 	case domain.EtcdOpLeaseGrant, domain.EtcdOpLeaseKeepAlive, domain.EtcdOpLeaseRevoke:
-		if !grant.Scope.AllowsAction(domain.ActionWrite) {
-			return forbidden("lease operations require a scope that allows writes")
-		}
-
-		if !a.writesAnyScopedNamespace(grant) {
-			return forbidden("lease operations require write access to a namespace in scope")
-		}
-
-		return nil
+		return a.requireWrite(grant, "lease operations require")
 	case domain.EtcdOpCompact:
-		if !grant.Scope.AllowsAction(domain.ActionWrite) {
-			return forbidden("compaction requires a scope that allows writes")
-		}
-
-		return nil
+		return a.requireWrite(grant, "compaction requires")
 	case domain.EtcdOpLeaseTimeToLive,
 		domain.EtcdOpLeaseList,
 		domain.EtcdOpMaintenanceStatus,
@@ -130,6 +118,21 @@ func (a *Authorizer) AuthorizeOperation(
 	default:
 		return forbidden(fmt.Sprintf("unknown operation %q", op))
 	}
+}
+
+// requireWrite is the rule for an operation that writes but names no key:
+// the scope must allow writes and the owner must be able to write to a
+// namespace the scope reaches. what starts the refusal ("compaction requires").
+func (a *Authorizer) requireWrite(grant *domain.PATGrant, what string) error {
+	if !grant.Scope.AllowsAction(domain.ActionWrite) {
+		return forbidden(what + " a scope that allows writes")
+	}
+
+	if !a.writesAnyScopedNamespace(grant) {
+		return forbidden(what + " write access to a namespace in scope")
+	}
+
+	return nil
 }
 
 // writesAnyScopedNamespace reports whether the owner can write to at least one
