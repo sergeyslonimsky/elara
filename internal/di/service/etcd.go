@@ -45,21 +45,23 @@ type EtcdHandlers struct {
 }
 
 // NewEtcdHandlers wires the etcd-compatible gRPC API. KV goes through
-// services.Config (usecase/config) rather than adapters.ConfigRepo directly
-// — see plans/etcd-usecase-decoupling/plan.md Ш1. Watch/Maintenance/Cluster
-// are unaffected by that plan and still talk to the repo directly.
+// services.Config (usecase/config); Watch/Maintenance/Cluster still talk to
+// the repo directly.
 //
 // With auth.Enabled off, Auth.Authenticate answers "auth not enabled" so
 // credential-configured clients still connect.
 //
-// A PAT is judged against services.PATPermissions, which never skips checks:
-// the shared PDP skips them whenever the UI runs without login, and that must
-// not open the etcd port to a PAT issued before the switch.
+// With auth.PATs off no PAT rule set is registered, so a PAT principal is
+// refused at authorization as well as at admission. With it on, a PAT is
+// judged against services.PATPermissions, a PDP that never skips checks.
+// Config validation already keeps skip-permissions away from every
+// configuration that admits PATs; this does not depend on that.
 func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth) *EtcdHandlers {
-	authz := etcdauthz.New(tokenscope.New(), patscope.New(services.PATPermissions))
+	authz := etcdauthz.New(tokenscope.New(), nil)
 
 	var authOpts []etcdv3.AuthServerOption
 	if auth.PATs {
+		authz = etcdauthz.New(tokenscope.New(), patscope.New(services.PATPermissions))
 		authOpts = append(authOpts, etcdv3.WithPATLogin(services.PAT))
 	}
 

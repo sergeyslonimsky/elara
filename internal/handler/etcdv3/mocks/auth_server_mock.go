@@ -81,12 +81,11 @@ func (m *MockpatLogin) EXPECT() *MockpatLoginMockRecorder {
 }
 
 // Login mocks base method.
-func (m *MockpatLogin) Login(ctx context.Context, name, secret, ip string) (*domain.Principal, error) {
+func (m *MockpatLogin) Login(ctx context.Context, name, secret, ip string) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Login", ctx, name, secret, ip)
-	ret0, _ := ret[0].(*domain.Principal)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret0, _ := ret[0].(error)
+	return ret0
 }
 
 // Login indicates an expected call of Login.

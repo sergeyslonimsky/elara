@@ -31,8 +31,6 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 		patSecret = "elp_secret"
 	)
 
-	principal := domain.PATPrincipal(domain.PATGrant{PATID: "p1", OwnerID: "owner-1", OwnerEmail: email})
-
 	withPeer := func(ctx context.Context) context.Context {
 		return peer.NewContext(ctx, &peer.Peer{Addr: &net.TCPAddr{IP: net.ParseIP("10.0.0.5"), Port: 4321}})
 	}
@@ -57,7 +55,7 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 			req:  &etcdserverpb.AuthenticateRequest{Name: email, Password: patSecret},
 			mockFunc: func(ctx context.Context, d deps) (*etcdv3.AuthServer, context.Context) {
 				ctx = withPeer(ctx)
-				d.pats.EXPECT().Login(ctx, email, patSecret, "10.0.0.5").Return(principal, nil)
+				d.pats.EXPECT().Login(ctx, email, patSecret, "10.0.0.5").Return(nil)
 
 				return etcdv3.NewAuthServer(d.tokens, true, etcdv3.WithPATLogin(d.pats)), ctx
 			},
@@ -67,7 +65,7 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 			name: "pat login without a peer passes an empty host",
 			req:  &etcdserverpb.AuthenticateRequest{Name: email, Password: patSecret},
 			mockFunc: func(ctx context.Context, d deps) (*etcdv3.AuthServer, context.Context) {
-				d.pats.EXPECT().Login(ctx, email, patSecret, "").Return(principal, nil)
+				d.pats.EXPECT().Login(ctx, email, patSecret, "").Return(nil)
 
 				return etcdv3.NewAuthServer(d.tokens, true, etcdv3.WithPATLogin(d.pats)), ctx
 			},
@@ -99,7 +97,7 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 			mockFunc: func(ctx context.Context, d deps) (*etcdv3.AuthServer, context.Context) {
 				d.pats.EXPECT().
 					Login(ctx, "bob@example.com", patSecret, "").
-					Return(nil, fmt.Errorf("pat login p1: user name is not the owner's email: %w", domain.ErrInvalidToken))
+					Return(fmt.Errorf("login: pat p1: user name is not the owner's email: %w", domain.ErrInvalidToken))
 
 				return etcdv3.NewAuthServer(d.tokens, true, etcdv3.WithPATLogin(d.pats)), ctx
 			},
@@ -109,7 +107,7 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 			name: "pat login infrastructure failure maps to internal",
 			req:  &etcdserverpb.AuthenticateRequest{Name: email, Password: patSecret},
 			mockFunc: func(ctx context.Context, d deps) (*etcdv3.AuthServer, context.Context) {
-				d.pats.EXPECT().Login(ctx, email, patSecret, "").Return(nil, errors.New("db down"))
+				d.pats.EXPECT().Login(ctx, email, patSecret, "").Return(errors.New("db down"))
 
 				return etcdv3.NewAuthServer(d.tokens, true, etcdv3.WithPATLogin(d.pats)), ctx
 			},

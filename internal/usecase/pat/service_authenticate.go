@@ -34,25 +34,6 @@ func (s *Service) Authenticate(ctx context.Context, secret, ip string) (*domain.
 	return principalOf(pat, owner), nil
 }
 
-// Login is the PAT branch of the etcd Auth.Authenticate RPC: Authenticate,
-// plus the user name the client sent must be the owner's email, compared as
-// at login (domain.NormalizeEmail). A mismatch is a credential failure like
-// any other.
-func (s *Service) Login(ctx context.Context, name, secret, ip string) (*domain.Principal, error) {
-	pat, owner, err := s.resolve(ctx, secret)
-	if err != nil {
-		return nil, err
-	}
-
-	if !sameEmail(name, owner.Email) {
-		return nil, fmt.Errorf("pat login %s: user name is not the owner's email: %w", pat.ID, domain.ErrInvalidToken)
-	}
-
-	s.markUsed(ctx, pat, ip)
-
-	return principalOf(pat, owner), nil
-}
-
 // resolve validates secret and loads the PAT's owner from one snapshot,
 // refusing an owner who no longer exists or is not active: Casbin does not
 // know user status, so this is the only place it is enforced for a PAT.
@@ -126,20 +107,4 @@ func principalOf(pat *domain.PAT, owner *domain.User) *domain.Principal {
 		OwnerEmail: owner.Email,
 		Scope:      pat.Scope,
 	})
-}
-
-// sameEmail compares a client-supplied user name with the owner's email the
-// way login does. An unparsable name never matches.
-func sameEmail(name, ownerEmail string) bool {
-	normalized, err := domain.NormalizeEmail(name)
-	if err != nil {
-		return false
-	}
-
-	stored, err := domain.NormalizeEmail(ownerEmail)
-	if err != nil {
-		return false
-	}
-
-	return normalized == stored
 }
