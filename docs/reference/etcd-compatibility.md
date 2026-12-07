@@ -25,7 +25,7 @@ underlying domain fields this maps to.
 
 | RPC | Support | Notes |
 |---|---|---|
-| `Range` | ✅ Full | Prefix ranges (`range_end`) and full-keyspace scans work — `etcdctl get / --prefix`, `get "" --prefix` and `get --from-key ""` all read every key; historical reads by revision are supported. A range spanning namespaces holds exactly the keys etcd's byte order puts between its bounds — `/ns-x/…` sorts before `/ns/…` — and returns them in that order. A range that is not confined to one namespace, including a full-keyspace scan, needs a token scoped to `*` (and the writer role for `DeleteRange`); anything narrower gets `PermissionDenied`, never a partial result. The same rule applies to `DeleteRange`, ranges inside `Txn`, and `Watch`. |
+| `Range` | ✅ Full | Prefix ranges (`range_end`) and full-keyspace scans work — `etcdctl get / --prefix`, `get "" --prefix` and `get --from-key ""` all read every key; historical reads by revision are supported. A range spanning namespaces holds exactly the keys etcd's byte order puts between its bounds — `/ns-x/…` sorts before `/ns/…` — and returns them in that order. A range that is not confined to one namespace, including a full-keyspace scan, needs a token scoped to `*` (and the writer role for `DeleteRange`) — or a personal access token whose owner holds the action on every namespace (`*`) and whose scope does not narrow namespaces; anything narrower gets `PermissionDenied`, never a partial result. The same rule applies to `DeleteRange`, ranges inside `Txn`, and `Watch`. |
 | `Put` | ✅ | Writes a config. **Runs JSON Schema validation** against the namespace's attached schema — a violation is rejected with `InvalidArgument` and nothing is stored (see [Schema Validation](../concepts/schema-validation.md)). Rejected with `FailedPrecondition` if the target config or its namespace is locked. `ignore_value` is rejected with `Unimplemented`. |
 | `DeleteRange` | ✅ | Supports `PrevKv` to return deleted values. A range spanning several namespaces fails with `FailedPrecondition` if any namespace or config it touches is locked, and then deletes nothing. |
 | `Txn` | ✅ | Atomic: the compares and the branch they select run in one transaction, so compare-and-swap is safe under concurrent writers and a multi-op branch is all-or-nothing. A `Txn` that only reads is served from one snapshot — every range sees the same revision. Watch notifications are published after the commit, never for a rolled-back write. A `Txn` with a write in either branch takes the writer path even when the branch it runs only reads. |
@@ -57,7 +57,7 @@ underlying domain fields this maps to.
 
 | API | Status | Why |
 |---|---|---|
-| **Auth `Authenticate`** | ✅ Supported | Log in with a token's username as the user name and the raw token as the password (`etcdctl --user`, `clientv3.Config{Username, Password}`). The returned auth token is sent as `token` metadata — see [Sessions & Tokens](../auth/sessions-tokens.md#using-a-token-against-the-etcd-grpc-api). |
+| **Auth `Authenticate`** | ✅ Supported | Log in with a service token (its username as the user name, the raw `elara_…` token as the password) or a [personal access token](../auth/personal-access-tokens.md) (the owner's email as the user name, the `elp_…` secret as the password) — `etcdctl --user`, `clientv3.Config{Username, Password}`. The password's prefix alone decides which; the user name never does. The returned auth token is sent as `token` metadata — see [Sessions & Tokens](../auth/sessions-tokens.md#using-a-token-against-the-etcd-grpc-api). |
 | **Auth management** (etcd's own `AuthEnable`/`UserAdd`/`RoleGrantPermission`/…) | ❌ Not applicable | Elara has its own token-based auth for this port — see [Client Auth (etcd)](../auth/client-auth.md) — not etcd's built-in RBAC. Don't confuse the two. |
 
 ## Lease
@@ -104,11 +104,17 @@ Schema validation is the one management-path rule that *does* apply — see the
 
 ## Authentication and error mapping
 
-Requests are authenticated with a service token — either through etcd's own
-login (`Auth.Authenticate` with the token's username and the raw token, then
-`token` metadata), or as `authorization: Bearer` metadata (or unauthenticated
-if `client.auth.enabled=false`) — see
+Requests are authenticated with a service token or a user's personal access
+token — either through etcd's own login (`Auth.Authenticate`, then `token`
+metadata), or as `authorization: Bearer` metadata (or unauthenticated if
+`client.auth.enabled=false`). A service token acts with its own role and
+namespaces — see
 [Sessions & Tokens → Tokens](../auth/sessions-tokens.md#tokens-service-credentials-for-etcd-clients).
+A personal access token acts with its owner's current group permissions,
+narrowed by its scope, and is re-checked on every call and stream start — see
+[Personal Access Tokens](../auth/personal-access-tokens.md). A stream already
+open keeps running after the PAT is revoked or its owner deactivated; the next
+call or stream is refused.
 Every error that has an etcd equivalent is returned as etcd's own canonical
 value (`go.etcd.io/etcd/api/v3/v3rpc/rpctypes`), byte for byte. `clientv3`
 recognises server errors by their exact message, so this is what makes
@@ -118,10 +124,10 @@ namespace or lease ID are written to the server log, not sent to the client.
 
 | Condition | gRPC code | Message |
 |---|---|---|
-| Login with a wrong user name or token | `InvalidArgument` | `etcdserver: authentication failed, invalid user ID or password` |
-| Invalid or expired token on a call | `Unauthenticated` | `etcdserver: invalid auth token` — `clientv3` logs in again on its own |
+| Login with a wrong user name or token (for a PAT also: revoked, expired, deactivated owner) | `InvalidArgument` | `etcdserver: authentication failed, invalid user ID or password` |
+| Invalid, revoked or expired token or PAT on a call, or a PAT whose owner is deactivated | `Unauthenticated` | `etcdserver: invalid auth token` — `clientv3` logs in again on its own |
 | No credentials at all (auth enabled) | `InvalidArgument` | `etcdserver: user name is empty` — `clientv3` logs in again if it holds credentials |
-| Namespace outside the token's scope, a range spanning namespaces with a scoped token, a write with a reader token | `PermissionDenied` | `etcdserver: permission denied` |
+| Namespace outside the token's scope, a range spanning namespaces with a scoped token, a write with a reader token; for a PAT, anything its owner's permissions or its scope do not allow | `PermissionDenied` | `etcdserver: permission denied` |
 | Empty key on `Range` / `Put` / `DeleteRange` (also inside `Txn`) | `InvalidArgument` | `etcdserver: key is not provided` |
 | Unknown or expired lease | `NotFound` | `etcdserver: requested lease not found` |
 | `LeaseGrant` with an ID already in use | `FailedPrecondition` | `etcdserver: lease already exists` |
