@@ -735,3 +735,99 @@ func TestRepository_WithTx_RollbackDiscardsWrites(t *testing.T) {
 	_, err = repo.Get(ctx, "/a", "ns")
 	require.ErrorIs(t, err, storage.ErrResourceNotFound)
 }
+
+// TestRepository_GetConfigHistory_OneEntryPerTransaction is the regression for
+// the UI history taking a transaction's changelog entry by scanning its whole
+// revision: the last entry naming the key won, so a create then delete in one
+// revision was listed as a delete of the created value. Each revision is
+// listed once, with its last value and the event of the change that wrote it.
+func TestRepository_GetConfigHistory_OneEntryPerTransaction(t *testing.T) {
+	t.Parallel()
+
+	type historyItem struct {
+		Revision  int64
+		Content   string
+		EventType domain.EventType
+	}
+
+	tests := []struct {
+		name string
+		// run writes /a and returns the history items it must leave.
+		run func(t *testing.T, repo *configrepo.Repository, mgr pkgbbolt.Manager) []historyItem
+	}{
+		{
+			name: "create then delete in one transaction is listed as the create",
+			run: func(t *testing.T, repo *configrepo.Repository, mgr pkgbbolt.Manager) []historyItem {
+				t.Helper()
+
+				var rev int64
+
+				err := mgr.WithTx(t.Context(), func(ctx context.Context) error {
+					var err error
+
+					_, rev, err = repo.PutKey(ctx, "ns", "/a", []byte("v1"), domain.LeaseAssignment{})
+					if err != nil {
+						return err
+					}
+
+					_, _, err = repo.DeleteRangeKeys(ctx, nsKey("/a"), false)
+
+					return err
+				})
+				require.NoError(t, err)
+
+				return []historyItem{{Revision: rev, Content: "v1", EventType: domain.EventTypeCreated}}
+			},
+		},
+		{
+			name: "several puts in one transaction are one entry with the last value",
+			run: func(t *testing.T, repo *configrepo.Repository, mgr pkgbbolt.Manager) []historyItem {
+				t.Helper()
+
+				first := mustPutAt(t, repo, "/a", "v0", domain.LeaseAssignment{})
+
+				var rev int64
+
+				err := mgr.WithTx(t.Context(), func(ctx context.Context) error {
+					for _, v := range []string{"v1", "v2", "v3"} {
+						var err error
+
+						_, rev, err = repo.PutKey(ctx, "ns", "/a", []byte(v), domain.LeaseAssignment{})
+						if err != nil {
+							return err
+						}
+					}
+
+					return nil
+				})
+				require.NoError(t, err)
+
+				return []historyItem{
+					{Revision: rev, Content: "v3", EventType: domain.EventTypeUpdated},
+					{Revision: first, Content: "v0", EventType: domain.EventTypeCreated},
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo, nsr, mgr := newRepo(t)
+			seedNamespace(t, nsr, "ns")
+
+			want := tt.run(t, repo, mgr)
+
+			hist, err := repo.GetConfigHistory(t.Context(), "/a", "ns", 100)
+			require.NoError(t, err)
+
+			got := make([]historyItem, 0, len(hist))
+			for _, h := range hist {
+				got = append(got, historyItem{Revision: h.Revision, Content: h.Content, EventType: h.EventType})
+			}
+
+			assert.Equal(t, want, got)
+		})
+	}
+}

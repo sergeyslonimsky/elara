@@ -201,7 +201,11 @@ func putRecord(bkt bbolt.Bucket, key []byte, rec domain.RevisionRecord) error {
 //
 // Tombstones are skipped: the value-only history never recorded deletes, and
 // its readers expect the last value written at or before rev.
-func liveValueAtRevision(q bbolt.Querier, namespace, path string, rev int64) ([]byte, int64, bool, error) {
+func liveValueAtRevision(
+	q bbolt.Querier,
+	namespace, path string,
+	rev int64,
+) ([]byte, domain.Revision, bool, error) {
 	prefix := historyPrefix(namespace, path)
 	c := q.Bucket(bucketKVRevisions).Cursor()
 
@@ -224,25 +228,19 @@ func liveValueAtRevision(q bbolt.Querier, namespace, path string, rev int64) ([]
 		return true, nil
 	})
 	if err != nil {
-		return nil, 0, false, err
+		return nil, domain.Revision{}, false, err
+	}
+
+	val, legacyRev, ok := lookupHistoryAtRevision(q.Bucket(bucketHistory), namespace, path, rev)
+	if ok && (live == nil || legacyRev > live.Rev.Main) {
+		return val, domain.Revision{Main: legacyRev}, true, nil
 	}
 
 	if live != nil {
-		return live.Value, live.Rev.Main, true, nil
+		return live.Value, live.Rev, true, nil
 	}
 
-	legacyUpper := rev
-	if first, ok := firstRecordMain(c, prefix); ok {
-		legacyUpper = min(legacyUpper, first-1)
-	}
-
-	if legacyUpper < 1 {
-		return nil, 0, false, nil
-	}
-
-	val, legacyRev, ok := lookupHistoryAtRevision(q.Bucket(bucketHistory), namespace, path, legacyUpper)
-
-	return val, legacyRev, ok, nil
+	return nil, domain.Revision{}, false, nil
 }
 
 // walkRecordsBackward calls visit with the records of the key whose history
