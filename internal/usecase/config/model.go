@@ -49,3 +49,12 @@ type SearchResult struct {
 	Limit   int
 	Offset  int
 }
+
+// KVHash is the hash of the whole key space at one revision.
+type KVHash struct {
+	// Hash is a CRC-32 (Castagnoli) over every key, in etcd key order, with
+	// its value, revisions, version and lease.
+	Hash uint32
+	// Revision is the revision the hash was taken at.
+	Revision int64
+}

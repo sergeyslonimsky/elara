@@ -25,6 +25,11 @@ var (
 	ErrSessionNotFound        = errors.New("session not found")
 	ErrSessionExpired         = errors.New("session expired")
 	ErrSessionRevoked         = errors.New("session revoked")
+	// ErrFutureRevision is a read at a revision the store has not reached.
+	ErrFutureRevision = errors.New("revision is in the future")
+	// ErrRevisionUnavailable is a read at a past revision the store cannot
+	// answer exactly; etcd calls such a revision compacted.
+	ErrRevisionUnavailable = errors.New("revision is no longer available")
 	// ErrPATRevoked and ErrPATExpired wrap ErrInvalidToken: on the wire every
 	// PAT authentication failure looks the same; the reason is for logs.
 	ErrPATRevoked      = fmt.Errorf("personal access token revoked: %w", ErrInvalidToken)

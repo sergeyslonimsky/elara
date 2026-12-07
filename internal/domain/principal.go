@@ -99,4 +99,11 @@ const (
 	// EtcdOpSnapshot is not served yet; it is listed so its rule exists before
 	// the RPC does.
 	EtcdOpSnapshot EtcdOperation = "snapshot"
+	// EtcdOpHashKV hashes the whole key space.
+	EtcdOpHashKV EtcdOperation = "hash_kv"
+	// The read-only Auth RPCs describe every user, group and permission.
+	EtcdOpAuthUserList EtcdOperation = "auth_user_list"
+	EtcdOpAuthUserGet  EtcdOperation = "auth_user_get"
+	EtcdOpAuthRoleList EtcdOperation = "auth_role_list"
+	EtcdOpAuthRoleGet  EtcdOperation = "auth_role_get"
 )

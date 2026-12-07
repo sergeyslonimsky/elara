@@ -58,10 +58,12 @@ type EtcdHandlers struct {
 // configuration that admits PATs; this does not depend on that.
 func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth) *EtcdHandlers {
 	authz := etcdauthz.New(tokenscope.New(), nil)
-
-	var authOpts []etcdv3.AuthServerOption
 	if auth.PATs {
 		authz = etcdauthz.New(tokenscope.New(), patscope.New(services.PATPermissions))
+	}
+
+	authOpts := []etcdv3.AuthServerOption{etcdv3.WithAuthView(services.EtcdAuth, authz)}
+	if auth.PATs {
 		authOpts = append(authOpts, etcdv3.WithPATLogin(services.PAT))
 	}
 
@@ -75,7 +77,7 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth) *Etc
 		Auth:        etcdv3.NewAuthServer(services.Token, auth.Enabled, authOpts...),
 		KV:          etcdv3.NewKVServer(services.Config, authz),
 		Watch:       watchServer,
-		Maintenance: etcdv3.NewMaintenanceServer(adapters.ConfigRepo, authz),
+		Maintenance: etcdv3.NewMaintenanceServer(adapters.ConfigRepo, authz, etcdv3.WithHashKV(services.Config)),
 		Cluster:     etcdv3.NewClusterServer(adapters.ConfigRepo, authz),
 		Lease:       etcdv3.NewLeaseServer(services.Lease, adapters.ConfigRepo, authz),
 	}

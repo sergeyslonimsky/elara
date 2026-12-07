@@ -26,10 +26,11 @@ type patLogin interface {
 	Login(ctx context.Context, name, secret, ip string) error
 }
 
-// AuthServer implements the one piece of etcd's Auth service a client needs
-// to log in: Authenticate. etcd's own user/role management (UserAdd,
-// RoleGrantPermission, …) stays Unimplemented — Elara's RBAC is managed
-// through the UI and ConnectRPC API.
+// AuthServer implements the piece of etcd's Auth service a client needs to
+// log in — Authenticate — and, with WithAuthView, the read-only user and role
+// RPCs (UserList, UserGet, RoleList, RoleGet). etcd's own user/role
+// management (UserAdd, RoleGrantPermission, AuthEnable, …) stays
+// Unimplemented — Elara's RBAC is managed through the UI and ConnectRPC API.
 //
 // Two credentials log in here, told apart by the password's prefix alone —
 // never by the user name:
@@ -44,6 +45,8 @@ type AuthServer struct {
 
 	tokens  tokenAuthenticator
 	pats    patLogin
+	view    authView
+	authz   Authorizer
 	enabled bool
 }
 

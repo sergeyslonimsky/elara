@@ -1,0 +1,87 @@
+package config
+
+import (
+	"context"
+	"encoding/binary"
+	"fmt"
+	"hash"
+	"hash/crc32"
+
+	"github.com/sergeyslonimsky/elara/internal/domain"
+)
+
+// HashKV hashes the key space as it is at revision; 0 means the current
+// revision. Two stores with the same keys, values and revisions hash the same.
+//
+// Only the current revision can be hashed: history keeps old values of live
+// keys, not the keys deleted since, so an older key space cannot be rebuilt
+// exactly. An older revision fails with domain.ErrRevisionUnavailable, a later
+// one with domain.ErrFutureRevision.
+//
+// The revision and the keys are read from one snapshot, so a concurrent write
+// can never land between them.
+func (s *Service) HashKV(ctx context.Context, revision int64) (KVHash, error) {
+	var out KVHash
+
+	err := s.txm.WithReadTx(ctx, func(ctx context.Context) error {
+		current, err := s.kv.CurrentRevisionValue(ctx)
+		if err != nil {
+			return fmt.Errorf("current revision: %w", err)
+		}
+
+		switch {
+		case revision > current:
+			return fmt.Errorf("revision %d, current %d: %w", revision, current, domain.ErrFutureRevision)
+		case revision > 0 && revision < current:
+			return fmt.Errorf("revision %d, current %d: %w", revision, current, domain.ErrRevisionUnavailable)
+		}
+
+		all, err := domain.NewKeyRange(nil, nil)
+		if err != nil {
+			return fmt.Errorf("full key range: %w", err)
+		}
+
+		kvs, _, err := s.kv.RangeQuery(ctx, all, 0, 0, false)
+		if err != nil {
+			return fmt.Errorf("range: %w", err)
+		}
+
+		out = KVHash{Hash: hashKVs(kvs), Revision: current}
+
+		return nil
+	})
+	if err != nil {
+		return KVHash{}, fmt.Errorf("hash kv: %w", err)
+	}
+
+	return out, nil
+}
+
+// hashKVs feeds every pair into one CRC. Variable-length fields are
+// length-prefixed, so no two different key spaces produce the same input.
+func hashKVs(kvs []*domain.KVPair) uint32 {
+	h := crc32.New(crc32.MakeTable(crc32.Castagnoli))
+
+	for _, kv := range kvs {
+		writeBytes(h, domain.EncodeKey(domain.KeyRef{Namespace: kv.Namespace, Path: kv.Path}))
+		writeBytes(h, kv.Value)
+		writeInt(h, kv.CreateRevision)
+		writeInt(h, kv.ModRevision)
+		writeInt(h, kv.Version)
+		writeInt(h, kv.Lease)
+	}
+
+	return h.Sum32()
+}
+
+func writeBytes(h hash.Hash32, b []byte) {
+	writeInt(h, int64(len(b)))
+	_, _ = h.Write(b) // hash.Hash never returns an error
+}
+
+func writeInt(h hash.Hash32, v int64) {
+	var buf [8]byte
+
+	binary.BigEndian.PutUint64(buf[:], uint64(v))
+	_, _ = h.Write(buf[:])
+}

@@ -55,6 +55,20 @@ func (mr *MockpermissionsMockRecorder) EffectiveNamespaces(actor, action any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EffectiveNamespaces", reflect.TypeOf((*Mockpermissions)(nil).EffectiveNamespaces), actor, action)
 }
 
+// Has mocks base method.
+func (m *Mockpermissions) Has(principal string, perm domain.Permission) bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Has", principal, perm)
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// Has indicates an expected call of Has.
+func (mr *MockpermissionsMockRecorder) Has(principal, perm any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Has", reflect.TypeOf((*Mockpermissions)(nil).Has), principal, perm)
+}
+
 // HasNamespace mocks base method.
 func (m *Mockpermissions) HasNamespace(actor, name string, action domain.Action) bool {
 	m.ctrl.T.Helper()

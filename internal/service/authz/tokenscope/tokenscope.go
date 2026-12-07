@@ -98,6 +98,12 @@ func (a *Authorizer) AuthorizeOperation(
 		return nil
 	case domain.EtcdOpSnapshot:
 		return forbidden("snapshot is not available to a service token")
+	case domain.EtcdOpHashKV,
+		domain.EtcdOpAuthUserList,
+		domain.EtcdOpAuthUserGet,
+		domain.EtcdOpAuthRoleList,
+		domain.EtcdOpAuthRoleGet:
+		return forbidden(fmt.Sprintf("%q is not available to a service token", op))
 	default:
 		return forbidden(fmt.Sprintf("unknown operation %q", op))
 	}
