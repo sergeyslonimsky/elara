@@ -196,6 +196,38 @@ func TestIntegration_WatchPrevKV(t *testing.T) {
 				}}}
 			},
 		},
+		{
+			// etcd rejects a txn putting one key twice (gapTxnDuplicateKey);
+			// Elara accepts it. Both events then share a revision, so both carry
+			// the key as it was before that revision, not what the first put left.
+			name: "txn putting one key twice carries the state before the txn on both events",
+			run: func(t *testing.T, cli *clientv3.Client, prefix string, start func(int64)) []prevKVResponse {
+				t.Helper()
+				ctx := t.Context()
+
+				a := prefix + "a"
+
+				p0, err := cli.Put(ctx, a, "v0")
+				require.NoError(t, err)
+
+				r0 := p0.Header.GetRevision()
+				start(r0 + 1)
+
+				txn, err := cli.Txn(ctx).Then(
+					clientv3.OpPut(a, "v1"),
+					clientv3.OpPut(a, "v2"),
+				).Commit()
+				require.NoError(t, err)
+
+				r := txn.Header.GetRevision()
+				before := &prevKVWire{Key: a, Value: "v0", CreateRevision: r0, ModRevision: r0, Version: 1}
+
+				return []prevKVResponse{{Revision: r, Events: []prevKVEvent{
+					{Type: mvccpb.PUT, Key: a, ModRevision: r, PrevKv: before},
+					{Type: mvccpb.PUT, Key: a, ModRevision: r, PrevKv: before},
+				}}}
+			},
+		},
 	}
 
 	for _, tt := range tests {

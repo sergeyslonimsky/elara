@@ -386,12 +386,22 @@ func recordOfChange(
 
 // prevRecords resolves the previous state of every change in records; see
 // domain.RevisionPage.Prev.
+//
+// The previous state depends only on the key and the main revision, so it is
+// resolved once per key and revision: a transaction that changed one key many
+// times would otherwise walk the same lengthening chain for every change.
 func prevRecords(
 	bkt bbolt.Bucket,
 	records []*domain.RevisionRecord,
 	compacted int64,
 ) (map[domain.Revision]*domain.RevisionRecord, error) {
+	type keyAtRevision struct {
+		ref  domain.KeyRef
+		main int64
+	}
+
 	prev := make(map[domain.Revision]*domain.RevisionRecord)
+	resolved := make(map[keyAtRevision]*domain.RevisionRecord)
 
 	for _, rec := range records {
 		// etcd reads PrevKv with a range at the event's revision minus one,
@@ -401,12 +411,23 @@ func prevRecords(
 			continue
 		}
 
-		p, found, err := prevRecordOf(bkt, rec)
-		if err != nil {
-			return nil, err
+		at := keyAtRevision{ref: rec.Key, main: rec.Rev.Main}
+
+		p, seen := resolved[at]
+		if !seen {
+			before, found, err := prevRecordOf(bkt, rec)
+			if err != nil {
+				return nil, err
+			}
+
+			if found {
+				p = before
+			}
+
+			resolved[at] = p
 		}
 
-		if found {
+		if p != nil {
 			prev[rec.Rev] = p
 		}
 	}

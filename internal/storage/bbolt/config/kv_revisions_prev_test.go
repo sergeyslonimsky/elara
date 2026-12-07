@@ -129,6 +129,44 @@ func TestRepository_ListRevisionRecords_WithPrev(t *testing.T) {
 			},
 		},
 		{
+			name: "three puts to one key in a transaction all have the state before it",
+			run: func(t *testing.T, repo *configrepo.Repository, mgr pkgbbolt.Manager) (int64, prevMap) {
+				t.Helper()
+
+				_, r0, err := repo.PutKey(t.Context(), "ns", "/a", []byte("v0"), domain.LeaseAssignment{})
+				require.NoError(t, err)
+
+				var m int64
+
+				err = mgr.WithTx(t.Context(), func(ctx context.Context) error {
+					for i, v := range []string{"v1", "v2", "v3"} {
+						_, rev, err := repo.PutKey(ctx, "ns", "/a", []byte(v), domain.LeaseAssignment{})
+						if err != nil {
+							return err
+						}
+
+						if i == 0 {
+							m = rev
+						}
+					}
+
+					return nil
+				})
+				require.NoError(t, err)
+
+				before := &domain.RevisionRecord{
+					Key: refA, Rev: domain.Revision{Main: r0}, Value: []byte("v0"),
+					Version: 1, CreateRev: r0,
+				}
+
+				return r0, prevMap{
+					{Main: m}:         before,
+					{Main: m, Sub: 1}: before,
+					{Main: m, Sub: 2}: before,
+				}
+			},
+		},
+		{
 			name: "a create then a put in one transaction have none",
 			run: func(t *testing.T, repo *configrepo.Repository, mgr pkgbbolt.Manager) (int64, prevMap) {
 				t.Helper()
