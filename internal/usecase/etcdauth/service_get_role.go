@@ -31,6 +31,9 @@ func (s *Service) RolePermissions(ctx context.Context, name string) ([]RolePermi
 		return nil, fmt.Errorf("etcd auth: get group: %w", err)
 	}
 
+	// The rules live in Casbin, outside the read transaction: a group deleted
+	// after the check above answers no permissions rather than NotFound. The
+	// window is harmless for a read-only view, so it is left open.
 	return keyPermissions(s.access.GroupPermissions(name)), nil
 }
 
