@@ -73,33 +73,36 @@ func keyPermissions(rules []domain.Permission) []RolePermission {
 }
 
 // keyPermission maps one rule, reporting false for a rule with no etcd key
-// equivalent.
+// equivalent. Object and action matching are domain.ObjectGrants and
+// domain.ActionGrants — the rules Casbin enforces with — so the role
+// describes exactly what the group can do.
 func keyPermission(rule domain.Permission) (RolePermission, bool) {
-	if rule.Object != domain.ObjectNamespace && rule.Object != domain.ObjectAll {
+	if !domain.ObjectGrants(rule.Object, domain.ObjectNamespace) {
 		return RolePermission{}, false
 	}
 
 	var perm RolePermission
 
-	switch rule.Action {
-	case domain.ActionRead:
-	case domain.ActionWrite, domain.ActionAll:
+	switch {
+	case domain.ActionGrants(rule.Action, domain.ActionWrite):
 		perm.Write = true
+	case domain.ActionGrants(rule.Action, domain.ActionRead):
 	default:
 		return RolePermission{}, false
 	}
 
-	switch {
-	case rule.Domain == domain.DomainAll:
+	if rule.Domain == domain.DomainAll {
 		perm.AllNamespaces = true
-	case strings.HasPrefix(rule.Domain, domain.NamespaceResourcePrefix):
-		perm.Namespace = strings.TrimPrefix(rule.Domain, domain.NamespaceResourcePrefix)
-		if perm.Namespace == "" {
-			return RolePermission{}, false
-		}
-	default:
+
+		return perm, true
+	}
+
+	ns, ok := domain.NamespaceFromResource(rule.Domain)
+	if !ok {
 		return RolePermission{}, false
 	}
+
+	perm.Namespace = ns
 
 	return perm, true
 }

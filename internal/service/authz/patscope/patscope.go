@@ -22,8 +22,9 @@ import (
 
 //go:generate mockgen -destination=mocks/patscope_mock.go -package=patscope_mock -source=patscope.go
 
-// permissions answers what the owner may do with namespaces. It must never
-// skip checks: a PAT is only ever admitted with client authentication on.
+// permissions answers what the owner may do: on namespaces, and whether they
+// hold a given permission outright (the superadmin rule). It must never skip
+// checks: a PAT is only ever admitted with client authentication on.
 type permissions interface {
 	Has(principal string, perm domain.Permission) bool
 	HasNamespace(actor, name string, action domain.Action) bool
@@ -152,8 +153,7 @@ func (a *Authorizer) requireSuperadmin(grant *domain.PATGrant) error {
 		return forbidden("requires a personal access token whose scope does not narrow namespaces")
 	}
 
-	superadmin := domain.Permission{Object: domain.ObjectAll, Action: domain.ActionAll, Domain: domain.DomainAll}
-	if !a.perms.Has(grant.OwnerID, superadmin) {
+	if !a.perms.Has(grant.OwnerID, domain.SuperAdminPermission()) {
 		return forbidden("requires a superadmin owner")
 	}
 
