@@ -91,7 +91,8 @@ can write to at least one namespace the PAT reaches. Lease and cluster queries
 `member list`) are open to any PAT. `endpoint hashkv`, `user list`/`user get`,
 `role list`/`role get` (and `Snapshot`, once served) need a
 [superadmin-capable](../reference/etcd-compatibility.md#superadmin-capable-credentials)
-PAT: its owner is a superadmin and its scope does not narrow namespaces.
+PAT: its owner holds every permission (`*`, `*`, `*` — as members of
+`superadmin` do) and its scope does not narrow namespaces.
 
 A revoked PAT or a deactivated owner is refused on the next call or stream.
 A `watch` or lease keep-alive stream that is already open keeps running until
