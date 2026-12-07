@@ -343,6 +343,20 @@ func (mr *MockkvRepoMockRecorder) RangeQuery(ctx, kr, limit, revision, keysOnly 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RangeQuery", reflect.TypeOf((*MockkvRepo)(nil).RangeQuery), ctx, kr, limit, revision, keysOnly)
 }
 
+// WalkKVs mocks base method.
+func (m *MockkvRepo) WalkKVs(ctx context.Context, visit func(*domain.KVPair) error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WalkKVs", ctx, visit)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// WalkKVs indicates an expected call of WalkKVs.
+func (mr *MockkvRepoMockRecorder) WalkKVs(ctx, visit any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WalkKVs", reflect.TypeOf((*MockkvRepo)(nil).WalkKVs), ctx, visit)
+}
+
 // MockleaseIndex is a mock of leaseIndex interface.
 type MockleaseIndex struct {
 	ctrl     *gomock.Controller

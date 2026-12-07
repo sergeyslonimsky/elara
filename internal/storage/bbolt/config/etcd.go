@@ -109,6 +109,49 @@ func (r *Repository) RangeQuery(
 	return results, more, nil
 }
 
+// WalkKVs calls visit with every key-value pair of the current revision, in
+// etcd key order — the pairs RangeQuery answers for the whole key space —
+// without collecting them, so the key space is never held in memory at once.
+// The pair, Value included, is valid only during the call: Value points into
+// the database and must be copied to be kept. An error from visit stops the
+// walk and is returned.
+func (r *Repository) WalkKVs(ctx context.Context, visit func(kv *domain.KVPair) error) error {
+	all, err := domain.NewKeyRange(nil, nil)
+	if err != nil {
+		return fmt.Errorf("walk kvs: %w", err)
+	}
+
+	err = r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+		q := r.dbm.GetQuerier(ctx)
+		content := q.Bucket(bucketContent)
+		codec := bbolt.JSONCodec[internal.ConfigMeta]{}
+
+		return walkRange(q.Bucket(bucketMeta).Cursor(), all, func(k, v []byte, ref domain.KeyRef) (bool, error) {
+			var m internal.ConfigMeta
+			if err := codec.Unmarshal(v, &m); err != nil {
+				return true, fmt.Errorf("unmarshal meta: %w", err)
+			}
+
+			err := visit(&domain.KVPair{
+				Namespace:      ref.Namespace,
+				Path:           ref.Path,
+				Value:          content.Get(k),
+				CreateRevision: m.CreateRevision,
+				ModRevision:    m.Revision,
+				Version:        m.Version,
+				Lease:          m.Lease,
+			})
+
+			return err != nil, err
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("walk kvs: %w", err)
+	}
+
+	return nil
+}
+
 // readKVValue resolves the value for a KV pair, optionally performing a
 // point-in-time historical lookup. Returns (value, modRevision, ok). When ok
 // is false the key did not exist at the requested revision and the caller

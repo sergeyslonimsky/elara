@@ -19,7 +19,8 @@ import (
 // one with domain.ErrFutureRevision.
 //
 // The revision and the keys are read from one snapshot, so a concurrent write
-// can never land between them.
+// can never land between them. The keys are streamed into the hash, never
+// collected, so hashing a large store does not hold it in memory.
 func (s *Service) HashKV(ctx context.Context, revision int64) (KVHash, error) {
 	var out KVHash
 
@@ -36,17 +37,18 @@ func (s *Service) HashKV(ctx context.Context, revision int64) (KVHash, error) {
 			return fmt.Errorf("revision %d, current %d: %w", revision, current, domain.ErrRevisionUnavailable)
 		}
 
-		all, err := domain.NewKeyRange(nil, nil)
+		h := crc32.New(crc32.MakeTable(crc32.Castagnoli))
+
+		err = s.kv.WalkKVs(ctx, func(kv *domain.KVPair) error {
+			writeKV(h, kv)
+
+			return nil
+		})
 		if err != nil {
-			return fmt.Errorf("full key range: %w", err)
+			return fmt.Errorf("walk: %w", err)
 		}
 
-		kvs, _, err := s.kv.RangeQuery(ctx, all, 0, 0, false)
-		if err != nil {
-			return fmt.Errorf("range: %w", err)
-		}
-
-		out = KVHash{Hash: hashKVs(kvs), Revision: current}
+		out = KVHash{Hash: h.Sum32(), Revision: current}
 
 		return nil
 	})
@@ -57,21 +59,16 @@ func (s *Service) HashKV(ctx context.Context, revision int64) (KVHash, error) {
 	return out, nil
 }
 
-// hashKVs feeds every pair into one CRC. Variable-length fields are
-// length-prefixed, so no two different key spaces produce the same input.
-func hashKVs(kvs []*domain.KVPair) uint32 {
-	h := crc32.New(crc32.MakeTable(crc32.Castagnoli))
-
-	for _, kv := range kvs {
-		writeBytes(h, domain.EncodeKey(domain.KeyRef{Namespace: kv.Namespace, Path: kv.Path}))
-		writeBytes(h, kv.Value)
-		writeInt(h, kv.CreateRevision)
-		writeInt(h, kv.ModRevision)
-		writeInt(h, kv.Version)
-		writeInt(h, kv.Lease)
-	}
-
-	return h.Sum32()
+// writeKV feeds one pair into the CRC; pairs are fed in etcd key order.
+// Variable-length fields are length-prefixed, so no two different key spaces
+// produce the same input.
+func writeKV(h hash.Hash32, kv *domain.KVPair) {
+	writeBytes(h, domain.EncodeKey(domain.KeyRef{Namespace: kv.Namespace, Path: kv.Path}))
+	writeBytes(h, kv.Value)
+	writeInt(h, kv.CreateRevision)
+	writeInt(h, kv.ModRevision)
+	writeInt(h, kv.Version)
+	writeInt(h, kv.Lease)
 }
 
 func writeBytes(h hash.Hash32, b []byte) {

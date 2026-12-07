@@ -61,6 +61,7 @@ type (
 			limit, revision int64,
 			keysOnly bool,
 		) ([]*domain.KVPair, bool, error)
+		WalkKVs(ctx context.Context, visit func(kv *domain.KVPair) error) error
 		PutKey(
 			ctx context.Context,
 			namespace, path string,

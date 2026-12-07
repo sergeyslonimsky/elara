@@ -10,7 +10,6 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
-	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	"github.com/sergeyslonimsky/elara/internal/usecase/config"
 )
 
@@ -32,12 +31,26 @@ func inReadTx(ctx context.Context, m mocks) context.Context {
 	return txCtx
 }
 
+// walking answers a WalkKVs call by visiting kvs in order, stopping at the
+// first visit error the way the repository does.
+func walking(kvs []*domain.KVPair) func(context.Context, func(*domain.KVPair) error) error {
+	return func(_ context.Context, visit func(*domain.KVPair) error) error {
+		for _, kv := range kvs {
+			if err := visit(kv); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+}
+
 // expectStore answers one HashKV read: the current revision, then the whole
 // key space, both from inside the read transaction.
 func expectStore(ctx context.Context, m mocks, current int64, kvs []*domain.KVPair) {
 	txCtx := inReadTx(ctx, m)
 	m.kv.EXPECT().CurrentRevisionValue(txCtx).Return(current, nil)
-	m.kv.EXPECT().RangeQuery(txCtx, domaintest.FullKeyRange(), int64(0), int64(0), false).Return(kvs, false, nil)
+	m.kv.EXPECT().WalkKVs(txCtx, gomock.Any()).DoAndReturn(walking(kvs))
 }
 
 func TestService_HashKV(t *testing.T) {
@@ -66,6 +79,30 @@ func TestService_HashKV(t *testing.T) {
 				expectStore(ctx, m, 7, nil)
 			},
 			want: config.KVHash{Hash: 0, Revision: 7},
+		},
+		{
+			// Pins the hash input byte for byte: the value was computed by
+			// the earlier RangeQuery-based implementation, so streaming the
+			// keys must not change what a store hashes to.
+			name:     "golden hash of a fixed key space",
+			revision: 0,
+			mockFunc: func(ctx context.Context, m mocks) {
+				expectStore(ctx, m, 5, []*domain.KVPair{
+					{
+						Namespace: "dev", Path: "/empty", Value: nil,
+						CreateRevision: 5, ModRevision: 5, Version: 1,
+					},
+					{
+						Namespace: "prod", Path: "/a", Value: []byte("one"),
+						CreateRevision: 2, ModRevision: 3, Version: 2,
+					},
+					{
+						Namespace: "prod", Path: "/b", Value: []byte("two"),
+						CreateRevision: 4, ModRevision: 4, Version: 1, Lease: 9,
+					},
+				})
+			},
+			want: config.KVHash{Hash: 0xbb92ffae, Revision: 5},
 		},
 		{
 			name:     "a future revision is refused before the keys are read",
@@ -113,16 +150,14 @@ func TestService_HashKV(t *testing.T) {
 			wantErr: "hash kv: current revision: disk",
 		},
 		{
-			name:     "range failure",
+			name:     "walk failure",
 			revision: 0,
 			mockFunc: func(ctx context.Context, m mocks) {
 				txCtx := inReadTx(ctx, m)
 				m.kv.EXPECT().CurrentRevisionValue(txCtx).Return(int64(7), nil)
-				m.kv.EXPECT().
-					RangeQuery(txCtx, domaintest.FullKeyRange(), int64(0), int64(0), false).
-					Return(nil, false, errors.New("disk"))
+				m.kv.EXPECT().WalkKVs(txCtx, gomock.Any()).Return(errors.New("disk"))
 			},
-			wantErr: "hash kv: range: disk",
+			wantErr: "hash kv: walk: disk",
 		},
 		{
 			name:     "read transaction failure",
@@ -226,12 +261,8 @@ func TestService_HashKV_Content(t *testing.T) {
 			)
 			m.kv.EXPECT().CurrentRevisionValue(ctx).Return(int64(4), nil).Times(2)
 			gomock.InOrder(
-				m.kv.EXPECT().
-					RangeQuery(ctx, domaintest.FullKeyRange(), int64(0), int64(0), false).
-					Return(base(unchanged), false, nil),
-				m.kv.EXPECT().
-					RangeQuery(ctx, domaintest.FullKeyRange(), int64(0), int64(0), false).
-					Return(tt.other, false, nil),
+				m.kv.EXPECT().WalkKVs(ctx, gomock.Any()).DoAndReturn(walking(base(unchanged))),
+				m.kv.EXPECT().WalkKVs(ctx, gomock.Any()).DoAndReturn(walking(tt.other)),
 			)
 
 			want, err := svc.HashKV(ctx, 0)
