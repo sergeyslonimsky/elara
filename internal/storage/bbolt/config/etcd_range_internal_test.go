@@ -202,20 +202,28 @@ func TestRepository_RangeQuery_AtRevisionAroundNUL(t *testing.T) {
 			}
 
 			for _, keysOnly := range []bool{false, true} {
-				kvs, _, err := repo.RangeQuery(t.Context(), tt.kr, 0, tt.rev, keysOnly)
-				require.NoError(t, err)
-
-				got := make([]string, 0, len(kvs))
-				for _, kv := range kvs {
-					got = append(got, kv.Path)
-
-					if keysOnly {
-						assert.Nil(t, kv.Value, "keys-only read of %q carries no value", kv.Path)
-					}
-				}
-
-				assert.Equal(t, tt.want, got, "keysOnly=%v", keysOnly)
+				assert.Equal(t, tt.want, rangePathsAt(t, repo, tt.kr, tt.rev, keysOnly), "keysOnly=%v", keysOnly)
 			}
 		})
 	}
+}
+
+// rangePathsAt returns the paths a range read at rev lists, in order; a
+// keys-only read must carry no value.
+func rangePathsAt(t *testing.T, repo *Repository, kr domain.KeyRange, rev int64, keysOnly bool) []string {
+	t.Helper()
+
+	kvs, _, err := repo.RangeQuery(t.Context(), kr, 0, rev, keysOnly)
+	require.NoError(t, err)
+
+	paths := make([]string, 0, len(kvs))
+	for _, kv := range kvs {
+		paths = append(paths, kv.Path)
+
+		if keysOnly {
+			assert.Nil(t, kv.Value, "keys-only read of %q carries no value", kv.Path)
+		}
+	}
+
+	return paths
 }

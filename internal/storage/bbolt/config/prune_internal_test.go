@@ -88,10 +88,7 @@ func TestRepository_PruneHistory_MigratedStore(t *testing.T) {
 		records, err := repo.ListKeyRevisions(ctx, "ns", path)
 		require.NoError(t, err)
 
-		got := make([]int64, 0, len(records))
-		for _, rec := range records {
-			got = append(got, rec.Rev.Main)
-		}
+		got := recordMainsOf(records)
 
 		if want == nil {
 			assert.Empty(t, got, path)
@@ -105,40 +102,12 @@ func TestRepository_PruneHistory_MigratedStore(t *testing.T) {
 	page, err := repo.ListRevisionRecords(ctx, 0, 1000, false)
 	require.NoError(t, err)
 
-	changed := make([]int64, 0, len(page.Records))
-	for _, rec := range page.Records {
-		changed = append(changed, rec.Rev.Main)
-	}
+	assert.Equal(t, []int64{3, 8, 9, 10, 11}, recordMainsOf(page.Records))
 
-	assert.Equal(t, []int64{3, 8, 9, 10, 11}, changed)
-
-	var (
-		rawChangelog  int
-		staleHistory  [][]byte
-		historyCursor []byte
-	)
-
-	err = repo.dbm.WithReadTx(ctx, func(ctx context.Context) error {
-		q := repo.dbm.GetQuerier(ctx)
-
-		rawChangelog = countKeys(q.Bucket(bucketChangelog))
-
-		c := q.Bucket(bucketHistory).Cursor()
-		for k, _ := c.First(); k != nil; k, _ = c.Next() {
-			if parseRevision(k[len(k)-revisionSize:]) <= 10 {
-				staleHistory = append(staleHistory, append([]byte(nil), k...))
-			}
-		}
-
-		historyCursor = q.Bucket(bucketSys).Get([]byte(sysPruneHistoryCursorName))
-
-		return nil
-	})
-	require.NoError(t, err)
-
-	assert.Equal(t, 5, rawChangelog, "no legacy 8-byte or wide changelog key is left behind")
-	assert.Empty(t, staleHistory, "value-only history rows at or below the boundary are gone")
-	assert.Nil(t, historyCursor, "a finished history scan clears its cursor")
+	assert.Equal(t, 5, changelogKeyCount(t, repo), "no legacy 8-byte or wide changelog key is left behind")
+	assert.Empty(t, legacyHistoryKeysAtOrBelow(t, repo, 10),
+		"value-only history rows at or below the boundary are gone")
+	assert.Nil(t, sysRaw(t, repo, sysPruneHistoryCursorName), "a finished history scan clears its cursor")
 
 	for rev, want := range wantAt {
 		got, _, err := repo.RangeQuery(ctx, all, 0, rev, false)
@@ -165,6 +134,37 @@ func countKeys(b bbolt.Bucket) int {
 	}
 
 	return n
+}
+
+func changelogKeyCount(t *testing.T, repo *Repository) int {
+	t.Helper()
+
+	var n int
+
+	err := repo.dbm.WithReadTx(t.Context(), func(ctx context.Context) error {
+		n = countKeys(repo.dbm.GetQuerier(ctx).Bucket(bucketChangelog))
+
+		return nil
+	})
+	require.NoError(t, err)
+
+	return n
+}
+
+// legacyHistoryKeysAtOrBelow returns the value-only `history` keys whose
+// revision is at or below upTo.
+func legacyHistoryKeysAtOrBelow(t *testing.T, repo *Repository, upTo int64) [][]byte {
+	t.Helper()
+
+	var keys [][]byte
+
+	for _, k := range legacyHistoryKeys(t, repo) {
+		if parseRevision(k[len(k)-revisionSize:]) <= upTo {
+			keys = append(keys, k)
+		}
+	}
+
+	return keys
 }
 
 // TestRepository_PruneHistory_LegacyHistoryEmptied prunes a migrated store at

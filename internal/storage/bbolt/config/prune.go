@@ -179,7 +179,7 @@ func pruneChange(q bbolt.Querier, ch *prunedChange) error {
 	rev := parseChangelogKey(ch.key)
 	key := revisionRecordKey(ref.Namespace, ref.Path, rev)
 
-	if v := records.Get(key); v != nil {
+	if records.Get(key) != nil {
 		if err := pruneRecordsBefore(q, ref, rev); err != nil {
 			return err
 		}
