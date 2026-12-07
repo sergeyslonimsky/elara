@@ -87,10 +87,20 @@ func (s *Service) activeOwner(ctx context.Context, pat *domain.PAT) (*domain.Use
 // markUsed records the use when the throttle lets it through. A failure to
 // record is logged and does not fail the request: the audit trail lags, the
 // credential was valid.
+//
+// While one request of a PAT records its use, concurrent requests of the
+// same PAT skip recording instead of queueing a write transaction each: the
+// record in flight already covers them, and pats.MarkUsed re-checks the
+// throttle inside its transaction anyway.
 func (s *Service) markUsed(ctx context.Context, pat *domain.PAT, ip string) {
 	if !s.pats.UseDue(pat) {
 		return
 	}
+
+	if _, busy := s.recording.LoadOrStore(pat.ID, struct{}{}); busy {
+		return
+	}
+	defer s.recording.Delete(pat.ID)
 
 	err := s.txm.WithTx(ctx, func(ctx context.Context) error {
 		return s.pats.MarkUsed(ctx, pat.ID, ip)
