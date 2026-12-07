@@ -89,6 +89,20 @@ func (mr *MockpatServiceMockRecorder) ListByUser(ctx, userID any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByUser", reflect.TypeOf((*MockpatService)(nil).ListByUser), ctx, userID)
 }
 
+// MarkUsed mocks base method.
+func (m *MockpatService) MarkUsed(ctx context.Context, id, ip string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MarkUsed", ctx, id, ip)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// MarkUsed indicates an expected call of MarkUsed.
+func (mr *MockpatServiceMockRecorder) MarkUsed(ctx, id, ip any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkUsed", reflect.TypeOf((*MockpatService)(nil).MarkUsed), ctx, id, ip)
+}
+
 // Revoke mocks base method.
 func (m *MockpatService) Revoke(ctx context.Context, id string, params pats.RevokeParams) error {
 	m.ctrl.T.Helper()
@@ -101,6 +115,35 @@ func (m *MockpatService) Revoke(ctx context.Context, id string, params pats.Revo
 func (mr *MockpatServiceMockRecorder) Revoke(ctx, id, params any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Revoke", reflect.TypeOf((*MockpatService)(nil).Revoke), ctx, id, params)
+}
+
+// UseDue mocks base method.
+func (m *MockpatService) UseDue(pat *domain.PAT) bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UseDue", pat)
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// UseDue indicates an expected call of UseDue.
+func (mr *MockpatServiceMockRecorder) UseDue(pat any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UseDue", reflect.TypeOf((*MockpatService)(nil).UseDue), pat)
+}
+
+// Validate mocks base method.
+func (m *MockpatService) Validate(ctx context.Context, raw string) (*domain.PAT, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Validate", ctx, raw)
+	ret0, _ := ret[0].(*domain.PAT)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Validate indicates an expected call of Validate.
+func (mr *MockpatServiceMockRecorder) Validate(ctx, raw any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Validate", reflect.TypeOf((*MockpatService)(nil).Validate), ctx, raw)
 }
 
 // MockuserScope is a mock of userScope interface.

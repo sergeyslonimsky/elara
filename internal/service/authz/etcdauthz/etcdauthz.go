@@ -1,7 +1,8 @@
 // Package etcdauthz authorizes callers of the etcd-compatible gRPC API by
 // routing each principal to the rules of its kind. Kinds never share rules: a
-// service token is judged by its own grant (tokenscope), and the two kinds
-// that switch authorization off pass every check.
+// service token is judged by its own grant (tokenscope), a personal access
+// token by its owner's current rights narrowed by its scope (patscope), and
+// the two kinds that switch authorization off pass every check.
 //
 // Before routing, the dispatcher refuses what no rule set should ever be asked
 // about: an invalid key range and an action other than read or write. A rule
@@ -25,11 +26,14 @@ type authorizer interface {
 
 type Dispatcher struct {
 	tokens authorizer
+	pats   authorizer
 }
 
-// New returns a Dispatcher that judges service tokens with tokens.
-func New(tokens authorizer) *Dispatcher {
-	return &Dispatcher{tokens: tokens}
+// New returns a Dispatcher that judges service tokens with tokens and
+// personal access tokens with pats. A nil pats refuses every PAT principal,
+// which is what a server with personal access tokens switched off wants.
+func New(tokens, pats authorizer) *Dispatcher {
+	return &Dispatcher{tokens: tokens, pats: pats}
 }
 
 func (d *Dispatcher) AuthorizeRange(
@@ -79,6 +83,12 @@ func (d *Dispatcher) route(principal *domain.Principal) (authorizer, error) {
 	switch principal.Kind {
 	case domain.PrincipalServiceToken:
 		return d.tokens, nil
+	case domain.PrincipalPAT:
+		if d.pats == nil {
+			return nil, fmt.Errorf("%w: personal access tokens are disabled", domain.ErrForbidden)
+		}
+
+		return d.pats, nil
 	case domain.PrincipalBypass, domain.PrincipalAuthDisabled:
 		return allowAll{}, nil
 	default:

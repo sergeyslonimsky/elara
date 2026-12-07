@@ -41,3 +41,10 @@ func (s *Service) MarkUsed(ctx context.Context, id, ip string) error {
 
 	return nil
 }
+
+// UseDue reports whether MarkUsed would record a use of pat now, so that a
+// caller can skip opening a write transaction for the uses the throttle drops.
+// MarkUsed re-checks inside the transaction; this is only the cheap pre-check.
+func (s *Service) UseDue(pat *domain.PAT) bool {
+	return pat.LastUsedAt == nil || s.clock.Now().Sub(*pat.LastUsedAt) >= usedThrottle
+}

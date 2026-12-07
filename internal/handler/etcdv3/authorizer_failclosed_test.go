@@ -27,7 +27,7 @@ func TestAuthorizerSeam_ProductionAuthorizerRefusesMissingPrincipal(t *testing.T
 	t.Parallel()
 
 	uc := newFakeKVUsecase()
-	s := etcdv3.NewKVServer(uc, etcdauthz.New(tokenscope.New()))
+	s := etcdv3.NewKVServer(uc, etcdauthz.New(tokenscope.New(), nil))
 
 	_, err := s.Put(t.Context(), &etcdserverpb.PutRequest{Key: []byte("/ns/k"), Value: []byte("v")})
 	require.ErrorIs(t, err, rpctypes.ErrGRPCUserEmpty)

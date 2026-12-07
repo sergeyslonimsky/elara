@@ -16,7 +16,7 @@ import (
 // principal plumbing. Failing closed on a missing principal is covered by the
 // dispatcher's own tests and by the seam tests.
 func testAuthz() etcdv3.Authorizer {
-	return authDisabledByDefault{next: etcdauthz.New(tokenscope.New())}
+	return authDisabledByDefault{next: etcdauthz.New(tokenscope.New(), nil)}
 }
 
 type authDisabledByDefault struct {

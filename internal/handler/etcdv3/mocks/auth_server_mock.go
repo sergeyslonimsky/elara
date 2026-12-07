@@ -55,3 +55,42 @@ func (mr *MocktokenAuthenticatorMockRecorder) Authenticate(ctx, username, passwo
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Authenticate", reflect.TypeOf((*MocktokenAuthenticator)(nil).Authenticate), ctx, username, password)
 }
+
+// MockpatLogin is a mock of patLogin interface.
+type MockpatLogin struct {
+	ctrl     *gomock.Controller
+	recorder *MockpatLoginMockRecorder
+	isgomock struct{}
+}
+
+// MockpatLoginMockRecorder is the mock recorder for MockpatLogin.
+type MockpatLoginMockRecorder struct {
+	mock *MockpatLogin
+}
+
+// NewMockpatLogin creates a new mock instance.
+func NewMockpatLogin(ctrl *gomock.Controller) *MockpatLogin {
+	mock := &MockpatLogin{ctrl: ctrl}
+	mock.recorder = &MockpatLoginMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockpatLogin) EXPECT() *MockpatLoginMockRecorder {
+	return m.recorder
+}
+
+// Login mocks base method.
+func (m *MockpatLogin) Login(ctx context.Context, name, secret, ip string) (*domain.Principal, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Login", ctx, name, secret, ip)
+	ret0, _ := ret[0].(*domain.Principal)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Login indicates an expected call of Login.
+func (mr *MockpatLoginMockRecorder) Login(ctx, name, secret, ip any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Login", reflect.TypeOf((*MockpatLogin)(nil).Login), ctx, name, secret, ip)
+}

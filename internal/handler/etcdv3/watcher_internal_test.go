@@ -35,7 +35,7 @@ func makeWatcherWithPrincipal(t *testing.T, key, rangeEnd []byte, principal *dom
 		t.Fatalf("invalid key/rangeEnd: %q / %q", key, rangeEnd)
 	}
 
-	s := &WatchServer{authz: etcdauthz.New(tokenscope.New())}
+	s := &WatchServer{authz: etcdauthz.New(tokenscope.New(), nil)}
 
 	return &watcher{keys: keys, readable: s.readScope(authctx.WithPrincipal(t.Context(), principal))}
 }

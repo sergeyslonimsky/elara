@@ -17,7 +17,7 @@ import (
 
 // prodAuthz is the authorizer production wires in.
 func prodAuthz() Authorizer {
-	return etcdauthz.New(tokenscope.New())
+	return etcdauthz.New(tokenscope.New(), nil)
 }
 
 // authDisabledCtx is a request context as the interceptor leaves it with
@@ -38,7 +38,7 @@ func tokenPrincipal(role domain.Role, namespaces ...string) *domain.Principal {
 func TestKVServer_CheckAccess_ServiceToken(t *testing.T) {
 	t.Parallel()
 
-	s := &KVServer{authz: etcdauthz.New(tokenscope.New())}
+	s := &KVServer{authz: etcdauthz.New(tokenscope.New(), nil)}
 
 	tests := []struct {
 		name      string
