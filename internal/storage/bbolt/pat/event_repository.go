@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
@@ -40,7 +42,9 @@ func (r *EventRepository) Append(ctx context.Context, e *domain.PATEvent) error 
 	return nil
 }
 
-// ListByPAT returns every event of the PAT patID.
+// ListByPAT returns every event of the PAT patID, oldest first. Index keys
+// end in a random event ID, so key order says nothing about time; events with
+// equal timestamps are ordered by ID to stay deterministic.
 func (r *EventRepository) ListByPAT(ctx context.Context, patID string) ([]*domain.PATEvent, error) {
 	q := r.dbm.GetQuerier(ctx)
 
@@ -63,6 +67,14 @@ func (r *EventRepository) ListByPAT(ctx context.Context, patID string) ([]*domai
 
 		events = append(events, internal.PATEventMetaToDomain(m))
 	}
+
+	slices.SortFunc(events, func(a, b *domain.PATEvent) int {
+		if c := a.Timestamp.Compare(b.Timestamp); c != 0 {
+			return c
+		}
+
+		return strings.Compare(a.ID, b.ID)
+	})
 
 	return events, nil
 }
