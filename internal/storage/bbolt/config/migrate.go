@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
@@ -192,6 +193,10 @@ func seedRevisionRecords(q bbolt.Querier) (int, error) {
 			return putUnrecorded(unrecorded, rec)
 		}
 
+		if err := markNULPath(q, rec.Key); err != nil {
+			return err
+		}
+
 		if _, ok := firstRecordMain(records.Cursor(), historyPrefix(rec.Key.Namespace, rec.Key.Path)); ok {
 			return nil
 		}
@@ -252,6 +257,10 @@ func reseedStaleRecords(q bbolt.Querier) (int, error) {
 	err := walkMeta(q, func(want domain.RevisionRecord) error {
 		if !fitsRecordKey(want.Key) {
 			return putUnrecorded(unrecorded, want)
+		}
+
+		if err := markNULPath(q, want.Key); err != nil {
+			return err
 		}
 
 		newest, err := newestRecord(records.Cursor(), want.Key)
@@ -366,6 +375,21 @@ func putSeededRecord(records bbolt.Bucket, rec domain.RevisionRecord) error {
 // seeds every key written before NUL was refused.
 func fitsRecordKey(ref domain.KeyRef) bool {
 	return recordKeySize(ref) <= maxBoltKeySize
+}
+
+// markNULPath sets sysKVNULPathsName when ref's path holds NUL, before ref
+// gets records. Seeding visits every live key, so a key that already has
+// records from an earlier run is flagged too.
+func markNULPath(q bbolt.Querier, ref domain.KeyRef) error {
+	if strings.IndexByte(ref.Path, keySep) < 0 {
+		return nil
+	}
+
+	if err := q.Bucket(bucketSys).Put([]byte(sysKVNULPathsName), []byte{1}); err != nil {
+		return fmt.Errorf("put NUL path flag: %w", err)
+	}
+
+	return nil
 }
 
 // newestRecord returns ref's newest record, nil when it has none.

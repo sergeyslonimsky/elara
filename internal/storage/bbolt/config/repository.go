@@ -50,7 +50,13 @@ const (
 	sysRevisionKeyName         = "revision"
 	sysCompactRevisionKeyName  = "compact_revision"
 	sysKVRevisionsMigratedName = "kv_revisions_migrated"
-	sysLockSeqKeyName          = "lock_event_seq"
+	// sysKVNULPathsName is set once kv_revisions holds records of a path with
+	// NUL, which only a key written before NUL was refused can have; see
+	// revisionKeyCursor. It is never cleared: proving that no such record is
+	// left would take a scan of the bucket, and a store keeps the records of a
+	// deleted key until pruning reaches them.
+	sysKVNULPathsName = "kv_nul_paths"
+	sysLockSeqKeyName = "lock_event_seq"
 )
 
 // Repository stores and retrieves configs in bbolt.
