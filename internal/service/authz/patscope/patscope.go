@@ -89,8 +89,9 @@ func (a *Authorizer) AuthorizeRange(
 // AuthorizeOperation reports whether principal may run an RPC that carries no
 // key range. Leases are granted, renewed and revoked only through a scope that
 // allows writes, by an owner who can write to a namespace the scope reaches;
-// the read-only cluster RPCs are open to any PAT; a snapshot is refused until
-// the superadmin-capable rule exists.
+// compaction is a write in etcd, so a read-only scope refuses it; the
+// read-only cluster RPCs are open to any PAT; a snapshot is refused until the
+// superadmin-capable rule exists.
 func (a *Authorizer) AuthorizeOperation(
 	_ context.Context,
 	principal *domain.Principal,
@@ -112,9 +113,14 @@ func (a *Authorizer) AuthorizeOperation(
 		}
 
 		return nil
+	case domain.EtcdOpCompact:
+		if !grant.Scope.AllowsAction(domain.ActionWrite) {
+			return forbidden("compaction requires a scope that allows writes")
+		}
+
+		return nil
 	case domain.EtcdOpLeaseTimeToLive,
 		domain.EtcdOpLeaseList,
-		domain.EtcdOpCompact,
 		domain.EtcdOpMaintenanceStatus,
 		domain.EtcdOpMaintenanceAlarm,
 		domain.EtcdOpMemberList:
