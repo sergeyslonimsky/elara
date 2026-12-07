@@ -116,7 +116,7 @@ reads and watches below it fail with `ErrCompacted`.
 
 | Env Var | Config Key | Default | Description |
 |---|---|---|---|
-| `HISTORY_RETAINREVISIONS` | `history.retainRevisions` | `0` (keep everything) | Keep only the newest N revisions, like etcd's `--auto-compaction-mode=revision`. Reads and watches below `current − N` fail with `ErrCompacted`, and the Web UI history lists only the versions inside the window. Negative values are treated as `0`. |
+| `HISTORY_RETAINREVISIONS` | `history.retainRevisions` | `0` (keep everything) | Keep only the newest N revisions, like etcd's `--auto-compaction-mode=revision`. Reads and watches below `current − N` fail with `ErrCompacted`, and the Web UI history lists the versions inside the window plus, for a key last changed before it, the version it held at the window's start — the one reads at the compaction revision return. Negative values are treated as `0`. |
 | `HISTORY_PRUNE_INTERVAL` | `history.prune.interval` | `5m` | How often the retention window is applied. Values `<= 0` fall back to the default. |
 | `HISTORY_PRUNE_BATCH` | `history.prune.batch` | `1000` | Changes discarded per write transaction, so pruning a large backlog never holds the single database writer for long. Values `<= 0` fall back to the default. |
 
