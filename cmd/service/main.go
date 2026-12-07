@@ -257,9 +257,6 @@ func bootstrap(ctx context.Context, svc *service.Managers, cfg config.Config) er
 	return seedDemo(ctx, svc, cfg)
 }
 
-// seedDemo populates sample data when DEMO_MODE is set. It is a no-op for a
-// normal deployment. Idempotent for persistent data; simulated clients are
-// re-injected on every startup because the monitor is in-memory.
 // upgradeRevisionRecords migrates a store written before revision records to
 // them, and repairs them after a rollback to a release without them wrote to
 // the store. Both are idempotent, and cheap when there is nothing to do.
@@ -302,6 +299,9 @@ func upgradeRevisionRecords(ctx context.Context, svc *service.Managers) error {
 	return nil
 }
 
+// seedDemo populates sample data when DEMO_MODE is set. It is a no-op for a
+// normal deployment. Idempotent for persistent data; simulated clients are
+// re-injected on every startup because the monitor is in-memory.
 func seedDemo(ctx context.Context, svc *service.Managers, cfg config.Config) error {
 	if !cfg.Demo.Enabled {
 		return nil
