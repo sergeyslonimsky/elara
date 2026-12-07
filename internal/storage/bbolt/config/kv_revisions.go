@@ -76,10 +76,15 @@ func (r *Repository) RevisionBounds(ctx context.Context) (domain.RevisionBounds,
 // point lookup of that key's record. A change older than revision records —
 // only possible at the compacted revision, where the migration left the store
 // — is rebuilt from its changelog entry and the value-only history.
+//
+// withPrev also fills page.Prev (see domain.RevisionPage), following each
+// record's PrevRev link: one point lookup per change, more only when its key
+// changed earlier in the same revision.
 func (r *Repository) ListRevisionRecords(
 	ctx context.Context,
 	sinceRevision int64,
 	limit int,
+	withPrev bool,
 ) (domain.RevisionPage, error) {
 	var page domain.RevisionPage
 
@@ -88,7 +93,15 @@ func (r *Repository) ListRevisionRecords(
 		page.Bounds = readRevisionBounds(q)
 
 		records, err := listRevisionRecords(q, sinceRevision, limit)
+		if err != nil {
+			return err
+		}
+
 		page.Records = records
+
+		if withPrev {
+			page.Prev, err = prevRecords(q.Bucket(bucketKVRevisions), records, page.Bounds.Compacted)
+		}
 
 		return err
 	})
@@ -316,4 +329,68 @@ func recordOfChange(
 	rec.Version = e.Version
 
 	return rec, nil
+}
+
+// prevRecords resolves the previous state of every change in records; see
+// domain.RevisionPage.Prev.
+func prevRecords(
+	bkt bbolt.Bucket,
+	records []*domain.RevisionRecord,
+	compacted int64,
+) (map[domain.Revision]*domain.RevisionRecord, error) {
+	prev := make(map[domain.Revision]*domain.RevisionRecord)
+
+	for _, rec := range records {
+		// etcd reads PrevKv with a range at the event's revision minus one,
+		// so it omits it for a create (a PUT at version 1) and when that
+		// revision lies below the compacted one.
+		if rec.Rev.Main <= compacted || (!rec.Deleted && rec.Version == 1) {
+			continue
+		}
+
+		p, found, err := prevRecordOf(bkt, rec)
+		if err != nil {
+			return nil, err
+		}
+
+		if found {
+			prev[rec.Rev] = p
+		}
+	}
+
+	return prev, nil
+}
+
+// prevRecordOf returns the live record rec's key held at main revision
+// rec.Rev.Main-1, the state etcd reads for an event's PrevKv; found is false
+// when the key did not exist then.
+//
+// The PrevRev chain is followed past records of the same main revision: a key
+// changed twice in one transaction reports the state before the transaction,
+// as etcd does. A missing link means history the store no longer holds, which
+// is reported as not found.
+func prevRecordOf(bkt bbolt.Bucket, rec *domain.RevisionRecord) (*domain.RevisionRecord, bool, error) {
+	prefix := historyPrefix(rec.Key.Namespace, rec.Key.Path)
+
+	for link := rec.PrevRev; link != (domain.Revision{}); {
+		key := revisionRecordKey(rec.Key.Namespace, rec.Key.Path, link)
+
+		v := bkt.Get(key)
+		if v == nil {
+			return nil, false, nil
+		}
+
+		p, err := decodeRevisionRecord(key, v, prefix, rec.Key.Namespace, rec.Key.Path)
+		if err != nil {
+			return nil, false, err
+		}
+
+		if p.Rev.Main < rec.Rev.Main {
+			return p, !p.Deleted, nil
+		}
+
+		link = p.PrevRev
+	}
+
+	return nil, false, nil
 }

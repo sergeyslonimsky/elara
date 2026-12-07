@@ -41,8 +41,16 @@ messages, each identified by a client-chosen `WatchId`.
   clientv3 reports as `rpctypes.ErrCompacted` on the watch channel. Other
   watches on the same stream are unaffected; a `StartRevision` equal to the
   compaction revision is served.
-- **`PrevKv`** — set the flag on `WatchCreateRequest` to have each event
-  include the value as it was *before* the write, not just the new value.
+- **`PrevKv`** — set the flag on `WatchCreateRequest` (`clientv3.WithPrevKV()`)
+  and a PUT over an existing key and every DELETE carry `PrevKv`: the key as it
+  was just before the event's revision — value, create and mod revision,
+  version, lease — as etcd sends it. A PUT that creates the key (including
+  re-creating it after a delete) carries none. Live events take it from the
+  write transaction itself; replayed events from the revision records. A
+  replayed event at the compaction revision carries none, since the state
+  before it is no longer held — etcd omits it in the same case. Writes made
+  through the Web UI / ConnectRPC API do not capture it yet: their events
+  reach etcd watchers without `PrevKv` while live, and with it when replayed.
 - **Event-type filters** — `NOPUT` / `NODELETE` in `WatchCreateRequest.filters`
   (`clientv3.WithFilterPut()` / `WithFilterDelete()`) drop events of that type
   server-side, both during history replay and in live delivery.

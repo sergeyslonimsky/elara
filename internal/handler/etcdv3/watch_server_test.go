@@ -130,13 +130,18 @@ func (s *fakeWatchStream) snapshotResps() []*etcdserverpb.WatchResponse {
 }
 
 // fakeWatchRepo implements WatchRepo backed by in-memory data. records are in
-// commit order; rev and compacted are the bounds every page reports.
+// commit order; rev and compacted are the bounds every page reports; prev is
+// the previous state of the changes, returned only when asked for.
 type fakeWatchRepo struct {
 	rev       int64
 	compacted int64
 	records   []*domain.RevisionRecord
+	prev      map[domain.Revision]*domain.RevisionRecord
 	listErr   error
 	revErr    error // returned by CurrentRevisionValue when set
+
+	mu        sync.Mutex
+	withPrevs []bool // the withPrev flag of every ListRevisionRecords call
 }
 
 func (r *fakeWatchRepo) CurrentRevisionValue(_ context.Context) (int64, error) {
@@ -148,12 +153,18 @@ func (r *fakeWatchRepo) CurrentRevisionValue(_ context.Context) (int64, error) {
 }
 
 // ListRevisionRecords mirrors the storage contract: records after main
-// revision since, up to limit, never splitting a main revision.
+// revision since, up to limit, never splitting a main revision, and with
+// withPrev the entries of prev for those records.
 func (r *fakeWatchRepo) ListRevisionRecords(
 	_ context.Context,
 	since int64,
 	limit int,
+	withPrev bool,
 ) (domain.RevisionPage, error) {
+	r.mu.Lock()
+	r.withPrevs = append(r.withPrevs, withPrev)
+	r.mu.Unlock()
+
 	if r.listErr != nil {
 		return domain.RevisionPage{}, r.listErr
 	}
@@ -171,9 +182,25 @@ func (r *fakeWatchRepo) ListRevisionRecords(
 		}
 
 		page.Records = append(page.Records, rec)
+
+		if p, ok := r.prev[rec.Rev]; ok && withPrev {
+			if page.Prev == nil {
+				page.Prev = map[domain.Revision]*domain.RevisionRecord{}
+			}
+
+			page.Prev[rec.Rev] = p
+		}
 	}
 
 	return page, nil
+}
+
+// listWithPrevs returns the withPrev flag of every ListRevisionRecords call.
+func (r *fakeWatchRepo) listWithPrevs() []bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]bool(nil), r.withPrevs...)
 }
 
 // fakeWatchPublisher is a controllable publisher for tests.

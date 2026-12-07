@@ -24,8 +24,14 @@ type WatchRepo interface {
 	CurrentRevisionValue(ctx context.Context) (int64, error)
 	// ListRevisionRecords returns the records of the changes after main
 	// revision sinceRevision in commit order, never splitting a revision,
-	// with the store's bounds read in the same transaction.
-	ListRevisionRecords(ctx context.Context, sinceRevision int64, limit int) (domain.RevisionPage, error)
+	// with the store's bounds read in the same transaction; withPrev also
+	// resolves each change's previous state.
+	ListRevisionRecords(
+		ctx context.Context,
+		sinceRevision int64,
+		limit int,
+		withPrev bool,
+	) (domain.RevisionPage, error)
 }
 
 // WatchPublisher is the pub/sub surface for realtime events. Each value
@@ -640,7 +646,7 @@ func (s *WatchServer) forwardBatch(
 		}
 
 		if matched {
-			events = append(events, eventToProto(ev))
+			events = append(events, eventToProto(ev, w.prevKv))
 		}
 	}
 
@@ -686,7 +692,7 @@ func (s *WatchServer) replayHistory(
 			return lastSent, fmt.Errorf("replay history: %w", err)
 		}
 
-		page, err := s.repo.ListRevisionRecords(ctx, since, batchSize)
+		page, err := s.repo.ListRevisionRecords(ctx, since, batchSize, w.prevKv)
 		if err != nil {
 			return lastSent, fmt.Errorf("list revision records for replay: %w", err)
 		}
@@ -698,35 +704,36 @@ func (s *WatchServer) replayHistory(
 			}
 		}
 
-		records := page.Records
-		if len(records) == 0 {
+		if len(page.Records) == 0 {
 			return lastSent, nil
 		}
 
-		newLastSent, err := s.replayRecords(ctx, w, records, lastSent, send)
+		newLastSent, err := s.replayPage(ctx, w, page, lastSent, send)
 		if err != nil {
 			return newLastSent, err
 		}
 
 		lastSent = newLastSent
-		since = records[len(records)-1].Rev.Main
+		since = page.Records[len(page.Records)-1].Rev.Main
 
-		if len(records) < batchSize {
+		if len(page.Records) < batchSize {
 			return lastSent, nil
 		}
 	}
 }
 
-// replayRecords replays one page of revision records, one response per main
+// replayPage replays one page of revision records, one response per main
 // revision. A page never splits a revision, so each run of equal main revision
 // here is a whole one. Returns the (possibly updated) lastSent revision.
-func (s *WatchServer) replayRecords(
+func (s *WatchServer) replayPage(
 	ctx context.Context,
 	w *watcher,
-	records []*domain.RevisionRecord,
+	page domain.RevisionPage,
 	lastSent int64,
 	send func(*etcdserverpb.WatchResponse) error,
 ) (int64, error) {
+	records := page.Records
+
 	for start := 0; start < len(records); {
 		if err := ctx.Err(); err != nil {
 			return lastSent, fmt.Errorf("replay records: %w", err)
@@ -737,7 +744,7 @@ func (s *WatchServer) replayRecords(
 			end++
 		}
 
-		newLastSent, err := replayRevision(w, records[start:end], lastSent, send)
+		newLastSent, err := replayRevision(w, records[start:end], page.Prev, lastSent, send)
 		if err != nil {
 			return lastSent, err
 		}
@@ -815,7 +822,10 @@ func commonPathPrefix(a, b string) string {
 	return a[:n]
 }
 
-func eventToProto(ev domain.WatchEvent) *mvccpb.Event {
+// eventToProto converts a live event. withPrev attaches the event's previous
+// pair as PrevKv; it is left out otherwise, so the value is not copied onto the
+// wire for a watch that did not ask for it.
+func eventToProto(ev domain.WatchEvent, withPrev bool) *mvccpb.Event {
 	key := domain.EncodeKey(domain.KeyRef{Namespace: ev.Namespace, Path: ev.Path})
 
 	kv := &mvccpb.KeyValue{
@@ -838,18 +848,26 @@ func eventToProto(ev domain.WatchEvent) *mvccpb.Event {
 		}
 	}
 
-	return &mvccpb.Event{
+	out := &mvccpb.Event{
 		Type: evType,
 		Kv:   kv,
 	}
+
+	if withPrev && ev.PrevKV != nil {
+		out.PrevKv = kvPairToProto(ev.PrevKV)
+	}
+
+	return out
 }
 
 // replayRevision sends the records of one main revision that match the
-// watcher in a single response, in the order the transaction made them.
-// Returns the (possibly updated) lastSent revision.
+// watcher in a single response, in the order the transaction made them, each
+// with its previous state from prev as PrevKv when it has one. Returns the
+// (possibly updated) lastSent revision.
 func replayRevision(
 	w *watcher,
 	records []*domain.RevisionRecord,
+	prev map[domain.Revision]*domain.RevisionRecord,
 	lastSent int64,
 	send func(*etcdserverpb.WatchResponse) error,
 ) (int64, error) {
@@ -862,7 +880,12 @@ func replayRevision(
 		}
 
 		if matched {
-			events = append(events, recordToEvent(rec))
+			ev := recordToEvent(rec)
+			if p, ok := prev[rec.Rev]; ok {
+				ev.PrevKv = recordKeyValue(p)
+			}
+
+			events = append(events, ev)
 		}
 	}
 
@@ -887,21 +910,26 @@ func replayRevision(
 // carrying the key exactly as the change left it, or a DELETE whose KeyValue
 // holds only the key and the deleting revision.
 func recordToEvent(rec *domain.RevisionRecord) *mvccpb.Event {
-	kv := &mvccpb.KeyValue{
-		Key:         domain.EncodeKey(rec.Key),
-		ModRevision: rec.Rev.Main,
-	}
-
 	if rec.Deleted {
-		return &mvccpb.Event{Type: mvccpb.DELETE, Kv: kv}
+		return &mvccpb.Event{Type: mvccpb.DELETE, Kv: &mvccpb.KeyValue{
+			Key:         domain.EncodeKey(rec.Key),
+			ModRevision: rec.Rev.Main,
+		}}
 	}
 
-	kv.Value = rec.Value
-	kv.CreateRevision = rec.CreateRev
-	kv.Version = rec.Version
-	kv.Lease = rec.Lease
+	return &mvccpb.Event{Type: mvccpb.PUT, Kv: recordKeyValue(rec)}
+}
 
-	return &mvccpb.Event{Type: mvccpb.PUT, Kv: kv}
+// recordKeyValue is the KeyValue of the live state record rec holds.
+func recordKeyValue(rec *domain.RevisionRecord) *mvccpb.KeyValue {
+	return &mvccpb.KeyValue{
+		Key:            domain.EncodeKey(rec.Key),
+		Value:          rec.Value,
+		CreateRevision: rec.CreateRev,
+		ModRevision:    rec.Rev.Main,
+		Version:        rec.Version,
+		Lease:          rec.Lease,
+	}
 }
 
 func revisionOfEvent(ev domain.WatchEvent) int64 {

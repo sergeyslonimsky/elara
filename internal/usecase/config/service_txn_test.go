@@ -528,7 +528,7 @@ func TestService_Txn_PublishesEachWriteOnceAfterTheOuterCommit(t *testing.T) {
 		PutKey(gomock.Any(), "prod", "/b.json", []byte("v"), gomock.Any()).
 		Return(&domain.KVPair{Namespace: "prod", Path: "/b.json", Value: []byte("old")}, int64(2), nil)
 	m.kv.EXPECT().
-		DeleteRangeKeys(gomock.Any(), prodKey("/c.json"), false).
+		DeleteRangeKeys(gomock.Any(), prodKey("/c.json"), true).
 		Return([]*domain.KVPair{{Namespace: "prod", Path: "/c.json"}}, int64(2), nil)
 	m.watcher.EXPECT().
 		NotifyBatch(gomock.Any(), gomock.Any()).

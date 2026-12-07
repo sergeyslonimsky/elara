@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 )
 
 // TestRepository_ListRevisionRecords_LegacyChanges lists a store migrated from
@@ -48,7 +49,7 @@ func TestRepository_ListRevisionRecords_LegacyChanges(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			page, err := repo.ListRevisionRecords(t.Context(), tt.since, 100)
+			page, err := repo.ListRevisionRecords(t.Context(), tt.since, 100, false)
 			require.NoError(t, err)
 			assert.Equal(t, domain.RevisionPage{
 				Bounds:  domain.RevisionBounds{Current: 6, Compacted: 6},
@@ -56,4 +57,48 @@ func TestRepository_ListRevisionRecords_LegacyChanges(t *testing.T) {
 			}, page)
 		})
 	}
+}
+
+// TestRepository_ListRevisionRecords_WithPrevAfterMigration resolves previous
+// states on a migrated store: nothing at or below the compacted revision, and
+// the seeded record for the first change of a key after it.
+func TestRepository_ListRevisionRecords_WithPrevAfterMigration(t *testing.T) {
+	t.Parallel()
+
+	repo := newPreRecordRepo(t)
+	ctx := t.Context()
+
+	_, err := repo.MigrateRevisionRecords(ctx)
+	require.NoError(t, err)
+
+	_, r7, err := repo.PutKey(ctx, "ns", "/a", []byte("a7"), domain.LeaseAssignment{})
+	require.NoError(t, err)
+	_, r8, err := repo.DeleteRangeKeys(
+		ctx,
+		domaintest.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/b"}),
+		false,
+	)
+	require.NoError(t, err)
+
+	page, err := repo.ListRevisionRecords(ctx, 0, 100, true)
+	require.NoError(t, err)
+	require.Len(t, page.Records, 8, "six legacy changes and two new ones")
+
+	assert.Equal(t, map[domain.Revision]*domain.RevisionRecord{
+		{Main: r7}: {
+			Key:       domain.KeyRef{Namespace: "ns", Path: "/a"},
+			Rev:       domain.Revision{Main: 6},
+			Value:     []byte("a6"),
+			Version:   3,
+			CreateRev: 2,
+			Lease:     9,
+		},
+		{Main: r8}: {
+			Key:       domain.KeyRef{Namespace: "ns", Path: "/b"},
+			Rev:       domain.Revision{Main: 3},
+			Value:     []byte("b3"),
+			Version:   1,
+			CreateRev: 3,
+		},
+	}, page.Prev)
 }

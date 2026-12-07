@@ -220,7 +220,7 @@ func TestRepository_ListRevisionRecords(t *testing.T) {
 			bounds, err := repo.RevisionBounds(t.Context())
 			require.NoError(t, err)
 
-			got, err := repo.ListRevisionRecords(t.Context(), since, 100)
+			got, err := repo.ListRevisionRecords(t.Context(), since, 100, false)
 			require.NoError(t, err)
 			assert.Equal(t, domain.RevisionPage{Bounds: bounds, Records: want}, got)
 		})
@@ -298,7 +298,7 @@ func TestRepository_ListRevisionRecords_LimitKeepsRevisionWhole(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			page, err := repo.ListRevisionRecords(t.Context(), tt.since, tt.limit)
+			page, err := repo.ListRevisionRecords(t.Context(), tt.since, tt.limit, false)
 			require.NoError(t, err)
 
 			got := make([]domain.Revision, 0, len(page.Records))
@@ -318,7 +318,7 @@ func TestRepository_ListRevisionRecords_Bounds(t *testing.T) {
 	repo, nsr, _ := newRepo(t)
 	ctx := t.Context()
 
-	empty, err := repo.ListRevisionRecords(ctx, 0, 10)
+	empty, err := repo.ListRevisionRecords(ctx, 0, 10, false)
 	require.NoError(t, err)
 	assert.Equal(t, domain.RevisionPage{}, empty, "a fresh store has no history and no bounds")
 
@@ -337,7 +337,7 @@ func TestRepository_ListRevisionRecords_Bounds(t *testing.T) {
 	_, r3, err := repo.PutKey(ctx, "ns", "/a", []byte("v3"), domain.LeaseAssignment{})
 	require.NoError(t, err)
 
-	page, err := repo.ListRevisionRecords(ctx, r2, 10)
+	page, err := repo.ListRevisionRecords(ctx, r2, 10, false)
 	require.NoError(t, err)
 
 	ref := domain.KeyRef{Namespace: "ns", Path: "/a"}

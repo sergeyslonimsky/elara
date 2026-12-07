@@ -48,7 +48,14 @@ type RevisionBounds struct {
 // revision, then by the order the transaction made its changes — together
 // with the bounds the store had when the page was read. A page never splits a
 // main revision.
+//
+// Prev, when requested, holds the state each change's key had before the
+// change's main revision — what etcd sends as an event's PrevKv — keyed by the
+// change's revision. A change has no entry when it created its key, when the
+// key did not exist before its revision, or when that state lies below the
+// compacted revision.
 type RevisionPage struct {
 	Bounds  RevisionBounds
 	Records []*RevisionRecord
+	Prev    map[Revision]*RevisionRecord
 }

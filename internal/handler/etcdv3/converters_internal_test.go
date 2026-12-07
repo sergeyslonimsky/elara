@@ -146,7 +146,7 @@ func TestEventToProto_Put(t *testing.T) {
 		Config:    cfg,
 	}
 
-	got := eventToProto(ev)
+	got := eventToProto(ev, false)
 
 	assert.Equal(t, mvccpb.PUT, got.GetType())
 	assert.Equal(t, []byte("/default/foo.json"), got.GetKv().GetKey())
@@ -168,7 +168,7 @@ func TestEventToProto_Delete_CarriesRevision(t *testing.T) {
 		Revision:  7,
 	}
 
-	got := eventToProto(ev)
+	got := eventToProto(ev, false)
 
 	assert.Equal(t, mvccpb.DELETE, got.GetType())
 	assert.Equal(t, []byte("/default/foo.json"), got.GetKv().GetKey())
@@ -191,10 +191,91 @@ func TestEventToProto_PutWithNilConfig(t *testing.T) {
 		Config:    nil,
 	}
 
-	got := eventToProto(ev)
+	got := eventToProto(ev, false)
 	assert.Equal(t, mvccpb.PUT, got.GetType())
 	assert.Equal(t, []byte("/ns/x"), got.GetKv().GetKey())
 	assert.Equal(t, int64(9), got.GetKv().GetModRevision())
+}
+
+func TestEventToProto_PrevKV(t *testing.T) {
+	t.Parallel()
+
+	prev := &domain.KVPair{
+		Namespace:      "ns",
+		Path:           "/k",
+		Value:          []byte("old"),
+		CreateRevision: 2,
+		ModRevision:    4,
+		Version:        3,
+		Lease:          0x77,
+	}
+	wantPrev := &mvccpb.KeyValue{
+		Key:            []byte("/ns/k"),
+		Value:          []byte("old"),
+		CreateRevision: 2,
+		ModRevision:    4,
+		Version:        3,
+		Lease:          0x77,
+	}
+
+	tests := []struct {
+		name     string
+		ev       domain.WatchEvent
+		withPrev bool
+		want     *mvccpb.KeyValue
+	}{
+		{
+			name: "put with prev, asked for",
+			ev: domain.WatchEvent{
+				Type: domain.EventTypeUpdated, Namespace: "ns", Path: "/k", Revision: 5, PrevKV: prev,
+				Config: &domain.Config{Namespace: "ns", Path: "/k", Content: "new", Revision: 5, Version: 4},
+			},
+			withPrev: true,
+			want:     wantPrev,
+		},
+		{
+			name: "delete with prev, asked for",
+			ev: domain.WatchEvent{
+				Type:      domain.EventTypeDeleted,
+				Namespace: "ns",
+				Path:      "/k",
+				Revision:  5,
+				PrevKV:    prev,
+			},
+			withPrev: true,
+			want:     wantPrev,
+		},
+		{
+			name: "prev not asked for",
+			ev: domain.WatchEvent{
+				Type:      domain.EventTypeDeleted,
+				Namespace: "ns",
+				Path:      "/k",
+				Revision:  5,
+				PrevKV:    prev,
+			},
+			withPrev: false,
+		},
+		{
+			name: "asked for, but the change created the key",
+			ev: domain.WatchEvent{
+				Type: domain.EventTypeCreated, Namespace: "ns", Path: "/k", Revision: 5,
+				Config: &domain.Config{Namespace: "ns", Path: "/k", Content: "new", Revision: 5, Version: 1},
+			},
+			withPrev: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := eventToProto(tt.ev, tt.withPrev)
+			assert.Equal(t, tt.want, got.GetPrevKv())
+			assert.Equal(t, []byte("/ns/k"), got.GetKv().GetKey())
+			assert.Equal(t, int64(5), got.GetKv().GetModRevision())
+		})
+	}
 }
 
 func TestRecordToEvent(t *testing.T) {

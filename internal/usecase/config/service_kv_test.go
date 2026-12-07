@@ -79,6 +79,22 @@ func (c *notifyCapture) batchCount() int {
 	return len(c.batches)
 }
 
+// prevKVs is the PrevKV of every published event, in publish order.
+func (c *notifyCapture) prevKVs() []*domain.KVPair {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	var out []*domain.KVPair
+
+	for _, batch := range c.batches {
+		for _, ev := range batch {
+			out = append(out, ev.PrevKV)
+		}
+	}
+
+	return out
+}
+
 // stripTimestamps blanks the wall-clock fields the published config carries, so
 // the rest can be compared as a whole value.
 func stripTimestamps(cfgs []*domain.Config) []*domain.Config {
@@ -124,6 +140,8 @@ func TestService_PutKey(t *testing.T) {
 		wantRev     int64
 		wantCreated []*domain.Config
 		wantUpdated []*domain.Config
+		// wantPrevKVs is the PrevKV of each published event.
+		wantPrevKVs []*domain.KVPair
 	}{
 		{
 			name:      "no previous value publishes created",
@@ -149,6 +167,7 @@ func TestService_PutKey(t *testing.T) {
 				Version:        1,
 				CreateRevision: 7,
 			}},
+			wantPrevKVs: []*domain.KVPair{nil},
 		},
 		{
 			name:      "previous value publishes updated and preserves create revision",
@@ -162,10 +181,16 @@ func TestService_PutKey(t *testing.T) {
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
 					PutKey(gomock.Any(), "prod", "/lock.json", []byte(`{"a":2}`), gomock.Any()).
-					Return(&domain.KVPair{Version: 4, CreateRevision: 2}, int64(9), nil)
+					Return(&domain.KVPair{
+						Namespace: "prod", Path: "/lock.json", Value: []byte(`{"a":1}`),
+						Version: 4, CreateRevision: 2, ModRevision: 8,
+					}, int64(9), nil)
 			},
-			wantPrev: &domain.KVPair{Version: 4, CreateRevision: 2},
-			wantRev:  9,
+			wantPrev: &domain.KVPair{
+				Namespace: "prod", Path: "/lock.json", Value: []byte(`{"a":1}`),
+				Version: 4, CreateRevision: 2, ModRevision: 8,
+			},
+			wantRev: 9,
 			wantUpdated: []*domain.Config{{
 				Path:           "/lock.json",
 				Namespace:      "prod",
@@ -174,6 +199,10 @@ func TestService_PutKey(t *testing.T) {
 				Revision:       9,
 				Version:        5,
 				CreateRevision: 2,
+			}},
+			wantPrevKVs: []*domain.KVPair{{
+				Namespace: "prod", Path: "/lock.json", Value: []byte(`{"a":1}`),
+				Version: 4, CreateRevision: 2, ModRevision: 8,
 			}},
 		},
 		{
@@ -238,6 +267,7 @@ func TestService_PutKey(t *testing.T) {
 			assert.Equal(t, tt.wantUpdated, stripTimestamps(updated))
 			assert.Empty(t, deleted)
 			assert.Equal(t, 1, capture.batchCount(), "one put is one batch")
+			assert.Equal(t, tt.wantPrevKVs, capture.prevKVs(), "the event carries the key's previous state")
 		})
 	}
 }
@@ -365,28 +395,57 @@ func TestService_PutKey_RegistersNamespace(t *testing.T) {
 func TestService_DeleteRangeKeys(t *testing.T) {
 	t.Parallel()
 
+	full := func(path string, lease int64) *domain.KVPair {
+		return &domain.KVPair{
+			Namespace: "prod", Path: path, Value: []byte("v" + path),
+			CreateRevision: 3, ModRevision: 5, Version: 2, Lease: lease,
+		}
+	}
+
 	tests := []struct {
 		name        string
+		returnPrev  bool
 		mockFunc    func(m mocks)
 		wantErr     string
 		wantDeleted []*domain.KVPair
 		wantRev     int64
 		wantEvents  []deletedEvent
 		wantBatches int
+		// wantPrevKVs is the PrevKV of each published event.
+		wantPrevKVs []*domain.KVPair
 	}{
 		{
-			name: "every deleted pair is published in one batch",
+			name:       "every deleted pair is published in one batch",
+			returnPrev: true,
 			mockFunc: func(m mocks) {
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
 					DeleteRangeKeys(gomock.Any(), domaintest.NamespaceKeyRange("prod"), true).
-					Return([]*domain.KVPair{
-						{Namespace: "prod", Path: "/a.json"},
-						{Namespace: "prod", Path: "/b.json"},
-					}, int64(11), nil)
+					Return([]*domain.KVPair{full("/a.json", 0), full("/b.json", 0)}, int64(11), nil)
+			},
+			wantDeleted: []*domain.KVPair{full("/a.json", 0), full("/b.json", 0)},
+			wantRev:     11,
+			wantEvents: []deletedEvent{
+				{path: "/a.json", namespace: "prod", revision: 11},
+				{path: "/b.json", namespace: "prod", revision: 11},
+			},
+			wantBatches: 1,
+			wantPrevKVs: []*domain.KVPair{full("/a.json", 0), full("/b.json", 0)},
+		},
+		{
+			name:       "without returnPrev the caller gets key and lease, the events the full pairs",
+			returnPrev: false,
+			mockFunc: func(m mocks) {
+				expectPassthroughTx(m, 1)
+				m.kv.EXPECT().
+					DeleteRangeKeys(gomock.Any(), domaintest.NamespaceKeyRange("prod"), true).
+					Return([]*domain.KVPair{full("/a.json", 5), full("/b.json", 0)}, int64(11), nil)
+				m.leases.EXPECT().
+					DetachKey(gomock.Any(), int64(5), domain.KeyRef{Namespace: "prod", Path: "/a.json"}).
+					Return(nil)
 			},
 			wantDeleted: []*domain.KVPair{
-				{Namespace: "prod", Path: "/a.json"},
+				{Namespace: "prod", Path: "/a.json", Lease: 5},
 				{Namespace: "prod", Path: "/b.json"},
 			},
 			wantRev: 11,
@@ -395,9 +454,11 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 				{path: "/b.json", namespace: "prod", revision: 11},
 			},
 			wantBatches: 1,
+			wantPrevKVs: []*domain.KVPair{full("/a.json", 5), full("/b.json", 0)},
 		},
 		{
-			name: "nothing matched publishes nothing",
+			name:       "nothing matched publishes nothing",
+			returnPrev: true,
 			mockFunc: func(m mocks) {
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
@@ -407,7 +468,19 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 			wantRev: 0,
 		},
 		{
-			name: "storage error publishes nothing",
+			name:       "nothing matched without returnPrev publishes nothing",
+			returnPrev: false,
+			mockFunc: func(m mocks) {
+				expectPassthroughTx(m, 1)
+				m.kv.EXPECT().
+					DeleteRangeKeys(gomock.Any(), domaintest.NamespaceKeyRange("prod"), true).
+					Return(nil, int64(0), nil)
+			},
+			wantRev: 0,
+		},
+		{
+			name:       "storage error publishes nothing",
+			returnPrev: true,
 			mockFunc: func(m mocks) {
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
@@ -431,7 +504,7 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 			deleted, rev, err := svc.DeleteRangeKeys(
 				t.Context(),
 				domaintest.NamespaceKeyRange("prod"),
-				true,
+				tt.returnPrev,
 			)
 
 			if tt.wantErr != "" {
@@ -451,6 +524,7 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 			assert.Empty(t, updated)
 			assert.Equal(t, tt.wantEvents, nilIfEmpty(events))
 			assert.Equal(t, tt.wantBatches, capture.batchCount())
+			assert.Equal(t, tt.wantPrevKVs, capture.prevKVs())
 		})
 	}
 }
