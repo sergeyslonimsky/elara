@@ -38,6 +38,9 @@ type Collector struct {
 
 	// watchEvents is the transaction's watch batch, published as one call.
 	watchEvents []domain.WatchEvent
+	// stateBefore holds, for each key the batch changes, the PrevKV of its
+	// first event: the key as it was before the transaction.
+	stateBefore map[domain.KeyRef]*domain.KVPair
 }
 
 type collectorKey struct{}
@@ -72,13 +75,30 @@ func (c *Collector) Add(fn func(context.Context)) {
 // transaction go to publish in a single call, in the order they were added,
 // at the point of the flush where the first of them was added. publish must
 // be the same for every event of a transaction; only the first one is kept.
+//
+// A key changed more than once in the transaction has its later events carry
+// the key's state before the transaction as PrevKV, not the state the previous
+// change left: PrevKV is the key as it was before the event's revision, which
+// all its changes share — as etcd reads it, and as a replay from the revision
+// records reports it. An event that creates the key carries none.
 func (c *Collector) AddWatchEvent(publish func(context.Context, []domain.WatchEvent), ev domain.WatchEvent) {
 	if len(c.watchEvents) == 0 {
+		c.stateBefore = make(map[domain.KeyRef]*domain.KVPair)
 		c.notify = append(c.notify, func(ctx context.Context) {
 			events := c.watchEvents
 			c.watchEvents = nil
+			c.stateBefore = nil
 			publish(ctx, events)
 		})
+	}
+
+	ref := domain.KeyRef{Namespace: ev.Namespace, Path: ev.Path}
+	if before, seen := c.stateBefore[ref]; seen {
+		if ev.Type != domain.EventTypeCreated {
+			ev.PrevKV = before
+		}
+	} else {
+		c.stateBefore[ref] = ev.PrevKV
 	}
 
 	c.watchEvents = append(c.watchEvents, ev)
