@@ -11,7 +11,7 @@
       
       
       
-        <link rel="prev" href="../client-auth/">
+        <link rel="prev" href="../personal-access-tokens/">
       
       
         <link rel="next" href="../../deployment/">
@@ -710,6 +710,8 @@
       
         
       
+        
+      
     
     
     
@@ -936,6 +938,34 @@
                 
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="../personal-access-tokens/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Personal Access Tokens
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
     
   
   
@@ -1010,10 +1040,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#deactivation-is-atomic-and-cascades-to-sessions" class="md-nav__link">
+  <a href="#deactivation-is-atomic-and-cascades-to-sessions-and-pats" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Deactivation is atomic and cascades to sessions
+        Deactivation is atomic and cascades to sessions and PATs
       
     </span>
   </a>
@@ -1736,10 +1766,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#deactivation-is-atomic-and-cascades-to-sessions" class="md-nav__link">
+  <a href="#deactivation-is-atomic-and-cascades-to-sessions-and-pats" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Deactivation is atomic and cascades to sessions
+        Deactivation is atomic and cascades to sessions and PATs
       
     </span>
   </a>
@@ -1814,12 +1844,13 @@ permission model itself, see
 <p>Both return <code>ErrSystemImmutable</code> for system users (see
 <a href="#system-protected-entities">System-protected entities</a> below) — a system
 user can never be deactivated through the API.</p>
-<h2 id="deactivation-is-atomic-and-cascades-to-sessions">Deactivation is atomic and cascades to sessions</h2>
-<p>Deactivating a user and revoking their sessions happen in a <strong>single
-transaction</strong> — the usecase wraps <code>user.Deactivate()</code> and
-<code>SessionService.RevokeAllForUser</code> together
-(<code>internal/usecase/user/service_deactivate.go</code>), so a deactivated user can
-never be left with a still-valid session by a partial failure.</p>
+<h2 id="deactivation-is-atomic-and-cascades-to-sessions-and-pats">Deactivation is atomic and cascades to sessions and PATs</h2>
+<p>Deactivating a user and revoking their sessions and
+<a href="../personal-access-tokens/">personal access tokens</a> happen in a <strong>single
+transaction</strong> — the usecase wraps <code>user.Deactivate()</code> and the revocation of
+both together (<code>internal/usecase/user/service_deactivate.go</code>), so a
+deactivated user can never be left with a still-valid session or PAT by a
+partial failure. Deleting a user does the same.</p>
 <p>The auth interceptor enforces this on every request: after session
 validation it checks <code>User.Status != Active</code> and rejects with
 <code>ErrUserDeactivated</code> — a deactivated user cannot make any authenticated
@@ -1832,8 +1863,9 @@ valid. See <a href="../sessions-tokens/#enforcement-on-every-request">Sessions &
   renaming, or deleting the issuer has no effect on tokens they created.
   See <a href="../sessions-tokens/#tokens-service-credentials-for-etcd-clients">Sessions &amp; Tokens → Tokens</a>.
   Revoke a token explicitly via <code>TokenService.Revoke</code> if that's the intent.</li>
-<li><strong>Sessions do not auto-restore on reactivation.</strong> Revoked sessions are
-  gone permanently — a reactivated user must log in again.</li>
+<li><strong>Sessions and PATs do not auto-restore on reactivation.</strong> Revoked
+  sessions and PATs are gone permanently — a reactivated user must log in
+  again and generate new PATs.</li>
 </ul>
 <h2 id="system-protected-entities">System-protected entities</h2>
 <ul>

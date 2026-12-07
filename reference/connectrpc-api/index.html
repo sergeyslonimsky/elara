@@ -708,6 +708,8 @@
       
         
       
+        
+      
     
     
     
@@ -917,6 +919,34 @@
     
   
     Client Auth (etcd)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../auth/personal-access-tokens/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Personal Access Tokens
   
 
     
@@ -1454,6 +1484,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#patservice" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PATService
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#clientsservice" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1978,6 +2019,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#patservice" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PATService
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#clientsservice" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2119,7 +2171,7 @@ separate protocols, and separate credentials.</p>
 (<code>privateOpts</code> in <code>internal/di/service/handler.go</code>) and requires a <strong>session</strong> —
 either the <code>elara_session</code> cookie or <code>Authorization: Bearer &lt;session-id&gt;</code>
 (the Bearer header wins if both are present).</p>
-<p>Three services are also <strong>conditionally mounted</strong>: if their feature flag is off,
+<p>Four services are also <strong>conditionally mounted</strong>: if their feature flag is off,
 the routes do not exist at all and calls return HTTP 404, not <code>Unauthenticated</code>.</p>
 <table>
 <thead>
@@ -2174,6 +2226,11 @@ the routes do not exist at all and calls return HTTP 404, not <code>Unauthentica
 <td><code>TokenService</code></td>
 <td>Session required</td>
 <td><code>client.auth.enabled=true</code></td>
+</tr>
+<tr>
+<td><code>PATService</code></td>
+<td>Session required</td>
+<td><code>client.auth.enabled=true</code> and <code>ui.auth.enabled=true</code> with a real login type (not passthrough)</td>
 </tr>
 </tbody>
 </table>
@@ -2261,7 +2318,7 @@ not mounted.</p>
 <tbody>
 <tr>
 <td><code>GetCapabilities</code></td>
-<td>Returns <code>etcd_token_auth_enabled</code> (is <code>TokenService</code> mounted?), <code>user_management_enabled</code> (are <code>UserService</code>/<code>GroupService</code> mounted?), and <code>demo_mode</code> (instance seeded with sample data).</td>
+<td>Returns <code>etcd_token_auth_enabled</code> (is <code>TokenService</code> mounted?), <code>user_management_enabled</code> (are <code>UserService</code>/<code>GroupService</code> mounted?), <code>demo_mode</code> (instance seeded with sample data), and <code>pats_enabled</code> (is <code>PATService</code> mounted?) with <code>pat_default_ttl</code> / <code>pat_max_ttl</code>, the expiry limits a PAT is issued under.</td>
 </tr>
 </tbody>
 </table>
@@ -2527,6 +2584,44 @@ when <code>client.auth.enabled=true</code>.</p>
 <p>A token's permissions come from its own <code>Role</code> and <code>Namespaces</code>, not from the
 user who issued it. See <a href="../../auth/sessions-tokens/#tokens-service-credentials-for-etcd-clients">Sessions &amp; Tokens</a>.</p>
 </div>
+<h2 id="patservice">PATService</h2>
+<p>Users' <a href="../../auth/personal-access-tokens/">personal access tokens</a> for the
+<strong>etcd-compatible gRPC API</strong> on <code>:2379</code>. Mounted only when
+<code>client.auth.enabled=true</code> and <code>ui.auth.enabled=true</code> with a real login type
+(basic or OIDC; passthrough has no user to own a PAT). Every RPC requires a
+session; a PAT itself is never accepted on this API.</p>
+<table>
+<thead>
+<tr>
+<th>RPC</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>IssuePAT</code></td>
+<td>Issues a PAT owned by the caller (who must be active) with a <code>name</code>, an optional <code>scope</code> (<code>read_only</code>, <code>namespaces</code>) and an optional <code>expires_at</code> (default one month, at most one year; both configurable). <strong>The <code>secret</code> is returned exactly once here</strong>; only its hash is stored. There is no way to issue a PAT for another user.</td>
+</tr>
+<tr>
+<td><code>ListMyPATs</code></td>
+<td>The caller's PATs that are not revoked (expired ones included), newest first. Never the secret.</td>
+</tr>
+<tr>
+<td><code>RevokeMyPAT</code></td>
+<td>Revokes one of the caller's PATs. Another user's PAT id answers <code>NotFound</code>.</td>
+</tr>
+<tr>
+<td><code>ListUserPATs</code></td>
+<td>Another user's PATs that are not revoked. Requires the rule for managing that user: user write permission over them plus holding every permission they have (<code>PermissionDenied</code> otherwise).</td>
+</tr>
+<tr>
+<td><code>RevokeUserPAT</code></td>
+<td>Revokes another user's PAT under the same rule; recorded as <code>revoked_by_admin</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>A PAT is immutable after issue: there is no update RPC — revoke it and issue a
+new one.</p>
 <hr />
 <h2 id="clientsservice">ClientsService</h2>
 <p>Observability over the etcd-API clients currently connected to <code>:2379</code>.

@@ -710,6 +710,8 @@
       
         
       
+        
+      
     
     
     
@@ -1077,6 +1079,34 @@
     
   
     Client Auth (etcd)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../personal-access-tokens/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Personal Access Tokens
   
 
     
@@ -2024,7 +2054,8 @@ request even if they hold a still-valid session id — see
 <h2 id="tokens-service-credentials-for-etcd-clients">Tokens (service credentials for etcd clients)</h2>
 <p>A <strong>token</strong> is a service credential for 3rd-party clients hitting the
 etcd-compatible gRPC API (<code>:2379</code>). Tokens are <strong>not</strong> sessions and <strong>not</strong>
-personal access tokens.</p>
+<a href="../personal-access-tokens/">personal access tokens</a>, which belong to a person
+and follow their rights.</p>
 <p>A token's permissions come <strong>only</strong> from its own fields, never inherited from the
 issuer. Deactivating, renaming, or deleting the user who issued a token has <strong>no
 effect</strong> on that token — tokens must be revoked explicitly via
