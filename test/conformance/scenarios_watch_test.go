@@ -109,6 +109,21 @@ func watchScenarios() []scenario {
 			e.syncEach([]string{"events_noput", "events_nodelete"}, "/conf/w/~sentinel",
 				[]string{"DELETE", "PUT"}, noPut, noDel)
 		}},
+		{name: "watch_start_revision_txn", run: func(e *env) {
+			e.mustPut("/conf/w/d", "d0")     // +1
+			e.txn("txn", nil, []clientv3.Op{ // +2: one revision, four changes
+				clientv3.OpPut("/conf/w/c", "c1"),
+				clientv3.OpPut("/conf/w/a", "a1"),
+				clientv3.OpPut("/conf/w/b", "b1"),
+				clientv3.OpDelete("/conf/w/d"),
+			}, nil)
+			e.mustDelete("/conf/w/a", clientv3.WithRange("/conf/w/c")) // +3: deletes a and b
+			e.mustPut("/conf/w/k", "v1")                               // +4
+			e.mustDelete("/conf/w/k")                                  // +5
+			e.mustPut("/conf/w/k", "v2")                               // +6: a new generation
+			wch := e.watch(e.ctx, "create", "/conf/w/", clientv3.WithPrefix(), clientv3.WithRev(e.rev(2)))
+			e.sync("events", wch, "/conf/w/~sentinel", "DELETE")
+		}},
 		{name: "watch_future_revision", run: func(e *env) {
 			wch := e.watch(e.ctx, "create", "/conf/w/", clientv3.WithPrefix(), clientv3.WithRev(e.rev(3)))
 			e.mustPut("/conf/w/1", "1")

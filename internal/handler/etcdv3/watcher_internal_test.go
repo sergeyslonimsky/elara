@@ -40,7 +40,7 @@ func makeWatcherWithPrincipal(t *testing.T, key, rangeEnd []byte, principal *dom
 	return &watcher{keys: keys, readable: s.readScope(authctx.WithPrincipal(t.Context(), principal))}
 }
 
-// matchesKey, matchesEvent and matchesChangelog answer as booleans for the
+// matchesKey, matchesEvent and matchesRecord answer as booleans for the
 // tables below, which never expect the authorizer to fail.
 func (w *watcher) matchesKey(namespace, path string) bool {
 	return mustMatch(w.matchKey(domain.KeyRef{Namespace: namespace, Path: path}))
@@ -50,8 +50,8 @@ func (w *watcher) matchesEvent(ev domain.WatchEvent) bool {
 	return mustMatch(w.matchEvent(ev))
 }
 
-func (w *watcher) matchesChangelog(e *domain.ChangelogEntry) bool {
-	return mustMatch(w.matchChangelog(e))
+func (w *watcher) matchesRecord(rec *domain.RevisionRecord) bool {
+	return mustMatch(w.matchRecord(rec))
 }
 
 func mustMatch(matched bool, err error) bool {
@@ -292,7 +292,7 @@ func TestWatcher_MatchesKey_BoundedRangeSameNamespace(t *testing.T) {
 	assert.False(t, w.matchesKey("other", "/c"), "different namespace outside range")
 }
 
-func TestWatcher_MatchesEvent_MatchesChangelog_Delegation(t *testing.T) {
+func TestWatcher_MatchesEvent_MatchesRecord_Delegation(t *testing.T) {
 	t.Parallel()
 
 	// Ensure the two wrappers delegate correctly.
@@ -301,11 +301,14 @@ func TestWatcher_MatchesEvent_MatchesChangelog_Delegation(t *testing.T) {
 	ev := domain.WatchEvent{Namespace: "default", Path: "/foo"}
 	assert.True(t, w.matchesEvent(ev))
 
-	entry := &domain.ChangelogEntry{Namespace: "default", Path: "/foo"}
-	assert.True(t, w.matchesChangelog(entry))
+	rec := &domain.RevisionRecord{Key: domain.KeyRef{Namespace: "default", Path: "/foo"}}
+	assert.True(t, w.matchesRecord(rec))
 
 	evMiss := domain.WatchEvent{Namespace: "prod", Path: "/foo"}
 	assert.False(t, w.matchesEvent(evMiss))
+
+	recMiss := &domain.RevisionRecord{Key: domain.KeyRef{Namespace: "prod", Path: "/foo"}}
+	assert.False(t, w.matchesRecord(recMiss))
 }
 
 func TestWatcher_MatchesKey_EdgeCases(t *testing.T) {
@@ -350,7 +353,7 @@ func TestWatcher_MatchesEvent_IgnoresTimestampAndConfig(t *testing.T) {
 }
 
 // TestWatcher_MatchesByFilterType covers the NOPUT / NODELETE drop flags on
-// both the live (matchesEvent) and the replay (matchesChangelog) path. Created
+// both the live (matchesEvent) and the replay (matchesRecord) path. Created
 // and updated are both PUTs on the wire, so NOPUT drops both of them.
 func TestWatcher_MatchesByFilterType(t *testing.T) {
 	t.Parallel()
@@ -408,10 +411,14 @@ func TestWatcher_MatchesByFilterType(t *testing.T) {
 			w.noDelete = tt.noDelete
 
 			ev := domain.WatchEvent{Type: tt.eventType, Namespace: "default", Path: tt.path, Revision: 7}
-			entry := &domain.ChangelogEntry{Type: tt.eventType, Namespace: "default", Path: tt.path, Revision: 7}
+			rec := &domain.RevisionRecord{
+				Key:     domain.KeyRef{Namespace: "default", Path: tt.path},
+				Rev:     domain.Revision{Main: 7},
+				Deleted: tt.eventType == domain.EventTypeDeleted,
+			}
 
 			assert.Equal(t, tt.want, w.matchesEvent(ev), "matchesEvent")
-			assert.Equal(t, tt.want, w.matchesChangelog(entry), "matchesChangelog")
+			assert.Equal(t, tt.want, w.matchesRecord(rec), "matchesRecord")
 		})
 	}
 }

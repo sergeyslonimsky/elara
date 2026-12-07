@@ -197,43 +197,86 @@ func TestEventToProto_PutWithNilConfig(t *testing.T) {
 	assert.Equal(t, int64(9), got.GetKv().GetModRevision())
 }
 
-func TestChangelogToEvent_Put(t *testing.T) {
+func TestRecordToEvent(t *testing.T) {
 	t.Parallel()
 
-	e := &domain.ChangelogEntry{
-		Revision:  5,
-		Type:      domain.EventTypeUpdated,
-		Path:      "/foo.json",
-		Namespace: "default",
-		Version:   2,
+	tests := []struct {
+		name string
+		rec  *domain.RevisionRecord
+		want *mvccpb.Event
+	}{
+		{
+			name: "put carries the key as the change left it",
+			rec: &domain.RevisionRecord{
+				Key:       domain.KeyRef{Namespace: "default", Path: "/foo.json"},
+				Rev:       domain.Revision{Main: 5, Sub: 2},
+				Value:     []byte("content"),
+				Version:   2,
+				CreateRev: 3,
+				PrevRev:   domain.Revision{Main: 3},
+			},
+			want: &mvccpb.Event{
+				Type: mvccpb.PUT,
+				Kv: &mvccpb.KeyValue{
+					Key:            []byte("/default/foo.json"),
+					Value:          []byte("content"),
+					CreateRevision: 3,
+					ModRevision:    5,
+					Version:        2,
+				},
+			},
+		},
+		{
+			name: "put with a lease",
+			rec: &domain.RevisionRecord{
+				Key:       domain.KeyRef{Namespace: "ns", Path: "/leased"},
+				Rev:       domain.Revision{Main: 8},
+				Value:     []byte("v"),
+				Version:   1,
+				CreateRev: 8,
+				Lease:     0x1234,
+			},
+			want: &mvccpb.Event{
+				Type: mvccpb.PUT,
+				Kv: &mvccpb.KeyValue{
+					Key:            []byte("/ns/leased"),
+					Value:          []byte("v"),
+					CreateRevision: 8,
+					ModRevision:    8,
+					Version:        1,
+					Lease:          0x1234,
+				},
+			},
+		},
+		{
+			name: "delete holds only the key and the deleting revision",
+			rec: &domain.RevisionRecord{
+				Key:       domain.KeyRef{Namespace: "ns", Path: "/foo"},
+				Rev:       domain.Revision{Main: 9, Sub: 1},
+				Deleted:   true,
+				Value:     []byte("old"),
+				Version:   3,
+				CreateRev: 4,
+				Lease:     7,
+				PrevRev:   domain.Revision{Main: 6},
+			},
+			want: &mvccpb.Event{
+				Type: mvccpb.DELETE,
+				Kv: &mvccpb.KeyValue{
+					Key:         []byte("/ns/foo"),
+					ModRevision: 9,
+				},
+			},
+		},
 	}
 
-	got := changelogToEvent(e, []byte("content"))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	assert.Equal(t, mvccpb.PUT, got.GetType())
-	assert.Equal(t, []byte("/default/foo.json"), got.GetKv().GetKey())
-	assert.Equal(t, int64(5), got.GetKv().GetModRevision())
-	assert.Equal(t, int64(2), got.GetKv().GetVersion())
-	assert.Equal(t, []byte("content"), got.GetKv().GetValue())
-}
-
-func TestChangelogToEvent_Delete(t *testing.T) {
-	t.Parallel()
-
-	e := &domain.ChangelogEntry{
-		Revision:  9,
-		Type:      domain.EventTypeDeleted,
-		Path:      "/foo",
-		Namespace: "ns",
-		Version:   3, // stored version before delete — must be overridden to 0
+			assert.Equal(t, tt.want, recordToEvent(tt.rec))
+		})
 	}
-
-	got := changelogToEvent(e, []byte("old"))
-
-	assert.Equal(t, mvccpb.DELETE, got.GetType())
-	assert.Equal(t, int64(9), got.GetKv().GetModRevision())
-	assert.Equal(t, int64(0), got.GetKv().GetVersion(), "delete forces version=0 per etcd semantics")
-	assert.Nil(t, got.GetKv().GetValue())
 }
 
 func TestRevisionOfEvent(t *testing.T) {

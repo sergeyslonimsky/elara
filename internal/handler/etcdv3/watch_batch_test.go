@@ -161,9 +161,9 @@ func TestWatchServer_LiveBatch_DroppedWhenReplayAlreadySentRevision(t *testing.T
 
 	repo := &fakeWatchRepo{
 		rev: 3,
-		entries: []*domain.ChangelogEntry{
-			{Revision: 3, Type: domain.EventTypeDeleted, Path: "/a", Namespace: "default"},
-			{Revision: 3, Type: domain.EventTypeDeleted, Path: "/b", Namespace: "default"},
+		records: []*domain.RevisionRecord{
+			deleteRecord("default", "/a", 3, 0),
+			deleteRecord("default", "/b", 3, 1),
 		},
 	}
 	pub := &fakeWatchPublisher{}
@@ -201,16 +201,12 @@ func TestWatchServer_Replay_GroupsEntriesByRevision(t *testing.T) {
 
 	repo := &fakeWatchRepo{
 		rev: 4,
-		entries: []*domain.ChangelogEntry{
-			{Revision: 3, Type: domain.EventTypeCreated, Path: "/a", Namespace: "default", Version: 1},
-			{Revision: 3, Type: domain.EventTypeCreated, Path: "/x", Namespace: "other", Version: 1},
-			{Revision: 3, Type: domain.EventTypeCreated, Path: "/b", Namespace: "default", Version: 1},
-			{Revision: 3, Type: domain.EventTypeDeleted, Path: "/c", Namespace: "default"},
-			{Revision: 4, Type: domain.EventTypeDeleted, Path: "/a", Namespace: "default"},
-		},
-		kvAtRevision: map[string][]byte{
-			kvKey(3, "default", "/a"): []byte("va"),
-			kvKey(3, "default", "/b"): []byte("vb"),
+		records: []*domain.RevisionRecord{
+			putRecord("default", "/a", 3, 0, "va", 1, 3),
+			putRecord("other", "/x", 3, 1, "vx", 1, 3),
+			putRecord("default", "/b", 3, 2, "vb", 1, 3),
+			deleteRecord("default", "/c", 3, 3),
+			deleteRecord("default", "/a", 4, 0),
 		},
 	}
 	pub := &fakeWatchPublisher{}

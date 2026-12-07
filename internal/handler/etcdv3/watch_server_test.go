@@ -129,13 +129,14 @@ func (s *fakeWatchStream) snapshotResps() []*etcdserverpb.WatchResponse {
 	return out
 }
 
-// fakeWatchRepo implements WatchRepo backed by in-memory data.
+// fakeWatchRepo implements WatchRepo backed by in-memory data. records are in
+// commit order; rev and compacted are the bounds every page reports.
 type fakeWatchRepo struct {
-	rev          int64
-	entries      []*domain.ChangelogEntry
-	kvAtRevision map[string][]byte // key: "rev/ns/path"
-	listErr      error
-	revErr       error // returned by CurrentRevisionValue when set
+	rev       int64
+	compacted int64
+	records   []*domain.RevisionRecord
+	listErr   error
+	revErr    error // returned by CurrentRevisionValue when set
 }
 
 func (r *fakeWatchRepo) CurrentRevisionValue(_ context.Context) (int64, error) {
@@ -146,41 +147,33 @@ func (r *fakeWatchRepo) CurrentRevisionValue(_ context.Context) (int64, error) {
 	return r.rev, nil
 }
 
-func (r *fakeWatchRepo) ListChanges(
+// ListRevisionRecords mirrors the storage contract: records after main
+// revision since, up to limit, never splitting a main revision.
+func (r *fakeWatchRepo) ListRevisionRecords(
 	_ context.Context,
 	since int64,
 	limit int,
-) ([]*domain.ChangelogEntry, error) {
+) (domain.RevisionPage, error) {
 	if r.listErr != nil {
-		return nil, r.listErr
+		return domain.RevisionPage{}, r.listErr
 	}
 
-	var out []*domain.ChangelogEntry
-	for _, e := range r.entries {
-		if e.Revision <= since {
+	page := domain.RevisionPage{Bounds: domain.RevisionBounds{Current: r.rev, Compacted: r.compacted}}
+
+	for _, rec := range r.records {
+		if rec.Rev.Main <= since {
 			continue
 		}
 
-		out = append(out, e)
-
-		if len(out) >= limit {
+		n := len(page.Records)
+		if n >= limit && (n == 0 || rec.Rev.Main != page.Records[n-1].Rev.Main) {
 			break
 		}
+
+		page.Records = append(page.Records, rec)
 	}
 
-	return out, nil
-}
-
-func (r *fakeWatchRepo) GetKVAtRevision(
-	_ context.Context,
-	ns, path string,
-	rev int64,
-) ([]byte, error) {
-	return r.kvAtRevision[kvKey(rev, ns, path)], nil
-}
-
-func kvKey(rev int64, ns, path string) string {
-	return ns + "\x00" + path + "\x00" + string(rune(rev))
+	return page, nil
 }
 
 // fakeWatchPublisher is a controllable publisher for tests.
@@ -497,25 +490,9 @@ func TestWatchServer_HistoricalReplay(t *testing.T) {
 
 	repo := &fakeWatchRepo{
 		rev: 5,
-		entries: []*domain.ChangelogEntry{
-			{
-				Revision:  2,
-				Type:      domain.EventTypeCreated,
-				Path:      "/foo",
-				Namespace: "default",
-				Version:   1,
-			},
-			{
-				Revision:  4,
-				Type:      domain.EventTypeUpdated,
-				Path:      "/foo",
-				Namespace: "default",
-				Version:   2,
-			},
-		},
-		kvAtRevision: map[string][]byte{
-			kvKey(2, "default", "/foo"): []byte("v1"),
-			kvKey(4, "default", "/foo"): []byte("v2"),
+		records: []*domain.RevisionRecord{
+			putRecord("default", "/foo", 2, 0, "v1", 1, 2),
+			putRecord("default", "/foo", 4, 0, "v2", 2, 2),
 		},
 	}
 	pub := &fakeWatchPublisher{}
@@ -551,10 +528,8 @@ func TestWatchServer_HistoricalReplay_DeletesPublished(t *testing.T) {
 	t.Parallel()
 
 	repo := &fakeWatchRepo{
-		rev: 3,
-		entries: []*domain.ChangelogEntry{
-			{Revision: 2, Type: domain.EventTypeDeleted, Path: "/foo", Namespace: "default"},
-		},
+		rev:     3,
+		records: []*domain.RevisionRecord{deleteRecord("default", "/foo", 2, 0)},
 	}
 	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{}, testAuthz())
 
@@ -588,19 +563,8 @@ func TestWatchServer_HistoricalDedupesWithRealtime(t *testing.T) {
 
 	// Verify dedup: a realtime event for a revision already sent via replay must be dropped.
 	repo := &fakeWatchRepo{
-		rev: 5,
-		entries: []*domain.ChangelogEntry{
-			{
-				Revision:  3,
-				Type:      domain.EventTypeCreated,
-				Path:      "/foo",
-				Namespace: "default",
-				Version:   1,
-			},
-		},
-		kvAtRevision: map[string][]byte{
-			kvKey(3, "default", "/foo"): []byte("v1"),
-		},
+		rev:     5,
+		records: []*domain.RevisionRecord{putRecord("default", "/foo", 3, 0, "v1", 1, 3)},
 	}
 	pub := &fakeWatchPublisher{}
 	ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
@@ -1418,11 +1382,11 @@ func TestWatchServer_Filters(t *testing.T) {
 
 			repo := &fakeWatchRepo{
 				rev: 5,
-				entries: []*domain.ChangelogEntry{
-					{Revision: 2, Type: domain.EventTypeCreated, Path: "/foo", Namespace: "default", Version: 1},
-					{Revision: 3, Type: domain.EventTypeDeleted, Path: "/foo", Namespace: "default"},
-					{Revision: 4, Type: domain.EventTypeCreated, Path: "/foo", Namespace: "default", Version: 1},
-					{Revision: 5, Type: domain.EventTypeDeleted, Path: "/foo", Namespace: "default"},
+				records: []*domain.RevisionRecord{
+					putRecord("default", "/foo", 2, 0, "v", 1, 2),
+					deleteRecord("default", "/foo", 3, 0),
+					putRecord("default", "/foo", 4, 0, "v", 1, 4),
+					deleteRecord("default", "/foo", 5, 0),
 				},
 			}
 			pub := &fakeWatchPublisher{}

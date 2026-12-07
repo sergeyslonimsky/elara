@@ -52,11 +52,7 @@ func (r *Repository) RevisionBounds(ctx context.Context) (domain.RevisionBounds,
 	var bounds domain.RevisionBounds
 
 	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
-		sys := r.dbm.GetQuerier(ctx).Bucket(bucketSys)
-		bounds = domain.RevisionBounds{
-			Current:   parseRevision(sys.Get([]byte(sysRevisionKeyName))),
-			Compacted: parseRevision(sys.Get([]byte(sysCompactRevisionKeyName))),
-		}
+		bounds = readRevisionBounds(r.dbm.GetQuerier(ctx))
 
 		return nil
 	})
@@ -65,6 +61,42 @@ func (r *Repository) RevisionBounds(ctx context.Context) (domain.RevisionBounds,
 	}
 
 	return bounds, nil
+}
+
+// ListRevisionRecords returns the revision records of the changes committed
+// after main revision sinceRevision, in commit order, up to limit records, and
+// the store's bounds, read in the same transaction so the two agree.
+//
+// A revision is never split: once limit is reached, the remaining records of
+// the last revision are still returned, so a caller paging by the last
+// record's main revision neither skips nor repeats a change.
+//
+// The changelog is the revision-ordered index: its key is the change's
+// (main, sub) and its entry names the key changed, so each change costs one
+// point lookup of that key's record. A change older than revision records —
+// only possible at the compacted revision, where the migration left the store
+// — is rebuilt from its changelog entry and the value-only history.
+func (r *Repository) ListRevisionRecords(
+	ctx context.Context,
+	sinceRevision int64,
+	limit int,
+) (domain.RevisionPage, error) {
+	var page domain.RevisionPage
+
+	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+		q := r.dbm.GetQuerier(ctx)
+		page.Bounds = readRevisionBounds(q)
+
+		records, err := listRevisionRecords(q, sinceRevision, limit)
+		page.Records = records
+
+		return err
+	})
+	if err != nil {
+		return domain.RevisionPage{}, fmt.Errorf("list revision records: %w", err)
+	}
+
+	return page, nil
 }
 
 // appendRevisionRecord writes rec as its key's newest record, linking it to the
@@ -209,6 +241,79 @@ func decodeRevisionRecord(k, v, prefix []byte, namespace, path string) (*domain.
 	if err := internal.UnmarshalRevisionRecord(v, rec); err != nil {
 		return nil, fmt.Errorf("record %x: %w", k, err)
 	}
+
+	return rec, nil
+}
+
+func readRevisionBounds(q bbolt.Querier) domain.RevisionBounds {
+	sys := q.Bucket(bucketSys)
+
+	return domain.RevisionBounds{
+		Current:   parseRevision(sys.Get([]byte(sysRevisionKeyName))),
+		Compacted: parseRevision(sys.Get([]byte(sysCompactRevisionKeyName))),
+	}
+}
+
+// listRevisionRecords walks the changelog after sinceRevision and resolves
+// each change to its revision record; see ListRevisionRecords.
+func listRevisionRecords(q bbolt.Querier, sinceRevision int64, limit int) ([]*domain.RevisionRecord, error) {
+	codec := bbolt.JSONCodec[internal.ChangelogEntry]{}
+	records := q.Bucket(bucketKVRevisions)
+
+	var out []*domain.RevisionRecord
+
+	c := q.Bucket(bucketChangelog).Cursor()
+	for k, v := c.Seek(revisionBytes(sinceRevision + 1)); k != nil; k, v = c.Next() {
+		rev := parseChangelogKey(k)
+		if len(out) >= limit && (len(out) == 0 || rev.Main != out[len(out)-1].Rev.Main) {
+			break
+		}
+
+		var e internal.ChangelogEntry
+		if err := codec.Unmarshal(v, &e); err != nil {
+			return nil, fmt.Errorf("unmarshal changelog entry %x: %w", k, err)
+		}
+
+		rec, err := recordOfChange(q, records, e, rev)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, rec)
+	}
+
+	return out, nil
+}
+
+// recordOfChange returns the revision record the change e made at rev.
+func recordOfChange(
+	q bbolt.Querier,
+	records bbolt.Bucket,
+	e internal.ChangelogEntry,
+	rev domain.Revision,
+) (*domain.RevisionRecord, error) {
+	key := revisionRecordKey(e.Namespace, e.Path, rev)
+	if v := records.Get(key); v != nil {
+		return decodeRevisionRecord(key, v, historyPrefix(e.Namespace, e.Path), e.Namespace, e.Path)
+	}
+
+	rec := &domain.RevisionRecord{
+		Key:     domain.KeyRef{Namespace: e.Namespace, Path: e.Path},
+		Rev:     rev,
+		Deleted: domain.EventType(e.Type) == domain.EventTypeDeleted,
+	}
+
+	if rec.Deleted {
+		return rec, nil
+	}
+
+	val, _, _, err := liveValueAtRevision(q, e.Namespace, e.Path, rev.Main)
+	if err != nil {
+		return nil, err
+	}
+
+	rec.Value = val
+	rec.Version = e.Version
 
 	return rec, nil
 }

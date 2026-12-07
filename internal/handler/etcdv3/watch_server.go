@@ -22,12 +22,10 @@ import (
 // WatchRepo is the storage surface the Watch server needs.
 type WatchRepo interface {
 	CurrentRevisionValue(ctx context.Context) (int64, error)
-	ListChanges(
-		ctx context.Context,
-		sinceRevision int64,
-		limit int,
-	) ([]*domain.ChangelogEntry, error)
-	GetKVAtRevision(ctx context.Context, namespace, path string, revision int64) ([]byte, error)
+	// ListRevisionRecords returns the records of the changes after main
+	// revision sinceRevision in commit order, never splitting a revision,
+	// with the store's bounds read in the same transaction.
+	ListRevisionRecords(ctx context.Context, sinceRevision int64, limit int) (domain.RevisionPage, error)
 }
 
 // WatchPublisher is the pub/sub surface for realtime events. Each value
@@ -140,6 +138,19 @@ type watchAuthzError struct {
 func (e *watchAuthzError) Error() string { return "authorize watch event: " + e.err.Error() }
 
 func (e *watchAuthzError) Unwrap() error { return e.err }
+
+// watchCompactedError marks a watch whose start revision lies below the
+// compacted revision: the history it asks for is gone. It ends that one watch.
+type watchCompactedError struct {
+	startRevision, compactRevision int64
+}
+
+func (e *watchCompactedError) Error() string {
+	return fmt.Sprintf("watch from revision %d, compacted %d: %v",
+		e.startRevision, e.compactRevision, domain.ErrRevisionUnavailable)
+}
+
+func (e *watchCompactedError) Unwrap() error { return domain.ErrRevisionUnavailable }
 
 func (s *WatchServer) Watch(stream etcdserverpb.Watch_WatchServer) error {
 	ctx := stream.Context()
@@ -432,12 +443,8 @@ func (s *WatchServer) readScope(ctx context.Context) func(ref domain.KeyRef) err
 }
 
 // cancelOnAuthzError ends watcher w when err is a watchAuthzError: it logs the
-// cause, tells the client the watch is cancelled and releases its publisher
-// subscription — clientv3 drops a watch the server cancelled and never sends
-// a CancelRequest for it, so waiting for one would keep the subscription for
-// the life of the stream. The watcher stays in the stream's map (and the
-// monitor) until the stream ends: touching those from this goroutine would
-// race with stream teardown. It reports whether err was such an error.
+// cause and cancels the watch with watchAuthzCancelReason (see cancelWatch).
+// It reports whether err was such an error.
 func (s *WatchServer) cancelOnAuthzError(
 	ctx context.Context,
 	w *watcher,
@@ -450,19 +457,63 @@ func (s *WatchServer) cancelOnAuthzError(
 
 	slog.ErrorContext(ctx, "etcd watch cancelled: event could not be authorized", "watch_id", w.id, "error", err)
 
-	if !w.canceled.CompareAndSwap(false, true) {
-		// The client cancelled it first; it has already been told.
-		return true
-	}
-
 	rev, _ := s.repo.CurrentRevisionValue(ctx)
 
-	if sendErr := send(&etcdserverpb.WatchResponse{
+	s.cancelWatch(ctx, w, &etcdserverpb.WatchResponse{
 		Header:       newHeader(rev),
 		WatchId:      w.id,
 		Canceled:     true,
 		CancelReason: watchAuthzCancelReason,
-	}); sendErr != nil {
+	}, send)
+
+	return true
+}
+
+// cancelOnCompacted ends watcher w when err is a watchCompactedError, the way
+// etcd ends a watch whose start revision was compacted: Canceled with the
+// compacted revision as CompactRevision, no CancelReason, and header revision
+// 0. clientv3 surfaces it as rpctypes.ErrCompacted on the watch channel. It
+// reports whether err was such an error.
+func (s *WatchServer) cancelOnCompacted(
+	ctx context.Context,
+	w *watcher,
+	err error,
+	send func(*etcdserverpb.WatchResponse) error,
+) bool {
+	compacted, ok := errors.AsType[*watchCompactedError](err)
+	if !ok {
+		return false
+	}
+
+	s.cancelWatch(ctx, w, &etcdserverpb.WatchResponse{
+		Header:          newHeader(0),
+		WatchId:         w.id,
+		Canceled:        true,
+		CompactRevision: compacted.compactRevision,
+	}, send)
+
+	return true
+}
+
+// cancelWatch tells the client the server ended watcher w with resp, unless
+// the client cancelled it first, and releases its publisher subscription —
+// clientv3 drops a watch the server cancelled and never sends a CancelRequest
+// for it, so waiting for one would keep the subscription for the life of the
+// stream. The watcher stays in the stream's map (and the monitor) until the
+// stream ends: touching those from this goroutine would race with stream
+// teardown.
+func (s *WatchServer) cancelWatch(
+	ctx context.Context,
+	w *watcher,
+	resp *etcdserverpb.WatchResponse,
+	send func(*etcdserverpb.WatchResponse) error,
+) {
+	if !w.canceled.CompareAndSwap(false, true) {
+		// The client cancelled it first; it has already been told.
+		return
+	}
+
+	if sendErr := send(resp); sendErr != nil {
 		slog.DebugContext(ctx, "watch cancel send failed", "error", sendErr, "watch_id", w.id)
 	}
 
@@ -475,8 +526,6 @@ func (s *WatchServer) cancelOnAuthzError(
 	if w.cancel != nil {
 		w.cancel()
 	}
-
-	return true
 }
 
 // releaseWatcher is the single point of teardown for a watcher. Idempotent
@@ -516,7 +565,7 @@ func (s *WatchServer) runWatcher(
 	if startRevision > 0 && startRevision <= currentRev {
 		lastRev, err := s.replayHistory(ctx, w, startRevision, send)
 		if err != nil {
-			if !s.cancelOnAuthzError(ctx, w, err, send) {
+			if !s.cancelOnAuthzError(ctx, w, err, send) && !s.cancelOnCompacted(ctx, w, err, send) {
 				slog.Warn("watch replay failed", "error", err, "watch_id", w.id)
 			}
 
@@ -616,6 +665,11 @@ func (s *WatchServer) forwardBatch(
 	return lastSent, nil
 }
 
+// replayHistory sends the history from startRevision on, read from the
+// revision records page by page. The first page's bounds decide whether that
+// history still exists: a start below the compacted revision fails with a
+// watchCompactedError, as etcd refuses it. Returns the last main revision
+// sent.
 func (s *WatchServer) replayHistory(
 	ctx context.Context,
 	w *watcher,
@@ -627,55 +681,63 @@ func (s *WatchServer) replayHistory(
 	since := startRevision - 1
 	var lastSent int64
 
-	for {
+	for first := true; ; first = false {
 		if err := ctx.Err(); err != nil {
 			return lastSent, fmt.Errorf("replay history: %w", err)
 		}
 
-		entries, err := s.repo.ListChanges(ctx, since, batchSize)
+		page, err := s.repo.ListRevisionRecords(ctx, since, batchSize)
 		if err != nil {
-			return lastSent, fmt.Errorf("list changes for replay: %w", err)
+			return lastSent, fmt.Errorf("list revision records for replay: %w", err)
 		}
 
-		if len(entries) == 0 {
+		if first && startRevision < page.Bounds.Compacted {
+			return lastSent, &watchCompactedError{
+				startRevision:   startRevision,
+				compactRevision: page.Bounds.Compacted,
+			}
+		}
+
+		records := page.Records
+		if len(records) == 0 {
 			return lastSent, nil
 		}
 
-		newLastSent, err := s.replayEntries(ctx, w, entries, lastSent, send)
+		newLastSent, err := s.replayRecords(ctx, w, records, lastSent, send)
 		if err != nil {
 			return newLastSent, err
 		}
 
 		lastSent = newLastSent
-		since = entries[len(entries)-1].Revision
+		since = records[len(records)-1].Rev.Main
 
-		if len(entries) < batchSize {
+		if len(records) < batchSize {
 			return lastSent, nil
 		}
 	}
 }
 
-// replayEntries replays one page of ListChanges, one response per revision.
-// ListChanges never splits a revision, so each run of equal revision here is a
-// whole one. Returns the (possibly updated) lastSent revision.
-func (s *WatchServer) replayEntries(
+// replayRecords replays one page of revision records, one response per main
+// revision. A page never splits a revision, so each run of equal main revision
+// here is a whole one. Returns the (possibly updated) lastSent revision.
+func (s *WatchServer) replayRecords(
 	ctx context.Context,
 	w *watcher,
-	entries []*domain.ChangelogEntry,
+	records []*domain.RevisionRecord,
 	lastSent int64,
 	send func(*etcdserverpb.WatchResponse) error,
 ) (int64, error) {
-	for start := 0; start < len(entries); {
+	for start := 0; start < len(records); {
 		if err := ctx.Err(); err != nil {
-			return lastSent, fmt.Errorf("replay entry: %w", err)
+			return lastSent, fmt.Errorf("replay records: %w", err)
 		}
 
 		end := start + 1
-		for end < len(entries) && entries[end].Revision == entries[start].Revision {
+		for end < len(records) && records[end].Rev.Main == records[start].Rev.Main {
 			end++
 		}
 
-		newLastSent, err := s.replayRevision(ctx, w, entries[start:end], lastSent, send)
+		newLastSent, err := replayRevision(w, records[start:end], lastSent, send)
 		if err != nil {
 			return lastSent, err
 		}
@@ -687,93 +749,27 @@ func (s *WatchServer) replayEntries(
 	return lastSent, nil
 }
 
-// replayRevision sends the changelog entries of one revision that match the
-// watcher in a single response, in the order they were made. Returns the
-// (possibly updated) lastSent revision.
-func (s *WatchServer) replayRevision(
-	ctx context.Context,
-	w *watcher,
-	entries []*domain.ChangelogEntry,
-	lastSent int64,
-	send func(*etcdserverpb.WatchResponse) error,
-) (int64, error) {
-	events := make([]*mvccpb.Event, 0, len(entries))
-
-	for _, e := range entries {
-		matched, err := w.matchChangelog(e)
-		if err != nil {
-			return lastSent, err
-		}
-
-		if matched {
-			events = append(events, changelogToEvent(e, s.replayValue(ctx, e)))
-		}
-	}
-
-	if len(events) == 0 {
-		return lastSent, nil
-	}
-
-	rev := entries[0].Revision
-
-	resp := &etcdserverpb.WatchResponse{
-		Header:  newHeader(rev),
-		WatchId: w.id,
-		Events:  events,
-	}
-
-	if err := send(resp); err != nil {
-		return lastSent, err
-	}
-
-	if rev > lastSent {
-		lastSent = rev
-	}
-
-	return lastSent, nil
-}
-
-// replayValue returns the value a replayed put wrote, or nil for a delete. A
-// failed lookup is logged and replayed without a value rather than ending the
-// watch.
-func (s *WatchServer) replayValue(ctx context.Context, e *domain.ChangelogEntry) []byte {
-	if e.Type == domain.EventTypeDeleted {
-		return nil
-	}
-
-	v, err := s.repo.GetKVAtRevision(ctx, e.Namespace, e.Path, e.Revision)
-	if err != nil {
-		slog.Warn("watch history lookup failed",
-			"error", err,
-			"ns", e.Namespace,
-			"path", e.Path,
-			"rev", e.Revision)
-	}
-
-	return v
-}
-
 func (w *watcher) matchEvent(ev domain.WatchEvent) (bool, error) {
-	if !w.acceptsType(ev.Type) {
+	if !w.acceptsType(ev.Type == domain.EventTypeDeleted) {
 		return false, nil
 	}
 
 	return w.matchKey(domain.KeyRef{Namespace: ev.Namespace, Path: ev.Path})
 }
 
-func (w *watcher) matchChangelog(e *domain.ChangelogEntry) (bool, error) {
-	if !w.acceptsType(e.Type) {
+func (w *watcher) matchRecord(rec *domain.RevisionRecord) (bool, error) {
+	if !w.acceptsType(rec.Deleted) {
 		return false, nil
 	}
 
-	return w.matchKey(domain.KeyRef{Namespace: e.Namespace, Path: e.Path})
+	return w.matchKey(rec.Key)
 }
 
 // acceptsType applies the NOPUT / NODELETE filters. Every non-delete event
 // is a PUT on the wire (see eventToProto), so created and updated both count
 // as puts.
-func (w *watcher) acceptsType(t domain.EventType) bool {
-	if t == domain.EventTypeDeleted {
+func (w *watcher) acceptsType(deleted bool) bool {
+	if deleted {
 		return !w.noDelete
 	}
 
@@ -848,27 +844,64 @@ func eventToProto(ev domain.WatchEvent) *mvccpb.Event {
 	}
 }
 
-func changelogToEvent(e *domain.ChangelogEntry, value []byte) *mvccpb.Event {
-	key := domain.EncodeKey(domain.KeyRef{Namespace: e.Namespace, Path: e.Path})
+// replayRevision sends the records of one main revision that match the
+// watcher in a single response, in the order the transaction made them.
+// Returns the (possibly updated) lastSent revision.
+func replayRevision(
+	w *watcher,
+	records []*domain.RevisionRecord,
+	lastSent int64,
+	send func(*etcdserverpb.WatchResponse) error,
+) (int64, error) {
+	events := make([]*mvccpb.Event, 0, len(records))
 
+	for _, rec := range records {
+		matched, err := w.matchRecord(rec)
+		if err != nil {
+			return lastSent, err
+		}
+
+		if matched {
+			events = append(events, recordToEvent(rec))
+		}
+	}
+
+	if len(events) == 0 {
+		return lastSent, nil
+	}
+
+	rev := records[0].Rev.Main
+
+	if err := send(&etcdserverpb.WatchResponse{
+		Header:  newHeader(rev),
+		WatchId: w.id,
+		Events:  events,
+	}); err != nil {
+		return lastSent, err
+	}
+
+	return max(lastSent, rev), nil
+}
+
+// recordToEvent is the event etcd emits for the change rec recorded: a PUT
+// carrying the key exactly as the change left it, or a DELETE whose KeyValue
+// holds only the key and the deleting revision.
+func recordToEvent(rec *domain.RevisionRecord) *mvccpb.Event {
 	kv := &mvccpb.KeyValue{
-		Key:         key,
-		ModRevision: e.Revision,
-		Version:     e.Version,
-		Value:       value,
+		Key:         domain.EncodeKey(rec.Key),
+		ModRevision: rec.Rev.Main,
 	}
 
-	evType := mvccpb.PUT
-	if e.Type == domain.EventTypeDeleted {
-		evType = mvccpb.DELETE
-		kv.Value = nil
-		kv.Version = 0 // etcd semantics: delete events reset version to 0
+	if rec.Deleted {
+		return &mvccpb.Event{Type: mvccpb.DELETE, Kv: kv}
 	}
 
-	return &mvccpb.Event{
-		Type: evType,
-		Kv:   kv,
-	}
+	kv.Value = rec.Value
+	kv.CreateRevision = rec.CreateRev
+	kv.Version = rec.Version
+	kv.Lease = rec.Lease
+
+	return &mvccpb.Event{Type: mvccpb.PUT, Kv: kv}
 }
 
 func revisionOfEvent(ev domain.WatchEvent) int64 {
