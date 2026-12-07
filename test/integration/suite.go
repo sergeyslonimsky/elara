@@ -191,6 +191,11 @@ func testConfig(t *testing.T) config.Config {
 		Client: config.Client{
 			History:      config.ClientHistory{MaxRecords: 1000, MaxAge: 30 * 24 * time.Hour},
 			RecentEvents: config.ClientRecentEvents{Capacity: 100},
+			// The production PAT lifetimes, so a PAT issued without an expiry
+			// (as the profile UI does by default) gets a usable one.
+			Auth: config.ClientAuth{
+				PAT: config.PATConfig{DefaultTTL: 30 * 24 * time.Hour, MaxTTL: 365 * 24 * time.Hour},
+			},
 		},
 		Metrics: config.MetricsConfig{Enabled: false},
 		Tracing: config.TracingConfig{Enabled: false},

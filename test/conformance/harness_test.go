@@ -45,6 +45,13 @@ const (
 	serverEtcd      server = "etcd"
 	serverElara     server = "elara"
 	serverElaraAuth server = "elara_auth"
+	serverElaraPAT  server = "elara_pat"
+)
+
+// The user the PAT variant logs in as, and the group their rights come from.
+const (
+	patUser  = "conformance-pat@example.com"
+	patGroup = "conformance-writers"
 )
 
 // startEtcd boots a single-member embedded etcd on loopback port-0 listeners
@@ -135,6 +142,28 @@ func startElaraAuth(t *testing.T) *clientv3.Client {
 	addr := s.StartEtcdWithAuth(t)
 
 	return newClient(t, clientv3.Config{Endpoints: []string{addr}, Username: tokenUser, Password: tokenSecret})
+}
+
+// startElaraPAT serves the etcd port with the production auth interceptor and
+// logs in as a user (etcdctl-style --user=<email> --password=elp_…) with an
+// unscoped personal access token. The user's group reads and writes every
+// namespace, so the PAT may do what the wildcard writer token of
+// startElaraAuth does — through the owner's Casbin rights instead of a grant
+// of its own.
+func startElaraPAT(t *testing.T) *clientv3.Client {
+	t.Helper()
+
+	s := newElara(t)
+	s.AddPersona(t, patUser, patGroup, itest.NamespacePerms(
+		patGroup,
+		[]domain.Action{domain.ActionRead, domain.ActionWrite},
+		domain.DomainAll,
+	))
+	pat := s.IssuePAT(t, patUser, domain.PATScope{})
+
+	addr := s.StartEtcdWithAuth(t)
+
+	return newClient(t, clientv3.Config{Endpoints: []string{addr}, Username: patUser, Password: pat.Secret})
 }
 
 func newClient(t *testing.T, cfg clientv3.Config) *clientv3.Client {
