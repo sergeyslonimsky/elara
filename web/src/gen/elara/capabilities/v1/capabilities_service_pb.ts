@@ -4,13 +4,15 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { Duration } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_duration } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file elara/capabilities/v1/capabilities_service.proto.
  */
 export const file_elara_capabilities_v1_capabilities_service: GenFile = /*@__PURE__*/
-  fileDesc("CjBlbGFyYS9jYXBhYmlsaXRpZXMvdjEvY2FwYWJpbGl0aWVzX3NlcnZpY2UucHJvdG8SFWVsYXJhLmNhcGFiaWxpdGllcy52MSIYChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Im4KF0dldENhcGFiaWxpdGllc1Jlc3BvbnNlEh8KF2V0Y2RfdG9rZW5fYXV0aF9lbmFibGVkGAEgASgIEh8KF3VzZXJfbWFuYWdlbWVudF9lbmFibGVkGAIgASgIEhEKCWRlbW9fbW9kZRgDIAEoCDKHAQoTQ2FwYWJpbGl0aWVzU2VydmljZRJwCg9HZXRDYXBhYmlsaXRpZXMSLS5lbGFyYS5jYXBhYmlsaXRpZXMudjEuR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdBouLmVsYXJhLmNhcGFiaWxpdGllcy52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZUKBAgoZY29tLmVsYXJhLmNhcGFiaWxpdGllcy52MUIYQ2FwYWJpbGl0aWVzU2VydmljZVByb3RvUAFaVGdpdGh1Yi5jb20vc2VyZ2V5c2xvbmltc2t5L2VsYXJhL2ludGVybmFsL3Byb3RvL2VsYXJhL2NhcGFiaWxpdGllcy92MTtjYXBhYmlsaXRpZXN2MaICA0VDWKoCFUVsYXJhLkNhcGFiaWxpdGllcy5WMcoCFUVsYXJhXENhcGFiaWxpdGllc1xWMeICIUVsYXJhXENhcGFiaWxpdGllc1xWMVxHUEJNZXRhZGF0YeoCF0VsYXJhOjpDYXBhYmlsaXRpZXM6OlYxYgZwcm90bzM");
+  fileDesc("CjBlbGFyYS9jYXBhYmlsaXRpZXMvdjEvY2FwYWJpbGl0aWVzX3NlcnZpY2UucHJvdG8SFWVsYXJhLmNhcGFiaWxpdGllcy52MSIYChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0IugBChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRIfChdldGNkX3Rva2VuX2F1dGhfZW5hYmxlZBgBIAEoCBIfChd1c2VyX21hbmFnZW1lbnRfZW5hYmxlZBgCIAEoCBIRCglkZW1vX21vZGUYAyABKAgSFAoMcGF0c19lbmFibGVkGAQgASgIEjIKD3BhdF9kZWZhdWx0X3R0bBgFIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIuCgtwYXRfbWF4X3R0bBgGIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbjKHAQoTQ2FwYWJpbGl0aWVzU2VydmljZRJwCg9HZXRDYXBhYmlsaXRpZXMSLS5lbGFyYS5jYXBhYmlsaXRpZXMudjEuR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdBouLmVsYXJhLmNhcGFiaWxpdGllcy52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZUKBAgoZY29tLmVsYXJhLmNhcGFiaWxpdGllcy52MUIYQ2FwYWJpbGl0aWVzU2VydmljZVByb3RvUAFaVGdpdGh1Yi5jb20vc2VyZ2V5c2xvbmltc2t5L2VsYXJhL2ludGVybmFsL3Byb3RvL2VsYXJhL2NhcGFiaWxpdGllcy92MTtjYXBhYmlsaXRpZXN2MaICA0VDWKoCFUVsYXJhLkNhcGFiaWxpdGllcy5WMcoCFUVsYXJhXENhcGFiaWxpdGllc1xWMeICIUVsYXJhXENhcGFiaWxpdGllc1xWMVxHUEJNZXRhZGF0YeoCF0VsYXJhOjpDYXBhYmlsaXRpZXM6OlYxYgZwcm90bzM", [file_google_protobuf_duration]);
 
 /**
  * @generated from message elara.capabilities.v1.GetCapabilitiesRequest
@@ -52,6 +54,28 @@ export type GetCapabilitiesResponse = Message<"elara.capabilities.v1.GetCapabili
    * @generated from field: bool demo_mode = 3;
    */
   demoMode: boolean;
+
+  /**
+   * Whether users can issue personal access tokens (PATService is mounted):
+   * etcd client auth is on and UI auth is on with a real login type.
+   *
+   * @generated from field: bool pats_enabled = 4;
+   */
+  patsEnabled: boolean;
+
+  /**
+   * Lifetime a PAT gets when issued without an expiry. Set when pats_enabled.
+   *
+   * @generated from field: google.protobuf.Duration pat_default_ttl = 5;
+   */
+  patDefaultTtl?: Duration;
+
+  /**
+   * Longest lifetime a PAT can be issued with. Set when pats_enabled.
+   *
+   * @generated from field: google.protobuf.Duration pat_max_ttl = 6;
+   */
+  patMaxTtl?: Duration;
 };
 
 /**

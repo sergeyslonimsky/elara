@@ -1,8 +1,10 @@
 import { useQuery } from "@connectrpc/connect-query";
+import { useMemo } from "react";
 import { ErrorCard } from "@/components/error-card";
 import { PATTable } from "@/components/pat-table";
 import { SkeletonList } from "@/components/skeleton-list";
 import { listMyPATs } from "@/gen/elara/pat/v1/pat_service-PATService_connectquery";
+import { usePATSettings } from "@/hooks/use-pats-enabled";
 import { IssuePATDialog } from "./issue-pat-dialog";
 
 interface PersonalAccessTokensSectionProps {
@@ -14,6 +16,11 @@ export function PersonalAccessTokensSection({
 	email,
 }: PersonalAccessTokensSectionProps) {
 	const { data, isLoading, error } = useQuery(listMyPATs, {});
+	const { defaultTtlMs, maxTtlMs } = usePATSettings();
+	const limits = useMemo(
+		() => ({ defaultTtlMs, maxTtlMs }),
+		[defaultTtlMs, maxTtlMs],
+	);
 
 	return (
 		<section
@@ -37,7 +44,7 @@ export function PersonalAccessTokensSection({
 						one.
 					</p>
 				</div>
-				<IssuePATDialog email={email} />
+				<IssuePATDialog email={email} limits={limits} />
 			</div>
 
 			{error && <ErrorCard message={error.message} />}

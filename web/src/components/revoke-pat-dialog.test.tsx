@@ -6,12 +6,18 @@ import {
 	revokeMyPAT,
 	revokeUserPAT,
 } from "@/gen/elara/pat/v1/pat_service-PATService_connectquery";
+import { invalidateAllPATs } from "@/lib/queries";
 import { TestProviders } from "@/test/test-utils";
 import { RevokePATDialog } from "./revoke-pat-dialog";
 
 vi.mock("@connectrpc/connect-query", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
 	return { ...actual, useMutation: vi.fn() };
+});
+
+vi.mock("@/lib/queries", async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return { ...actual, invalidateAllPATs: vi.fn() };
 });
 
 const PAT_ID = "00000000-0000-0000-0000-0000000000a1";
@@ -79,5 +85,26 @@ describe("RevokePATDialog", () => {
 			revokeUserPAT,
 			expect.anything(),
 		);
+	});
+
+	test("refreshes both the own and the admin PAT lists after a revoke", async () => {
+		const ue = userEvent.setup();
+		vi.mocked(useMutation).mockImplementation(((
+			_method: unknown,
+			opts: { onSuccess?: () => void },
+		) => ({
+			mutate: vi.fn(() => opts.onSuccess?.()),
+			isPending: false,
+		})) as unknown as typeof useMutation);
+		render(
+			<TestProviders>
+				<RevokePATDialog patId={PAT_ID} patName="laptop" userId={USER_ID} />
+			</TestProviders>,
+		);
+
+		await ue.click(screen.getByRole("button", { name: "Revoke laptop" }));
+		await ue.click(await screen.findByRole("button", { name: "Revoke" }));
+
+		expect(invalidateAllPATs).toHaveBeenCalledOnce();
 	});
 });

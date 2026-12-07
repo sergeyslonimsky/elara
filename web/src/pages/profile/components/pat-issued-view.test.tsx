@@ -43,6 +43,14 @@ describe("PATIssuedView", () => {
 
 		expect(screen.getByRole("alert")).toHaveTextContent(/won't see it again/i);
 		expect(screen.getByLabelText("Token")).toHaveValue("elp_secret");
+		// The password is the secret, never the token's name.
+		const description = screen.getByText(/is ready/);
+		expect(description).toHaveTextContent(/the token below as the password/i);
+		expect(description).not.toHaveTextContent(/laptop as/i);
+		expect(
+			screen.getByDisplayValue(/--password=elp_secret /),
+		).toBeInTheDocument();
+		expect(screen.queryByDisplayValue(/--password=laptop/)).toBeNull();
 
 		await ue.click(screen.getByRole("button", { name: "Copy token" }));
 		expect(await navigator.clipboard.readText()).toBe("elp_secret");

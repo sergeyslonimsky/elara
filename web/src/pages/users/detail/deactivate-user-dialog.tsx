@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import type { User } from "@/gen/elara/user/v1/user_pb";
 import { deactivateUser } from "@/gen/elara/user/v1/user_service-UserService_connectquery";
-import { invalidate } from "@/lib/queries";
+import { invalidate, invalidateUserPATs } from "@/lib/queries";
 import { toastError } from "@/lib/toast";
 
 interface DeactivateUserDialogProps {
@@ -35,6 +35,7 @@ export function DeactivateUserDialog({
 			toast.success(`User "${user.email}" deactivated`);
 			invalidate(queryClient, "user");
 			invalidate(queryClient, "users");
+			invalidateUserPATs(queryClient, user.id);
 			onOpenChange(false);
 			onSuccess();
 		},

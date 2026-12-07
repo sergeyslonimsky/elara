@@ -19,7 +19,7 @@ import {
 	revokeMyPAT,
 	revokeUserPAT,
 } from "@/gen/elara/pat/v1/pat_service-PATService_connectquery";
-import { invalidate } from "@/lib/queries";
+import { invalidateAllPATs } from "@/lib/queries";
 import { toastError } from "@/lib/toast";
 
 interface RevokePATDialogProps {
@@ -41,8 +41,8 @@ export function RevokePATDialog({
 
 	const onSuccess = useCallback(() => {
 		toast.success(`Personal access token "${patName}" revoked`);
-		invalidate(queryClient, userId ? "userPats" : "myPats");
-	}, [patName, queryClient, userId]);
+		invalidateAllPATs(queryClient);
+	}, [patName, queryClient]);
 
 	const revokeMine = useMutation(revokeMyPAT, {
 		onSuccess,

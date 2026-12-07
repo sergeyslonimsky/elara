@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { UserSchema } from "@/gen/elara/user/v1/user_pb";
+import { invalidateUserPATs } from "@/lib/queries";
 import { TestProviders } from "@/test/test-utils";
 import { DeleteUserDialog } from "./delete-user-dialog";
 
@@ -33,6 +34,15 @@ vi.mock("@tanstack/react-query", async (importOriginal) => {
 	return {
 		...actual,
 		useQueryClient: vi.fn(() => ({ invalidateQueries: vi.fn() })),
+	};
+});
+
+vi.mock("@/lib/queries", async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return {
+		...actual,
+		invalidateUserGroupGraph: vi.fn(),
+		invalidateUserPATs: vi.fn(),
 	};
 });
 
@@ -144,5 +154,9 @@ describe("DeleteUserDialog", () => {
 		await ue.click(screen.getByRole("button", { name: /delete user/i }));
 
 		expect(navigateSpy).toHaveBeenCalledWith("/users");
+		expect(invalidateUserPATs).toHaveBeenCalledWith(
+			expect.anything(),
+			mockUser.id,
+		);
 	});
 });

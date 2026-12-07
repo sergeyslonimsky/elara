@@ -18,7 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import type { User } from "@/gen/elara/user/v1/user_pb";
 import { deleteUser } from "@/gen/elara/user/v1/user_service-UserService_connectquery";
-import { invalidateUserGroupGraph } from "@/lib/queries";
+import { invalidateUserGroupGraph, invalidateUserPATs } from "@/lib/queries";
 import { toastError } from "@/lib/toast";
 
 interface DeleteUserDialogProps {
@@ -61,6 +61,7 @@ export function DeleteUserDialog({
 		onSuccess: () => {
 			toast.success(`User "${user.email}" deleted`);
 			invalidateUserGroupGraph(queryClient);
+			invalidateUserPATs(queryClient, user.id);
 			onOpenChange(false);
 			void navigate("/users");
 		},

@@ -32,7 +32,7 @@ function mockList(state: { data?: unknown; error?: unknown }) {
 	} as unknown as ReturnType<typeof useQuery>);
 }
 
-function renderSection(capabilities?: { etcdTokenAuthEnabled?: boolean }) {
+function renderSection(capabilities = { patsEnabled: true }) {
 	render(
 		<TestProviders
 			authContext={authenticatedContext(denyAllAbility, {
@@ -101,7 +101,7 @@ describe("UserPATsSection", () => {
 
 	test("is hidden and does not query when PATs are off", () => {
 		mockList({ data: { pats: [] } });
-		renderSection({ etcdTokenAuthEnabled: false });
+		renderSection({ patsEnabled: false });
 
 		expect(screen.queryByRole("heading", heading)).not.toBeInTheDocument();
 		expect(vi.mocked(useQuery)).toHaveBeenCalledWith(
