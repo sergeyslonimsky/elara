@@ -144,7 +144,10 @@ func (m *DBManager) runTx(
 	tx *bolt.Tx,
 	callback func(context.Context) error,
 ) (err error) {
-	txCtx := context.WithValue(context.WithValue(ctx, txKey{}, tx), txScopeKey{}, &txScope{})
+	scope := &txScope{}
+	defer scope.close()
+
+	txCtx := context.WithValue(context.WithValue(ctx, txKey{}, tx), txScopeKey{}, scope)
 
 	done := false
 	defer func() {
