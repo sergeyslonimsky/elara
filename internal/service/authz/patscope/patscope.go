@@ -25,6 +25,7 @@ import (
 // permissions answers what the owner may do with namespaces. It must never
 // skip checks: a PAT is only ever admitted with client authentication on.
 type permissions interface {
+	Has(principal string, perm domain.Permission) bool
 	HasNamespace(actor, name string, action domain.Action) bool
 	EffectiveNamespaces(actor string, action domain.Action) authz.DomainSet
 }
@@ -90,8 +91,9 @@ func (a *Authorizer) AuthorizeRange(
 // key range. Leases are granted, renewed and revoked only through a scope that
 // allows writes, by an owner who can write to a namespace the scope reaches;
 // compaction is a write in etcd and follows the same rule; the read-only
-// cluster RPCs are open to any PAT; a snapshot is refused until the
-// superadmin-capable rule exists.
+// cluster RPCs are open to any PAT; the RPCs that expose the whole store or
+// its users and permissions — Snapshot, HashKV, the read-only Auth RPCs —
+// need a superadmin-capable PAT.
 func (a *Authorizer) AuthorizeOperation(
 	_ context.Context,
 	principal *domain.Principal,
@@ -113,8 +115,13 @@ func (a *Authorizer) AuthorizeOperation(
 		domain.EtcdOpMaintenanceAlarm,
 		domain.EtcdOpMemberList:
 		return nil
-	case domain.EtcdOpSnapshot:
-		return forbidden("snapshot is not available to a personal access token yet")
+	case domain.EtcdOpSnapshot,
+		domain.EtcdOpHashKV,
+		domain.EtcdOpAuthUserList,
+		domain.EtcdOpAuthUserGet,
+		domain.EtcdOpAuthRoleList,
+		domain.EtcdOpAuthRoleGet:
+		return a.requireSuperadmin(grant)
 	default:
 		return forbidden(fmt.Sprintf("unknown operation %q", op))
 	}
@@ -130,6 +137,24 @@ func (a *Authorizer) requireWrite(grant *domain.PATGrant, what string) error {
 
 	if !a.writesAnyScopedNamespace(grant) {
 		return forbidden(what + " write access to a namespace in scope")
+	}
+
+	return nil
+}
+
+// requireSuperadmin is the rule for the RPCs that reach the whole store or
+// its access model. A PAT qualifies when its owner holds every permission on
+// every namespace (Enforce(*, *, *)) at the moment of the request, and its
+// scope does not narrow namespaces. A read-only scope qualifies: every RPC
+// behind this rule only reads.
+func (a *Authorizer) requireSuperadmin(grant *domain.PATGrant) error {
+	if grant.Scope.NarrowsNamespaces() {
+		return forbidden("requires a personal access token whose scope does not narrow namespaces")
+	}
+
+	superadmin := domain.Permission{Object: domain.ObjectAll, Action: domain.ActionAll, Domain: domain.DomainAll}
+	if !a.perms.Has(grant.OwnerID, superadmin) {
+		return forbidden("requires a superadmin owner")
 	}
 
 	return nil

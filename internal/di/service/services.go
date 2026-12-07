@@ -16,6 +16,7 @@ import (
 	clientsuc "github.com/sergeyslonimsky/elara/internal/usecase/clients"
 	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
 	dashboarduc "github.com/sergeyslonimsky/elara/internal/usecase/dashboard"
+	etcdauthuc "github.com/sergeyslonimsky/elara/internal/usecase/etcdauth"
 	filteruc "github.com/sergeyslonimsky/elara/internal/usecase/filter"
 	groupuc "github.com/sergeyslonimsky/elara/internal/usecase/group"
 	leaseuc "github.com/sergeyslonimsky/elara/internal/usecase/lease"
@@ -44,9 +45,12 @@ type Services struct {
 	Group     *groupuc.Service
 	Token     *tokenuc.Service
 	PAT       *patuc.Service
-	Auth      *authuc.Service
-	Filter    *filteruc.Service
-	Lease     *leaseuc.Service
+	// EtcdAuth describes users, groups and permissions for etcd's read-only
+	// Auth RPCs. It does no authorization of its own.
+	EtcdAuth *etcdauthuc.Service
+	Auth     *authuc.Service
+	Filter   *filteruc.Service
+	Lease    *leaseuc.Service
 
 	// LeaseExpirer is started by cmd/service/main.go. Without it leases are
 	// granted and renewed but never expire, so keys attached to one outlive
@@ -87,10 +91,7 @@ func NewServices(
 	authzSvc := authz.NewAuthz(pdp)
 	userSvc := auth.NewUserService(a.AuthUsers)
 	adminBootstrap := auth.NewAdminBootstrap(a.StorageManager, userSvc, a.AuthGroups, a.AuthPolicy)
-	patSvc := pats.New(a.PATRepo, a.PATEventRepo, pats.RealClock{}, pats.Limits{
-		DefaultTTL: cfg.Client.Auth.PAT.DefaultTTL,
-		MaxTTL:     cfg.Client.Auth.PAT.MaxTTL,
-	})
+	patSvc := newPATService(a, cfg)
 
 	services := &Services{
 		Config: configuc.New(
@@ -126,10 +127,11 @@ func NewServices(
 			pap,
 			scope,
 		),
-		Group:  groupuc.New(a.StorageManager, a.AuthGroups, pdp, pap, scope),
-		Token:  tokenuc.New(a.StorageManager, pdp, a.AuthTokens),
-		PAT:    patuc.New(a.StorageManager, patSvc, a.AuthUsers, scope),
-		Filter: filteruc.New(pdp, a.NamespaceRepo, a.AuthGroups, a.AuthUsers),
+		Group:    groupuc.New(a.StorageManager, a.AuthGroups, pdp, pap, scope),
+		Token:    tokenuc.New(a.StorageManager, pdp, a.AuthTokens),
+		PAT:      patuc.New(a.StorageManager, patSvc, a.AuthUsers, scope),
+		EtcdAuth: etcdauthuc.New(a.StorageManager, a.AuthUsers, a.AuthGroups, pap),
+		Filter:   filteruc.New(pdp, a.NamespaceRepo, a.AuthGroups, a.AuthUsers),
 
 		Authz:          authzSvc,
 		PATPermissions: authz.NewPDP(enforcer),
@@ -155,6 +157,15 @@ func NewServices(
 	}
 
 	return services, nil
+}
+
+// newPATService builds the personal access token service with the configured
+// lifetimes.
+func newPATService(a *Adapters, cfg config.Config) *pats.Service {
+	return pats.New(a.PATRepo, a.PATEventRepo, pats.RealClock{}, pats.Limits{
+		DefaultTTL: cfg.Client.Auth.PAT.DefaultTTL,
+		MaxTTL:     cfg.Client.Auth.PAT.MaxTTL,
+	})
 }
 
 // configureAuthService wires the auth usecase (and its OIDC provider, when

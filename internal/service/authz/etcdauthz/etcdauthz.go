@@ -106,10 +106,10 @@ func (allowAll) AuthorizeRange(context.Context, *domain.Principal, domain.KeyRan
 func (allowAll) AuthorizeOperation(_ context.Context, _ *domain.Principal, op domain.EtcdOperation) error {
 	switch op {
 	case domain.EtcdOpSnapshot:
-		// Allowed like everything else while authorization is off. Whether a
-		// snapshot — a copy of every namespace, locks and all — should be
-		// open to an unauthenticated caller is undecided and has to be settled
-		// before the Snapshot RPC is served.
+		// Allowed like everything else while authorization is off: the etcd
+		// port is no more restricted than the UI is with its auth off.
+		// client.auth.enabled is the one switch for whether the port checks
+		// credentials at all.
 		return nil
 	case domain.EtcdOpLeaseGrant,
 		domain.EtcdOpLeaseKeepAlive,
@@ -119,7 +119,12 @@ func (allowAll) AuthorizeOperation(_ context.Context, _ *domain.Principal, op do
 		domain.EtcdOpCompact,
 		domain.EtcdOpMaintenanceStatus,
 		domain.EtcdOpMaintenanceAlarm,
-		domain.EtcdOpMemberList:
+		domain.EtcdOpMemberList,
+		domain.EtcdOpHashKV,
+		domain.EtcdOpAuthUserList,
+		domain.EtcdOpAuthUserGet,
+		domain.EtcdOpAuthRoleList,
+		domain.EtcdOpAuthRoleGet:
 		return nil
 	default:
 		return fmt.Errorf("%w: unknown operation %q", domain.ErrForbidden, op)
