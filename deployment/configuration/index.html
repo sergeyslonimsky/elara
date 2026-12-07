@@ -1259,6 +1259,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#history-retention" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        History retention
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#demo-mode" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1854,6 +1865,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#history-retention" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        History retention
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#demo-mode" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2152,6 +2174,46 @@ alone; read that section first.</p>
 <td><code>client.recent_events.capacity</code></td>
 <td><code>100</code></td>
 <td>Ring-buffer capacity for recent client events. Values <code>&lt;= 0</code> fall back to the default.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="history-retention">History retention</h2>
+<p>Revision history backs etcd point-in-time reads, watch-from-revision and the
+Web UI config history. It is bounded by server configuration only; the etcd
+<code>Compact</code> RPC never discards anything. See
+<a href="../../concepts/namespaces-configs/">Namespaces &amp; configs</a>.</p>
+<p>Downgrading below the release that introduced revision history is detected:
+when a newer release starts on a database an older one has written to, it
+repairs the revision history from the current state and compacts it at the
+current revision, logging a warning. History from before that point is gone —
+reads and watches below it fail with <code>ErrCompacted</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Env Var</th>
+<th>Config Key</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HISTORY_RETAINREVISIONS</code></td>
+<td><code>history.retainRevisions</code></td>
+<td><code>0</code> (keep everything)</td>
+<td>Keep only the newest N revisions, like etcd's <code>--auto-compaction-mode=revision</code>. Reads and watches below <code>current − N</code> fail with <code>ErrCompacted</code>, and the Web UI history lists the versions inside the window plus, for a key last changed before it, the version it held at the window's start — the one reads at the compaction revision return. Negative values are treated as <code>0</code>.</td>
+</tr>
+<tr>
+<td><code>HISTORY_PRUNE_INTERVAL</code></td>
+<td><code>history.prune.interval</code></td>
+<td><code>5m</code></td>
+<td>How often the retention window is applied. Values <code>&lt;= 0</code> fall back to the default.</td>
+</tr>
+<tr>
+<td><code>HISTORY_PRUNE_BATCH</code></td>
+<td><code>history.prune.batch</code></td>
+<td><code>1000</code></td>
+<td>Changes discarded per write transaction, so pruning a large backlog never holds the single database writer for long. Values <code>&lt;= 0</code> fall back to the default.</td>
 </tr>
 </tbody>
 </table>

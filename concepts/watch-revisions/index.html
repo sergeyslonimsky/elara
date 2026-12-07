@@ -1765,10 +1765,16 @@
 
 <h1 id="watch-revisions">Watch &amp; Revisions</h1>
 <h2 id="global-revision">Global Revision</h2>
-<p>Elara maintains a single <strong>monotonic revision counter</strong> that increments on every
-config write across all namespaces — the etcd <code>mod_revision</code> model. Each write
-stamps the config's <code>Revision</code> (and, on create, <code>CreateRevision</code>) with the
-counter's value and records a history entry at that revision.</p>
+<p>Elara maintains a single <strong>monotonic revision counter</strong> that increments once per
+write transaction that changes at least one key, across all namespaces — the
+etcd <code>mod_revision</code> model. A single Put, a DeleteRange, a lease revoke, a UI
+create/update/delete and a whole etcd <code>Txn</code> each advance it by exactly one,
+however many keys they touch; one that changes no key — a DeleteRange that
+matches nothing, a revoke of a lease without keys, a <code>Txn</code> whose chosen branch
+only reads — leaves it unchanged, as in etcd. Every
+key the transaction writes is stamped with that revision as its <code>Revision</code> (and,
+on create, <code>CreateRevision</code>), and a revision record — a tombstone for a delete
+— is recorded at it for each key.</p>
 <p>This counter is what enables point-in-time reads and etcd
 watch-from-revision, and it surfaces on the dashboard as the <strong>Global Revision</strong>
 KPI (<code>internal/usecase/dashboard/service_stats.go</code>, <code>CurrentRevision</code>). Because
@@ -1786,12 +1792,45 @@ messages, each identified by a client-chosen <code>WatchId</code>.</p>
   revision and Elara first <strong>replays history</strong> from that revision up through
   the current one, then transitions to live delivery — so a client that was
   disconnected can reconnect with its last-seen revision and not miss any
-  writes, the same resume pattern real etcd clients rely on.</li>
-<li><strong><code>PrevKv</code></strong> — set the flag on <code>WatchCreateRequest</code> to have each event
-  include the value as it was <em>before</em> the write, not just the new value.</li>
+  writes, the same resume pattern real etcd clients rely on. Replay reads the
+  revision records, so each replayed event carries the key exactly as that
+  change left it — value, version, create and mod revision, lease; a delete
+  carries the key and the deleting revision — the same <code>KeyValue</code> etcd sends.
+  Replay and live delivery hand over without a gap or a duplicate.</li>
+<li><strong>Compacted start revision</strong> — history reaches back to the compaction
+  revision (see <a href="../../reference/etcd-compatibility/">etcd compatibility</a>). A
+  watch whose <code>StartRevision</code> lies below it is cancelled as etcd cancels it:
+  <code>Canceled</code> with <code>CompactRevision</code> set to the compaction revision, which
+  clientv3 reports as <code>rpctypes.ErrCompacted</code> on the watch channel. Other
+  watches on the same stream are unaffected; a <code>StartRevision</code> equal to the
+  compaction revision is served. With a retention window configured
+  (<code>history.retainRevisions</code>, see
+  <a href="../namespaces-configs/">Namespaces &amp; configs</a>), the compaction revision
+  follows the current one at a distance of that many revisions, so a client
+  resuming from a revision older than the window gets this cancellation and
+  must re-read the current state before watching again — as with etcd's
+  auto-compaction. The Web UI config history shares the same window. With no
+  window (the default) retention never moves the compaction revision; the one
+  exception is startup after a downgrade, whose repair compacts at the current
+  revision (see <a href="../../deployment/configuration/#history-retention">Configuration</a>).
+  Every change at the compaction revision itself is kept until the boundary
+  moves past it, so a watch starting there receives all of them, deletes
+  included.</li>
+<li><strong><code>PrevKv</code></strong> — set the flag on <code>WatchCreateRequest</code> (<code>clientv3.WithPrevKV()</code>)
+  and a PUT over an existing key and every DELETE carry <code>PrevKv</code>: the key as it
+  was just before the event's revision — value, create and mod revision,
+  version, lease — as etcd sends it. A PUT that creates the key (including
+  re-creating it after a delete) carries none. Live events take it from the
+  write transaction itself; replayed events from the revision records. A
+  replayed event at the compaction revision carries none, since the state
+  before it is no longer held — etcd omits it in the same case. Writes made
+  through the Web UI / ConnectRPC API do not capture it yet: their events
+  reach etcd watchers without <code>PrevKv</code> while live, and with it when replayed.</li>
 <li><strong>Event-type filters</strong> — <code>NOPUT</code> / <code>NODELETE</code> in <code>WatchCreateRequest.filters</code>
   (<code>clientv3.WithFilterPut()</code> / <code>WithFilterDelete()</code>) drop events of that type
   server-side, both during history replay and in live delivery.</li>
+<li>The events of one revision arrive together in a single <code>WatchResponse</code>, in
+  the order the transaction made them — in live delivery and in replay alike.</li>
 <li>Every event is namespace/prefix filtered server-side against the watch's
   key range — clients only receive events for keys they actually asked about.</li>
 </ul>

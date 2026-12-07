@@ -1819,11 +1819,39 @@ namespace "default" + path "/foo.json"        →  /default/foo.json
 the second <code>/</code> onward (leading slash included) is the config path. See
 <a href="../../reference/etcd-compatibility/">Reference → etcd API compatibility</a> for
 the full RPC support matrix.</p>
-<p><strong>History.</strong> Every write appends a revision-stamped entry to the history
-bucket. You can list a config's history and read it as it existed at any past
-revision (<code>internal/usecase/config/service_history.go</code>, <code>GetKVAtRevision</code>) —
-this is what backs etcd point-in-time reads and watch-from-revision. See
+<p><strong>History.</strong> Every change to a key — UI or etcd, put or delete — appends one
+revision record to the <code>kv_revisions</code> bucket, in the same transaction that
+updates the key's current state. A record holds what etcd keeps per revision:
+the value, the version, the create revision, the lease, and a link to the
+key's previous record; a delete leaves a tombstone. Records are keyed by
+namespace, path and revision, so one key's history is a single ordered scan
+(<code>internal/storage/bbolt/config/kv_revisions.go</code>, record format in
+<code>internal/storage/internal/revision_record.go</code>). You can list a config's
+history and read it as it existed at any past revision
+(<code>internal/usecase/config/service_history.go</code>), and the same records back
+etcd point-in-time reads (<code>RangeQuery</code> at a revision) and watch-from-revision
+(<code>ListRevisionRecords</code>). See
 <a href="../watch-revisions/">Watch &amp; Revisions</a>.</p>
+<p>Databases written before revision records existed kept only values, in the
+<code>history</code> bucket. On first start the server seeds one record per live key from
+its current state and records the current revision as the compaction point
+(<code>sys/compact_revision</code>; a fresh database starts at 0); the old
+<code>history</code> rows stay and still back the Web UI history for revisions older than
+a key's first record.</p>
+<p><strong>Retention.</strong> By default history is kept forever. Set
+<code>history.retainRevisions</code> (<code>HISTORY_RETAINREVISIONS</code>) to <code>N</code> to keep only the
+newest <code>N</code> revisions, the way etcd's <code>--auto-compaction-mode=revision</code> does: a
+background worker (every <code>history.prune.interval</code>, default <code>5m</code>) raises the
+compaction point to <code>current − N</code> and then discards, in small transactions
+(<code>history.prune.batch</code> changes each), what lies at or below it — every record
+superseded by a later change at or below the point, every tombstone there (a
+key deleted that long ago disappears entirely), and the old value-only
+<code>history</code> rows. Each live key keeps its newest record at or below the point, so
+reads at the compaction revision still see every key. The window is one global
+boundary for etcd reads, watches and the Web UI history alike: a config's UI
+history then lists only the versions that remain. <code>0</code> keeps everything, as
+before. The etcd <code>Compact</code> RPC never discards anything; only this setting
+does. See <a href="../../deployment/configuration/#history-retention">Configuration</a>.</p>
 <p><strong>Config locking.</strong> Individual configs can be locked and unlocked
 (<code>internal/usecase/config/service_update.go</code>). While a config is locked, any
 attempt to update or delete it is rejected with <code>ErrLocked</code> — enforced in
