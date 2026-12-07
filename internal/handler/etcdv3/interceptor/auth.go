@@ -242,7 +242,7 @@ func hasCredentialPrefix(raw string) bool {
 
 func extractPeerIP(ctx context.Context) string {
 	p, ok := peer.FromContext(ctx)
-	if !ok {
+	if !ok || p.Addr == nil {
 		return ""
 	}
 
