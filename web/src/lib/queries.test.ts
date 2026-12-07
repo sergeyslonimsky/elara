@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { invalidate, invalidateAllConfigData } from "./queries";
+import {
+	invalidate,
+	invalidateAllConfigData,
+	invalidateAllPATs,
+	invalidateUserPATs,
+} from "./queries";
 
 vi.mock("@connectrpc/connect-query", () => ({
-	createConnectQueryKey: () => ["mock-key"],
+	createConnectQueryKey: (opts: { input?: unknown }) =>
+		opts.input === undefined ? ["mock-key"] : ["mock-key", opts.input],
 }));
 
 vi.mock(
@@ -57,6 +63,26 @@ describe("queries", () => {
 			invalidateAllConfigData(mockClient as never);
 
 			expect(mockClient.invalidateQueries).toHaveBeenCalledTimes(3);
+		});
+	});
+
+	describe("PAT lists", () => {
+		it("invalidateUserPATs targets one user's list", () => {
+			const mockClient = { invalidateQueries: vi.fn() };
+
+			invalidateUserPATs(mockClient as never, "user-1");
+
+			expect(mockClient.invalidateQueries).toHaveBeenCalledWith({
+				queryKey: ["mock-key", { userId: "user-1" }],
+			});
+		});
+
+		it("invalidateAllPATs refreshes the own and the admin lists", () => {
+			const mockClient = { invalidateQueries: vi.fn() };
+
+			invalidateAllPATs(mockClient as never);
+
+			expect(mockClient.invalidateQueries).toHaveBeenCalledTimes(2);
 		});
 	});
 });

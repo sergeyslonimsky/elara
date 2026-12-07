@@ -44,8 +44,8 @@ export function PATIssuedView({
 			<DialogHeader>
 				<DialogTitle>Token generated</DialogTitle>
 				<DialogDescription>
-					Use <span className="font-medium">{name}</span> as your etcd password
-					together with your email as the user name.
+					<span className="font-medium">{name}</span> is ready. Log in with your
+					email as the etcd user name and the token below as the password.
 				</DialogDescription>
 			</DialogHeader>
 			<div className="flex flex-col gap-4 py-2">

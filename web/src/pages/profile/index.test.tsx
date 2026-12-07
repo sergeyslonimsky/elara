@@ -16,10 +16,7 @@ vi.mock("@connectrpc/connect-query", async (importOriginal) => {
 });
 
 function renderPage(
-	capabilities: {
-		etcdTokenAuthEnabled?: boolean;
-		userManagementEnabled?: boolean;
-	},
+	capabilities: { patsEnabled?: boolean },
 	authType: AuthType = AuthType.BASIC,
 ) {
 	render(
@@ -48,30 +45,18 @@ describe("ProfilePage", () => {
 		} as unknown as ReturnType<typeof useQuery>);
 	});
 
-	test("shows the account and the PAT section when both auths are on", () => {
-		renderPage({ etcdTokenAuthEnabled: true, userManagementEnabled: true });
+	test("shows the account and the PAT section when the server enables PATs", () => {
+		renderPage({ patsEnabled: true });
 
 		expect(screen.getByText("alice@example.com")).toBeInTheDocument();
 		expect(screen.getByText("Alice")).toBeInTheDocument();
 		expect(screen.getByRole("heading", patsHeading)).toBeInTheDocument();
 	});
 
-	test.each([
-		["etcd client auth is off", { etcdTokenAuthEnabled: false }],
-		["UI auth is off", { userManagementEnabled: false }],
-	])("hides the PAT section when %s", (_name, capabilities) => {
-		renderPage(capabilities);
+	test("hides the PAT section when the server disables PATs", () => {
+		renderPage({ patsEnabled: false });
 
 		expect(screen.getByText("alice@example.com")).toBeInTheDocument();
-		expect(screen.queryByRole("heading", patsHeading)).not.toBeInTheDocument();
-	});
-
-	test("hides the PAT section under passthrough auth", () => {
-		renderPage(
-			{ etcdTokenAuthEnabled: true, userManagementEnabled: true },
-			AuthType.NONE,
-		);
-
 		expect(screen.queryByRole("heading", patsHeading)).not.toBeInTheDocument();
 	});
 });

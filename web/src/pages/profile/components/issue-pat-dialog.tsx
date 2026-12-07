@@ -4,9 +4,9 @@ import { ConnectError } from "@connectrpc/connect";
 import { useMutation } from "@connectrpc/connect-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { addDays, endOfDay, format, isAfter, parseISO } from "date-fns";
+import { format } from "date-fns";
 import { Plus } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -27,76 +27,59 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScopeSchema } from "@/gen/elara/pat/v1/pat_pb";
 import { issuePAT } from "@/gen/elara/pat/v1/pat_service-PATService_connectquery";
+import type { IssuePATResponse } from "@/gen/elara/pat/v1/pat_service_pb";
 import { invalidate } from "@/lib/queries";
+import {
+	EXPIRY_CHOICES,
+	type ExpiryLimits,
+	expiryOptions,
+	isExpiryChoice,
+	lastAllowedDate,
+	resolveExpiry,
+} from "./pat-expiry";
 import { PATIssuedView } from "./pat-issued-view";
 
 export const PAT_NAME_MAX_LENGTH = 128;
 
-const EXPIRY_PRESETS = {
-	"7d": { label: "7 days", days: 7 },
-	"30d": { label: "30 days", days: 30 },
-	"90d": { label: "90 days", days: 90 },
-	"1y": { label: "1 year", days: 365 },
-} as const satisfies Record<string, { label: string; days: number }>;
-
-type ExpiryPreset = keyof typeof EXPIRY_PRESETS;
-type ExpiryChoice = ExpiryPreset | "custom";
-
-const EXPIRY_CHOICES = ["7d", "30d", "90d", "1y", "custom"] as const;
-
-function isExpiryChoice(value: unknown): value is ExpiryChoice {
-	return (
-		typeof value === "string" &&
-		(EXPIRY_CHOICES as readonly string[]).includes(value)
-	);
+function buildSchema(limits: ExpiryLimits) {
+	return z
+		.object({
+			name: z
+				.string()
+				.trim()
+				.min(1, "Name is required")
+				.max(
+					PAT_NAME_MAX_LENGTH,
+					`Name must be at most ${PAT_NAME_MAX_LENGTH} characters`,
+				),
+			expiry: z.enum(EXPIRY_CHOICES),
+			customDate: z.string(),
+			readOnly: z.boolean(),
+			namespaces: z.array(z.string()),
+		})
+		.superRefine((v, ctx) => {
+			if (v.expiry !== "custom") return;
+			const resolved = resolveExpiry(
+				v.expiry,
+				v.customDate,
+				limits,
+				Date.now(),
+			);
+			if (resolved.kind === "invalid") {
+				ctx.addIssue({
+					code: "custom",
+					path: ["customDate"],
+					message: resolved.reason,
+				});
+			}
+		});
 }
 
-/**
- * Resolves the chosen expiry to an instant: a preset counts days from now, a
- * custom date expires at the end of that local day. Returns null for an
- * unparsable custom date.
- */
-export function resolveExpiry(
-	choice: ExpiryChoice,
-	customDate: string,
-	now: Date = new Date(),
-): Date | null {
-	if (choice !== "custom") return addDays(now, EXPIRY_PRESETS[choice].days);
-	if (!customDate) return null;
-	const date = parseISO(customDate);
-	if (Number.isNaN(date.getTime())) return null;
-	return endOfDay(date);
-}
-
-const schema = z
-	.object({
-		name: z
-			.string()
-			.trim()
-			.min(1, "Name is required")
-			.max(
-				PAT_NAME_MAX_LENGTH,
-				`Name must be at most ${PAT_NAME_MAX_LENGTH} characters`,
-			),
-		expiry: z.enum(EXPIRY_CHOICES),
-		customDate: z.string(),
-		readOnly: z.boolean(),
-		namespaces: z.array(z.string()),
-	})
-	.refine(
-		(v) => {
-			if (v.expiry !== "custom") return true;
-			const at = resolveExpiry(v.expiry, v.customDate);
-			return at !== null && isAfter(at, new Date());
-		},
-		{ path: ["customDate"], message: "Pick a date in the future" },
-	);
-
-type FormValues = z.infer<typeof schema>;
+type FormValues = z.infer<ReturnType<typeof buildSchema>>;
 
 const defaultValues: FormValues = {
 	name: "",
-	expiry: "30d",
+	expiry: "default",
 	customDate: "",
 	readOnly: false,
 	namespaces: [],
@@ -111,13 +94,26 @@ interface IssuedPAT {
 interface IssuePATDialogProps {
 	/** The caller's email: the user name etcdctl logs in with. */
 	readonly email: string;
+	/** Server expiry limits from the capabilities. */
+	readonly limits?: ExpiryLimits;
 }
 
-export function IssuePATDialog({ email }: IssuePATDialogProps) {
+const NO_LIMITS: ExpiryLimits = {};
+
+export function IssuePATDialog({
+	email,
+	limits = NO_LIMITS,
+}: IssuePATDialogProps) {
 	const [open, setOpen] = useState(false);
 	const [issued, setIssued] = useState<IssuedPAT | null>(null);
 	const [serverError, setServerError] = useState<string | null>(null);
+	// Bumped on every close: a request answered after its dialog session ended
+	// must not reveal its secret (or error) in a later session.
+	const sessionRef = useRef(0);
 	const queryClient = useQueryClient();
+
+	const schema = useMemo(() => buildSchema(limits), [limits]);
+	const options = useMemo(() => expiryOptions(limits), [limits]);
 
 	const form = useForm<FormValues>({
 		resolver: zodResolver(schema),
@@ -125,55 +121,82 @@ export function IssuePATDialog({ email }: IssuePATDialogProps) {
 		mode: "onChange",
 	});
 
-	// Closing the dialog drops the form and the revealed secret, so the secret
-	// is shown exactly once.
-	const handleOpenChange = useCallback(
-		(next: boolean) => {
-			setOpen(next);
-			if (!next) {
-				form.reset(defaultValues);
-				setIssued(null);
-				setServerError(null);
-			}
-		},
-		[form],
-	);
-
 	const mutation = useMutation(issuePAT, {
 		onSuccess: (data, vars) => {
 			const name = data.pat?.name || vars.name || "";
 			toast.success(`Personal access token "${name}" generated`);
 			invalidate(queryClient, "myPats");
-			setIssued({
-				name,
-				secret: data.secret,
-				namespaces: data.pat?.scope?.namespaces ?? vars.scope?.namespaces ?? [],
-			});
 		},
-		// Validation failures (e.g. expiry beyond the allowed maximum) are shown
-		// in the form so the user can correct them in place.
-		onError: (err) => setServerError(ConnectError.from(err).rawMessage),
 	});
+	const { reset: resetMutation } = mutation;
+
+	// Closing the dialog drops the form, the mutation state and the revealed
+	// secret, so the secret is shown exactly once.
+	const handleOpenChange = useCallback(
+		(next: boolean) => {
+			setOpen(next);
+			if (!next) {
+				sessionRef.current += 1;
+				form.reset(defaultValues);
+				resetMutation();
+				setIssued(null);
+				setServerError(null);
+			}
+		},
+		[form, resetMutation],
+	);
 
 	const onSubmit = (values: FormValues) => {
-		const expiresAt = resolveExpiry(values.expiry, values.customDate);
-		if (!expiresAt) return;
+		const resolved = resolveExpiry(
+			values.expiry,
+			values.customDate,
+			limits,
+			Date.now(),
+		);
+		if (resolved.kind === "invalid") return;
 		setServerError(null);
-		mutation.mutate({
-			name: values.name.trim(),
-			scope: create(ScopeSchema, {
-				readOnly: values.readOnly,
-				namespaces: values.namespaces,
-			}),
-			expiresAt: timestampFromDate(expiresAt),
-		});
+		const session = sessionRef.current;
+		const namespaces = values.namespaces;
+		mutation.mutate(
+			{
+				name: values.name.trim(),
+				scope: create(ScopeSchema, {
+					readOnly: values.readOnly,
+					namespaces,
+				}),
+				expiresAt:
+					resolved.kind === "at" ? timestampFromDate(resolved.at) : undefined,
+			},
+			{
+				onSuccess: (data: IssuePATResponse) => {
+					if (session !== sessionRef.current) return;
+					setIssued({
+						name: data.pat?.name || values.name.trim(),
+						secret: data.secret,
+						namespaces: data.pat?.scope?.namespaces ?? namespaces,
+					});
+				},
+				// Validation failures (e.g. expiry beyond the allowed maximum) are
+				// shown in the form so the user can correct them in place.
+				onError: (err: Error) => {
+					if (session !== sessionRef.current) return;
+					setServerError(ConnectError.from(err).rawMessage);
+				},
+			},
+		);
 	};
 
 	const expiry = useWatch({ control: form.control, name: "expiry" });
 	const readOnly = useWatch({ control: form.control, name: "readOnly" });
 	const namespaces = useWatch({ control: form.control, name: "namespaces" });
 	const { errors } = form.formState;
-	const [today] = useState(() => format(new Date(), "yyyy-MM-dd"));
+	const [dateBounds] = useState(() => {
+		const now = Date.now();
+		return {
+			min: format(now, "yyyy-MM-dd"),
+			max: lastAllowedDate(limits, now),
+		};
+	});
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
@@ -191,7 +214,11 @@ export function IssuePATDialog({ email }: IssuePATDialogProps) {
 						onDone={() => handleOpenChange(false)}
 					/>
 				) : (
-					<form onSubmit={form.handleSubmit(onSubmit)}>
+					<form
+						// handleSubmit is invoked per submit event, not during render:
+						// onSubmit reads the clock and the session ref.
+						onSubmit={(e) => void form.handleSubmit(onSubmit)(e)}
+					>
 						<DialogHeader>
 							<DialogTitle>Generate personal access token</DialogTitle>
 							<DialogDescription>
@@ -230,19 +257,17 @@ export function IssuePATDialog({ email }: IssuePATDialogProps) {
 									}}
 									className="flex flex-wrap gap-4"
 								>
-									{EXPIRY_CHOICES.map((choice) => (
-										<div key={choice} className="flex items-center gap-2">
+									{options.map((option) => (
+										<div key={option.value} className="flex items-center gap-2">
 											<RadioGroupItem
-												value={choice}
-												id={`pat-expiry-${choice}`}
+												value={option.value}
+												id={`pat-expiry-${option.value}`}
 											/>
 											<label
-												htmlFor={`pat-expiry-${choice}`}
+												htmlFor={`pat-expiry-${option.value}`}
 												className="cursor-pointer text-sm"
 											>
-												{choice === "custom"
-													? "Custom date"
-													: EXPIRY_PRESETS[choice].label}
+												{option.label}
 											</label>
 										</div>
 									))}
@@ -251,7 +276,8 @@ export function IssuePATDialog({ email }: IssuePATDialogProps) {
 									<Input
 										type="date"
 										aria-label="Expiry date"
-										min={today}
+										min={dateBounds.min}
+										max={dateBounds.max}
 										aria-invalid={Boolean(errors.customDate)}
 										{...form.register("customDate", {
 											deps: ["expiry"],

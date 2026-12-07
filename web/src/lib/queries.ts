@@ -83,6 +83,30 @@ export function invalidateAllConfigData(client: QueryClient): void {
 }
 
 /**
+ * Invalidate one user's PAT list (the admin view on the user page). Used after
+ * lifecycle changes of that user (deactivate, reactivate, delete).
+ */
+export function invalidateUserPATs(client: QueryClient, userId: string): void {
+	void client.invalidateQueries({
+		queryKey: createConnectQueryKey({
+			schema: listUserPATs,
+			input: { userId },
+			cardinality: undefined,
+		}),
+	});
+}
+
+/**
+ * Invalidate every PAT list — the caller's own and any user's — after a
+ * revoke: the admin page may be showing the caller's own tokens and vice
+ * versa, and the profile page has no user id to compare against.
+ */
+export function invalidateAllPATs(client: QueryClient): void {
+	invalidate(client, "myPats");
+	invalidate(client, "userPats");
+}
+
+/**
  * Invalidate everything affected by a user↔group membership change.
  * Used by UpdateUserGroups, UpdateGroupMembers, CreateUser/Group with initial
  * members, and DeleteUser.
