@@ -89,7 +89,7 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth) *Etc
 // usable token as the bypass principal instead of rejecting it. With
 // authentication off every request is the auth-disabled principal. Either way
 // a handler never sees a request without one.
-func EtcdAuthOptions(adapters *Adapters, services *Services, auth EtcdAuth) []coregrpc.Option {
+func EtcdAuthOptions(services *Services, auth EtcdAuth) []coregrpc.Option {
 	if !auth.Enabled && !auth.SkipPermissions {
 		ai := etcdinterceptor.NewAuthDisabledInterceptor()
 
@@ -106,7 +106,7 @@ func EtcdAuthOptions(adapters *Adapters, services *Services, auth EtcdAuth) []co
 		opts = append(opts, etcdinterceptor.WithPATs(services.PAT))
 	}
 
-	ti := etcdinterceptor.NewTokenInterceptor(adapters.AuthTokens, opts...)
+	ti := etcdinterceptor.NewTokenInterceptor(services.Token, opts...)
 
 	return []coregrpc.Option{
 		coregrpc.WithUnaryInterceptor(ti.Unary()),

@@ -4,7 +4,6 @@ import (
 	"context"
 	"net"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -89,7 +88,6 @@ func TestTokenInterceptor_ExtractPeerIP_WithPeer(t *testing.T) {
 	_, err := i.Unary()(ctx, struct{}{}, &grpc.UnaryServerInfo{}, handler)
 	require.NoError(t, err)
 
-	require.Eventually(t, func() bool {
-		return len(store.updatedHashes()) > 0
-	}, time.Second, 10*time.Millisecond)
+	// The use is recorded from the peer's host, without its port.
+	assert.Equal(t, []string{"10.0.0.5"}, store.recordedIPs())
 }

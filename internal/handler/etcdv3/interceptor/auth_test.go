@@ -31,11 +31,13 @@ func tokenHash(raw string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))
 }
 
-// stubTokenLookup is a test double for tokenLookup.
+// stubTokenLookup is a test double for the token usecase: it admits a known,
+// unexpired token and records each admitted use with its IP.
 type stubTokenLookup struct {
-	mu             sync.Mutex
-	tokens         map[string]*domain.Token
-	updateLastUsed []string // hashes that were updated
+	mu      sync.Mutex
+	tokens  map[string]*domain.Token
+	used    []string // hashes whose use was recorded
+	usedIPs []string // the IP of each recorded use
 }
 
 func newStubTokenLookup(tokens ...*domain.Token) *stubTokenLookup {
@@ -47,35 +49,38 @@ func newStubTokenLookup(tokens ...*domain.Token) *stubTokenLookup {
 	return &stubTokenLookup{tokens: m}
 }
 
-func (s *stubTokenLookup) GetByHash(_ context.Context, hash string) (*domain.Token, error) {
+func (s *stubTokenLookup) AuthenticateSecret(_ context.Context, secret, ip string) (*domain.Token, error) {
+	hash := tokenHash(secret)
+
 	token, ok := s.tokens[hash]
 	if !ok {
-		return nil, domain.NewNotFoundError("token", hash)
+		return nil, fmt.Errorf("unknown: %w", domain.ErrInvalidCredential)
 	}
 
-	return token, nil
-}
+	if token.IsExpired() {
+		return nil, fmt.Errorf("expired: %w", domain.ErrInvalidCredential)
+	}
 
-func (s *stubTokenLookup) UpdateLastUsed(
-	_ context.Context,
-	tokenHash, _ string,
-	_ time.Time,
-) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.updateLastUsed = append(s.updateLastUsed, tokenHash)
+	s.used = append(s.used, hash)
+	s.usedIPs = append(s.usedIPs, ip)
 
-	return nil
+	return token, nil
 }
 
 func (s *stubTokenLookup) updatedHashes() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	result := make([]string, len(s.updateLastUsed))
-	copy(result, s.updateLastUsed)
+	return append([]string(nil), s.used...)
+}
 
-	return result
+func (s *stubTokenLookup) recordedIPs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return append([]string(nil), s.usedIPs...)
 }
 
 func validToken() *domain.Token {
@@ -270,12 +275,7 @@ func TestTokenInterceptor_Unary(t *testing.T) {
 			}
 
 			if tc.wantUpdated {
-				// UpdateLastUsed is fire-and-forget; wait briefly for the goroutine.
-				require.Eventually(t, func() bool {
-					return len(store.updatedHashes()) > 0
-				}, time.Second, 10*time.Millisecond)
-
-				assert.Contains(t, store.updatedHashes(), tokenHash(testRawToken))
+				assert.Equal(t, []string{tokenHash(testRawToken)}, store.updatedHashes())
 			}
 		})
 	}
@@ -372,11 +372,7 @@ func TestTokenInterceptor_Stream(t *testing.T) {
 			}
 
 			if tc.wantUpdated {
-				require.Eventually(t, func() bool {
-					return len(store.updatedHashes()) > 0
-				}, time.Second, 10*time.Millisecond)
-
-				assert.Contains(t, store.updatedHashes(), tokenHash(testRawToken))
+				assert.Equal(t, []string{tokenHash(testRawToken)}, store.updatedHashes())
 			}
 		})
 	}

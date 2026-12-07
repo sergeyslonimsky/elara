@@ -16,6 +16,9 @@ type Managers struct {
 	Services     *Services
 	V2Handlers   *V2Handlers
 	EtcdHandlers *EtcdHandlers
+	// EtcdAuth is how the etcd port admits callers, derived once from the
+	// configuration for both the handlers and the interceptor.
+	EtcdAuth EtcdAuth
 
 	// Plural aliases for plural naming consistency
 	Enforcer *casbin.Enforcer
@@ -52,13 +55,15 @@ func NewServiceManager(
 	}
 
 	handlers := NewV2Handlers(services, sessionSvc, cfg)
-	etcdHandlers := NewEtcdHandlers(adapters, services, EtcdAuthFromConfig(cfg))
+	etcdAuth := EtcdAuthFromConfig(cfg)
+	etcdHandlers := NewEtcdHandlers(adapters, services, etcdAuth)
 
 	mgrs := &Managers{
 		Adapters:     adapters,
 		Services:     services,
 		V2Handlers:   handlers,
 		EtcdHandlers: etcdHandlers,
+		EtcdAuth:     etcdAuth,
 		Enforcer:     enforcer,
 		Sessions:     sessionSvc,
 	}

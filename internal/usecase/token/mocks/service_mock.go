@@ -12,6 +12,7 @@ package token_mock
 import (
 	context "context"
 	reflect "reflect"
+	time "time"
 
 	domain "github.com/sergeyslonimsky/elara/internal/domain"
 	authz "github.com/sergeyslonimsky/elara/internal/service/authz"
@@ -136,6 +137,21 @@ func (mr *MockstoreMockRecorder) Delete(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Delete", reflect.TypeOf((*Mockstore)(nil).Delete), ctx, id)
 }
 
+// GetByHash mocks base method.
+func (m *Mockstore) GetByHash(ctx context.Context, hash string) (*domain.Token, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetByHash", ctx, hash)
+	ret0, _ := ret[0].(*domain.Token)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetByHash indicates an expected call of GetByHash.
+func (mr *MockstoreMockRecorder) GetByHash(ctx, hash any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByHash", reflect.TypeOf((*Mockstore)(nil).GetByHash), ctx, hash)
+}
+
 // GetByID mocks base method.
 func (m *Mockstore) GetByID(ctx context.Context, id string) (*domain.Token, error) {
 	m.ctrl.T.Helper()
@@ -209,4 +225,18 @@ func (m *Mockstore) SetUsername(ctx context.Context, id, username string) error 
 func (mr *MockstoreMockRecorder) SetUsername(ctx, id, username any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetUsername", reflect.TypeOf((*Mockstore)(nil).SetUsername), ctx, id, username)
+}
+
+// UpdateLastUsed mocks base method.
+func (m *Mockstore) UpdateLastUsed(ctx context.Context, tokenHash, ip string, at time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateLastUsed", ctx, tokenHash, ip, at)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateLastUsed indicates an expected call of UpdateLastUsed.
+func (mr *MockstoreMockRecorder) UpdateLastUsed(ctx, tokenHash, ip, at any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateLastUsed", reflect.TypeOf((*Mockstore)(nil).UpdateLastUsed), ctx, tokenHash, ip, at)
 }

@@ -311,7 +311,7 @@ func etcdServerOptions(
 
 	opts = append(
 		opts,
-		service.EtcdAuthOptions(svc.Adapters, svc.Services, service.EtcdAuthFromConfig(cfg))...,
+		service.EtcdAuthOptions(svc.Services, svc.EtcdAuth)...,
 	)
 
 	return opts
