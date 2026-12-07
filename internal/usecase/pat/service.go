@@ -17,6 +17,7 @@ package pat
 
 import (
 	"context"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -52,6 +53,11 @@ type Service struct {
 	pats  patService
 	users userReader
 	scope userScope
+
+	// recording holds the IDs of PATs whose use is being written right now,
+	// so that concurrent requests of a busy PAT open one write transaction
+	// when its throttle comes due, not one each.
+	recording sync.Map
 }
 
 func New(txm storage.Manager, patSvc patService, users userReader, scope userScope) *Service {
