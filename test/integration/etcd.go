@@ -10,7 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 	clientv3 "go.etcd.io/etcd/client/v3"
 
+	"github.com/sergeyslonimsky/elara/internal/di/config"
 	"github.com/sergeyslonimsky/elara/internal/di/service"
+	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
 // StartEtcd boots a real etcd-compatible gRPC server (KV/Watch/Maintenance/
@@ -26,7 +28,10 @@ import (
 func (s *Suite) StartEtcd(t *testing.T) *clientv3.Client {
 	t.Helper()
 
-	addr := s.startEtcdServer(t, false)
+	cfg := s.Config
+	cfg.Client.Auth.Enabled = false
+
+	addr := s.startEtcdWithConfig(t, cfg)
 
 	cli, err := clientv3.New(clientv3.Config{
 		Endpoints:   []string{addr},
@@ -44,13 +49,33 @@ func (s *Suite) StartEtcd(t *testing.T) *clientv3.Client {
 func (s *Suite) StartEtcdWithAuth(t *testing.T) string {
 	t.Helper()
 
-	return s.startEtcdServer(t, true)
+	cfg := s.Config
+	cfg.Client.Auth.Enabled = true
+
+	return s.startEtcdWithConfig(t, cfg)
 }
 
-func (s *Suite) startEtcdServer(t *testing.T, authEnabled bool) string {
+// StartEtcdWithUIAuth is StartEtcdWithAuth with the UI auth settings replaced
+// by enabled and authType, which decide whether the port admits PATs. Only
+// the port follows them: the suite's services stay as New built them, so a
+// test can issue a PAT and then boot a port that must refuse it.
+func (s *Suite) StartEtcdWithUIAuth(t *testing.T, enabled bool, authType domain.AuthType) string {
 	t.Helper()
 
-	auth := service.EtcdAuth{Enabled: authEnabled, PATs: authEnabled}
+	cfg := s.Config
+	cfg.Client.Auth.Enabled = true
+	cfg.UI.Auth.Enabled = enabled
+	cfg.UI.Auth.Type = authType
+
+	return s.startEtcdWithConfig(t, cfg)
+}
+
+// startEtcdWithConfig boots the server with the etcd-port admission that cfg
+// derives in production (service.EtcdAuthFromConfig) and returns its address.
+func (s *Suite) startEtcdWithConfig(t *testing.T, cfg config.Config) string {
+	t.Helper()
+
+	auth := service.EtcdAuthFromConfig(cfg)
 	handlers := service.NewEtcdHandlers(s.Adapters, s.Services, auth)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -60,7 +85,7 @@ func (s *Suite) startEtcdServer(t *testing.T, authEnabled bool) string {
 
 	opts := append(
 		[]coregrpc.Option{coregrpc.WithListener(listener)},
-		service.EtcdAuthOptions(s.Adapters, s.Services, auth)...,
+		service.EtcdAuthOptions(s.Services, auth)...,
 	)
 
 	grpcServer := coregrpc.NewServer(coregrpc.Config{}, opts...)

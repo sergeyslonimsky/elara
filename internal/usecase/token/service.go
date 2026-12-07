@@ -10,6 +10,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/service/authz"
@@ -47,6 +49,8 @@ type (
 		Delete(ctx context.Context, id string) error
 		GetByID(ctx context.Context, id string) (*domain.Token, error)
 		GetByUsername(ctx context.Context, username string) (*domain.Token, error)
+		GetByHash(ctx context.Context, hash string) (*domain.Token, error)
+		UpdateLastUsed(ctx context.Context, tokenHash, ip string, at time.Time) error
 		SetUsername(ctx context.Context, id, username string) error
 		ListAll(ctx context.Context) ([]*domain.Token, error)
 	}
@@ -56,6 +60,11 @@ type Service struct {
 	txm   storage.Manager
 	pdp   pdp
 	store store
+
+	// recording holds the hashes of tokens whose use is being written right
+	// now, so that concurrent requests of a busy token open one write
+	// transaction when its record comes due, not one each.
+	recording sync.Map
 }
 
 // New returns the token usecase. txm owns the transaction boundary of the

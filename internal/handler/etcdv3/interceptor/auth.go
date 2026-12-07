@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
-	"time"
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
@@ -17,7 +16,6 @@ import (
 	auth2 "github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3/internal/grpcpeer"
-	tokenuc "github.com/sergeyslonimsky/elara/internal/usecase/token"
 )
 
 const (
@@ -26,9 +24,10 @@ const (
 	tokenPrefix         = "elara_"
 )
 
-type tokenLookup interface {
-	GetByHash(ctx context.Context, hash string) (*domain.Token, error)
-	UpdateLastUsed(ctx context.Context, tokenHash, ip string, at time.Time) error
+// tokenAuthenticator admits a service token by its raw secret: it exists and
+// has not expired. Credential failures wrap domain.ErrInvalidCredential.
+type tokenAuthenticator interface {
+	AuthenticateSecret(ctx context.Context, secret, ip string) (*domain.Token, error)
 }
 
 // patAuthenticator admits a personal access token: valid, not revoked or
@@ -45,7 +44,7 @@ type patAuthenticator interface {
 //     (or with clientv3.Config.Token);
 //   - `authorization: Bearer <raw>` — the original Elara form.
 type TokenInterceptor struct {
-	tokens          tokenLookup
+	tokens          tokenAuthenticator
 	pats            patAuthenticator
 	skipPermissions bool
 }
@@ -67,7 +66,7 @@ func WithPATs(pats patAuthenticator) TokenInterceptorOption {
 }
 
 // NewTokenInterceptor returns a TokenInterceptor that authenticates requests using service tokens.
-func NewTokenInterceptor(tokens tokenLookup, opts ...TokenInterceptorOption) *TokenInterceptor {
+func NewTokenInterceptor(tokens tokenAuthenticator, opts ...TokenInterceptorOption) *TokenInterceptor {
 	i := &TokenInterceptor{tokens: tokens}
 	for _, opt := range opts {
 		opt(i)
@@ -125,9 +124,7 @@ func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, e
 		return i.authenticatePAT(ctx, rawToken)
 	}
 
-	hash := tokenuc.HashRawToken(rawToken)
-
-	token, err := i.tokens.GetByHash(ctx, hash)
+	token, err := i.tokens.AuthenticateSecret(ctx, rawToken, grpcpeer.Host(ctx))
 	if err != nil {
 		if i.skipPermissions {
 			return i.injectBypassPrincipal(ctx), nil
@@ -137,19 +134,6 @@ func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, e
 		// Authenticate; for Bearer callers the code is still Unauthenticated.
 		return ctx, rpctypes.ErrGRPCInvalidAuthToken
 	}
-
-	if token.IsExpired() {
-		if i.skipPermissions {
-			return i.injectBypassPrincipal(ctx), nil
-		}
-
-		return ctx, rpctypes.ErrGRPCInvalidAuthToken
-	}
-
-	peerIP := grpcpeer.Addr(ctx)
-	go func() {
-		_ = i.tokens.UpdateLastUsed(context.Background(), hash, peerIP, time.Now())
-	}()
 
 	// A service token's grant is its own; IssuedBy only attributes it.
 	principal := domain.ServiceTokenPrincipal(domain.TokenGrant{

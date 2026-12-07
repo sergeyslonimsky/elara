@@ -109,6 +109,8 @@ type Suite struct {
 	// built via service.NewServices — distinct from Managers.Services (see
 	// its doc comment above), which is always nil on this suite.
 	Services *service.Services
+	// Config is the configuration the suite was built with.
+	Config config.Config
 }
 
 // muxAdapter implements the server interface required by service.V2Routes.
@@ -174,6 +176,7 @@ func New(t *testing.T) *Suite {
 		Managers:   managers,
 		Adapters:   adapters,
 		Services:   services,
+		Config:     cfg,
 	}
 }
 
