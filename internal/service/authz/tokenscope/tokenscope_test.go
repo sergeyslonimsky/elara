@@ -279,12 +279,17 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 	writer := scoped(domain.RoleWriter, "ns")
 	reader := scoped(domain.RoleReader, "*")
 
-	tests := []struct {
+	type opCase struct {
 		name      string
 		principal *domain.Principal
 		op        domain.EtcdOperation
 		errIs     error
-	}{
+		wantErr   string
+	}
+
+	// 15 fixed cases, 5 superadmin-only operations × 4 principals.
+	tests := make([]opCase, 0, 15+5*4)
+	tests = append(tests, []opCase{
 		{name: "writer grants a lease", principal: writer, op: domain.EtcdOpLeaseGrant},
 		{name: "writer keeps a lease alive", principal: writer, op: domain.EtcdOpLeaseKeepAlive},
 		{name: "writer revokes a lease", principal: writer, op: domain.EtcdOpLeaseRevoke},
@@ -318,6 +323,34 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 			name: "non-token principal refused", principal: &domain.Principal{Kind: domain.PrincipalAuthDisabled},
 			op: domain.EtcdOpMemberList, errIs: domain.ErrForbidden,
 		},
+	}...)
+
+	// The RPCs exposing the whole store or its access model are refused to
+	// every service token, even a writer on every namespace.
+	for _, op := range []domain.EtcdOperation{
+		domain.EtcdOpHashKV,
+		domain.EtcdOpAuthUserList,
+		domain.EtcdOpAuthUserGet,
+		domain.EtcdOpAuthRoleList,
+		domain.EtcdOpAuthRoleGet,
+	} {
+		for _, principal := range []struct {
+			name      string
+			principal *domain.Principal
+		}{
+			{name: "namespace writer", principal: writer},
+			{name: "wildcard reader", principal: reader},
+			{name: "wildcard writer", principal: scoped(domain.RoleWriter, "*")},
+			{name: "wildcard admin", principal: scoped(domain.RoleAdmin, "*")},
+		} {
+			tests = append(tests, opCase{
+				name:      principal.name + " may not " + string(op),
+				principal: principal.principal,
+				op:        op,
+				errIs:     domain.ErrForbidden,
+				wantErr:   "is not available to a service token",
+			})
+		}
 	}
 
 	for _, tt := range tests {
@@ -328,6 +361,7 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 
 			if tt.errIs != nil {
 				require.ErrorIs(t, err, tt.errIs)
+				require.ErrorContains(t, err, tt.wantErr)
 
 				return
 			}

@@ -1,6 +1,5 @@
 {
  "auth_api/auth_status": "{\"err\":\"Unimplemented: method AuthStatus not implemented\"}",
- "auth_api/user_list": "\"Unimplemented: method UserList not implemented\"",
  "compact/get_at_compact_rev": "{\"kvs\":[{\"key\":\"/conf/c/k\",\"value\":\"v2\",\"version\":3}]}",
  "compact/get_compacted_rev": "{\"kvs\":[{\"key\":\"/conf/c/k\",\"value\":\"v1\",\"version\":3}]}",
  "compact/get_compacted_rev.count": "{\"count\":1}",

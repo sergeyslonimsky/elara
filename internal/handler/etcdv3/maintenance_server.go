@@ -15,6 +15,7 @@ import (
 )
 
 //go:generate mockgen -destination=mocks/mock_maintenance.go -package=etcdv3_mock . MaintenanceRepo
+//go:generate mockgen -destination=mocks/maintenance_server_mock.go -package=etcdv3_mock -source=maintenance_server.go -exclude_interfaces=MaintenanceRepo
 
 // MaintenanceRepo exposes the minimum needed for Status responses.
 type MaintenanceRepo interface {

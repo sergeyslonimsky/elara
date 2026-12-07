@@ -139,7 +139,9 @@ func TestDispatcher_OperationsWithAuthorizationOff(t *testing.T) {
 			domain.EtcdOpLeaseGrant, domain.EtcdOpLeaseKeepAlive, domain.EtcdOpLeaseRevoke,
 			domain.EtcdOpLeaseTimeToLive, domain.EtcdOpLeaseList, domain.EtcdOpCompact,
 			domain.EtcdOpMaintenanceStatus, domain.EtcdOpMaintenanceAlarm, domain.EtcdOpMemberList,
-			domain.EtcdOpSnapshot,
+			domain.EtcdOpSnapshot, domain.EtcdOpHashKV,
+			domain.EtcdOpAuthUserList, domain.EtcdOpAuthUserGet,
+			domain.EtcdOpAuthRoleList, domain.EtcdOpAuthRoleGet,
 		} {
 			require.NoError(t, d.AuthorizeOperation(t.Context(), principal, op), "%s %s", principal.Kind, op)
 		}

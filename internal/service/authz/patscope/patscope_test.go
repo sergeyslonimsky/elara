@@ -301,8 +301,15 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 		wantErr   string
 	}
 
-	// 9 fixed cases, 5 open operations, 3 lease operations × 7 cases.
-	tests := make([]opCase, 0, 9+5+3*7)
+	superadmin := domain.Permission{
+		Object: domain.ObjectAll,
+		Action: domain.ActionAll,
+		Domain: domain.DomainAll,
+	}
+
+	// 8 fixed cases, 5 open operations, 3 lease operations × 7 cases,
+	// 6 superadmin operations × 4 cases.
+	tests := make([]opCase, 0, 8+5+3*7+6*4)
 	tests = append(tests, []opCase{
 		{
 			name:      "nil principal is refused",
@@ -329,14 +336,6 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 			mockFunc:  none,
 			errIs:     domain.ErrForbidden,
 			wantErr:   "personal access token without an owner",
-		},
-		{
-			name:      "snapshot is refused",
-			principal: patPrincipal(unscoped),
-			op:        domain.EtcdOpSnapshot,
-			mockFunc:  none,
-			errIs:     domain.ErrForbidden,
-			wantErr:   "snapshot is not available to a personal access token",
 		},
 		{
 			name:      "unknown operation is refused",
@@ -466,6 +465,55 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 				},
 				errIs:   domain.ErrForbidden,
 				wantErr: "lease operations require write access to a namespace in scope",
+			},
+		)
+	}
+
+	// The RPCs that reach the whole store or its access model need an owner
+	// holding every permission on every namespace, through a scope that does
+	// not narrow namespaces. A read-only scope qualifies: they only read.
+	for _, op := range []domain.EtcdOperation{
+		domain.EtcdOpSnapshot,
+		domain.EtcdOpHashKV,
+		domain.EtcdOpAuthUserList,
+		domain.EtcdOpAuthUserGet,
+		domain.EtcdOpAuthRoleList,
+		domain.EtcdOpAuthRoleGet,
+	} {
+		tests = append(tests,
+			opCase{
+				name:      string(op) + " by a superadmin owner through an unscoped pat is allowed",
+				principal: patPrincipal(unscoped),
+				op:        op,
+				mockFunc: func(perms *patscope_mock.Mockpermissions) {
+					perms.EXPECT().Has(ownerID, superadmin).Return(true)
+				},
+			},
+			opCase{
+				name:      string(op) + " by a superadmin owner through a read-only pat is allowed",
+				principal: patPrincipal(readOnly),
+				op:        op,
+				mockFunc: func(perms *patscope_mock.Mockpermissions) {
+					perms.EXPECT().Has(ownerID, superadmin).Return(true)
+				},
+			},
+			opCase{
+				name:      string(op) + " through a namespace-narrowed scope is refused without asking casbin",
+				principal: patPrincipal(onlyNS),
+				op:        op,
+				mockFunc:  none,
+				errIs:     domain.ErrForbidden,
+				wantErr:   "requires a personal access token whose scope does not narrow namespaces",
+			},
+			opCase{
+				name:      string(op) + " by an owner without the superadmin permission is refused",
+				principal: patPrincipal(unscoped),
+				op:        op,
+				mockFunc: func(perms *patscope_mock.Mockpermissions) {
+					perms.EXPECT().Has(ownerID, superadmin).Return(false)
+				},
+				errIs:   domain.ErrForbidden,
+				wantErr: "requires a superadmin owner",
 			},
 		)
 	}
