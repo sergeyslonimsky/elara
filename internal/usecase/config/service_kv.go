@@ -56,23 +56,46 @@ func (s *Service) RangeKVs(
 }
 
 // RangeQuery is RangeKVs plus the current revision, for the etcd-compatible
-// gRPC API's Range RPC (whose response header needs it).
+// gRPC API's Range RPC (whose response header needs it) and the ranges of a
+// Txn.
+//
+// A read at a revision the store cannot answer fails as etcd's does: above the
+// current revision with domain.ErrFutureRevision, below the compacted one with
+// domain.ErrRevisionUnavailable. The bounds and the keys are read in one
+// transaction, so a write or a compaction can never land between the check and
+// the read; inside a Txn that transaction is the Txn's, so a failing range
+// fails the whole Txn.
 func (s *Service) RangeQuery(
 	ctx context.Context,
 	kr domain.KeyRange,
 	opts KVRangeOpts,
 ) ([]*domain.KVPair, int64, bool, error) {
-	kvs, more, err := s.RangeKVs(ctx, kr, opts)
+	var (
+		kvs     []*domain.KVPair
+		current int64
+		more    bool
+	)
+
+	err := s.txm.WithReadTx(ctx, func(ctx context.Context) error {
+		bounds, err := s.kv.RevisionBounds(ctx)
+		if err != nil {
+			return fmt.Errorf("revision bounds: %w", err)
+		}
+
+		if err := checkReadRevision(opts.Revision, bounds); err != nil {
+			return err
+		}
+
+		kvs, more, err = s.RangeKVs(ctx, kr, opts)
+		current = bounds.Current
+
+		return err
+	})
 	if err != nil {
-		return nil, 0, false, err
+		return nil, 0, false, fmt.Errorf("range: %w", err)
 	}
 
-	rev, err := s.kv.CurrentRevisionValue(ctx)
-	if err != nil {
-		return nil, 0, false, fmt.Errorf("current revision: %w", err)
-	}
-
-	return kvs, rev, more, nil
+	return kvs, current, more, nil
 }
 
 // PutKey validates value against the namespace's attached JSON Schema (if
@@ -261,4 +284,18 @@ func kvPutConfig(
 	cfg.CreatedAt = cfg.UpdatedAt
 
 	return cfg
+}
+
+// checkReadRevision rejects a read at a revision outside bounds; 0 is the
+// current revision and always readable. The compacted revision itself stays
+// readable, as in etcd: compaction keeps the state at that revision.
+func checkReadRevision(revision int64, bounds domain.RevisionBounds) error {
+	switch {
+	case revision > bounds.Current:
+		return fmt.Errorf("revision %d, current %d: %w", revision, bounds.Current, domain.ErrFutureRevision)
+	case revision > 0 && revision < bounds.Compacted:
+		return fmt.Errorf("revision %d, compacted %d: %w", revision, bounds.Compacted, domain.ErrRevisionUnavailable)
+	default:
+		return nil
+	}
 }

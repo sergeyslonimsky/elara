@@ -136,5 +136,19 @@ func txnScenarios() []scenario {
 				[]clientv3.Op{clientv3.OpPut("/conf/txn/l", "1", clientv3.WithLease(0x7eadbeef))},
 				nil)
 		}},
+		{name: "txn_future_rev", run: func(e *env) {
+			e.mustPut("/conf/txn/f", "v1") // +1
+
+			// A range at a revision the store has not reached fails the whole
+			// Txn, so the put next to it is never applied.
+			e.txn("put_and_future_rev_get",
+				nil,
+				[]clientv3.Op{
+					clientv3.OpPut("/conf/txn/f", "v2"),
+					clientv3.OpGet("/conf/txn/f", clientv3.WithRev(e.rev(100))),
+				},
+				nil)
+			e.get("after_future_rev_txn", "/conf/txn/f")
+		}},
 	}
 }

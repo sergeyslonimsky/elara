@@ -65,8 +65,6 @@ const (
 		"the watch asked for it (live and replayed)"
 	gapProgressNotify = "ProgressNotify is not applied: a watch created with " +
 		"progress_notify never receives periodic progress responses"
-	gapFutureRev = "a Range at a revision above the current one returns the current " +
-		"data instead of ErrFutureRev"
 	gapReplayCreateRev = "events replayed from history (start_revision) carry " +
 		"create_revision 0 instead of the key's create revision"
 	gapWatchFutureRev = "a watch whose start_revision is above the current revision " +
@@ -138,8 +136,6 @@ var allowlist = func() map[string]expectedDiff {
 		entries(gap, gapWatchPrevKv+"; "+gapReplayCreateRev,
 			"watch_start_revision_prev_kv/events", "watch_start_revision_prev_kv/events.revs"),
 		entries(gap, gapProgressNotify, "watch_progress_notify/progress", "watch_progress_notify/progress.revs"),
-		entries(gap, gapFutureRev,
-			"kv_history/future_rev", "kv_history/future_rev.count", "kv_history/future_rev.revs"),
 		entries(gap, gapReplayCreateRev,
 			"watch_start_revision/events.revs", "watch_start_revision_filter/events_nodelete.revs"),
 		entries(gap, gapWatchFutureRev, "watch_future_revision/events", "watch_future_revision/events.revs"),

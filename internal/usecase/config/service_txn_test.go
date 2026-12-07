@@ -117,9 +117,54 @@ func TestService_Txn(t *testing.T) {
 		name     string
 		input    config.KVTxnInput
 		mockFunc func(m mocks)
+		errIs    error
 		wantErr  string
 		want     config.KVTxnResult
 	}{
+		{
+			name: "a range at a future revision fails the whole write transaction",
+			input: config.KVTxnInput{
+				Success: []config.KVOp{
+					putOp("prod", "/a.json", "x"),
+					{
+						Kind: config.KVOpRange,
+						Range: &config.KVRangeOp{
+							Range: prodKey("/b.json"),
+							Opts:  config.KVRangeOpts{Revision: 10},
+						},
+					},
+				},
+			},
+			mockFunc: func(m mocks) {
+				expectPassthroughTx(m, 2)
+				expectPut(m, "prod", "/a.json", "x", 5)
+				expectReadTx(m, nil)
+				m.kv.EXPECT().RevisionBounds(gomock.Any()).Return(domain.RevisionBounds{Current: 5}, nil)
+			},
+			errIs:   domain.ErrFutureRevision,
+			wantErr: "range: revision 10, current 5: revision is in the future",
+		},
+		{
+			name: "a range below the compacted revision fails a read-only transaction",
+			input: config.KVTxnInput{
+				Success: []config.KVOp{{
+					Kind: config.KVOpRange,
+					Range: &config.KVRangeOp{
+						Range: prodKey("/a.json"),
+						Opts:  config.KVRangeOpts{Revision: 2},
+					},
+				}},
+			},
+			mockFunc: func(m mocks) {
+				expectReadTx(m, nil)
+				expectReadTx(m, nil)
+				m.kv.EXPECT().
+					RevisionBounds(gomock.Any()).
+					Return(domain.RevisionBounds{Current: 9, Compacted: 4}, nil)
+			},
+			errIs:   domain.ErrRevisionUnavailable,
+			wantErr: "range: revision 2, compacted 4: revision is no longer available",
+		},
 		{
 			name: "every compare holds so the success branch runs",
 			input: config.KVTxnInput{
@@ -238,14 +283,17 @@ func TestService_Txn(t *testing.T) {
 				}},
 			},
 			mockFunc: func(m mocks) {
+				// The Txn's read transaction, then the range's own, which the
+				// mock cannot flatten into it.
 				expectReadTx(m, nil)
+				expectReadTx(m, nil)
+				m.kv.EXPECT().RevisionBounds(gomock.Any()).Return(domain.RevisionBounds{Current: 8}, nil)
 				m.kv.EXPECT().
 					RangeQuery(
 						gomock.Any(), prodKey("/a.json"),
 						int64(2), int64(0), false,
 					).
 					Return([]*domain.KVPair{{Namespace: "prod", Path: "/a.json"}}, true, nil)
-				m.kv.EXPECT().CurrentRevisionValue(gomock.Any()).Return(int64(8), nil)
 			},
 			want: config.KVTxnResult{
 				Succeeded: true,
@@ -373,6 +421,9 @@ func TestService_Txn(t *testing.T) {
 
 			got, err := svc.Txn(t.Context(), tt.input)
 
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
+			}
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 
@@ -530,7 +581,15 @@ func TestService_Txn_ReadOnlyRunsInOneReadTransaction(t *testing.T) {
 	// the result one snapshot. No WithTx expectation: bbolt permits a single
 	// writer, and taking it for a transaction that only reads would queue
 	// every read behind every write. gomock fails on the unexpected call.
+	// The range opens its own read transaction; the mock cannot flatten it
+	// into the Txn's, so it shows up nested in the log.
 	expectReadTx(m, log)
+	expectReadTx(m, log)
+	m.kv.EXPECT().RevisionBounds(gomock.Any()).DoAndReturn(func(context.Context) (domain.RevisionBounds, error) {
+		log.add("revision bounds")
+
+		return domain.RevisionBounds{Current: 3}, nil
+	})
 	m.kv.EXPECT().
 		RangeQuery(gomock.Any(), prodKey("/a.json"), int64(0), int64(0), false).
 		DoAndReturn(
@@ -540,11 +599,6 @@ func TestService_Txn_ReadOnlyRunsInOneReadTransaction(t *testing.T) {
 				return []*domain.KVPair{{Namespace: "prod", Path: "/a.json"}}, false, nil
 			},
 		)
-	m.kv.EXPECT().CurrentRevisionValue(gomock.Any()).DoAndReturn(func(context.Context) (int64, error) {
-		log.add("current revision")
-
-		return 3, nil
-	})
 
 	res, err := svc.Txn(t.Context(), config.KVTxnInput{
 		Success: []config.KVOp{{
@@ -561,8 +615,10 @@ func TestService_Txn_ReadOnlyRunsInOneReadTransaction(t *testing.T) {
 	assert.Equal(t, int64(3), res.Revision)
 	assert.Equal(t, []string{
 		"read tx begin",
+		"read tx begin",
+		"revision bounds",
 		"range /a.json",
-		"current revision",
+		"read tx end",
 		"read tx end",
 	}, log.snapshot())
 }
@@ -578,10 +634,11 @@ func TestService_Txn_WriteInTheUntakenBranchStillOpensTransaction(t *testing.T) 
 	// evaluating them is part of the transaction — so a write that only the
 	// failure branch would perform still takes the writable path.
 	expectLoggedTx(m, log, 1)
+	expectReadTx(m, log)
+	m.kv.EXPECT().RevisionBounds(gomock.Any()).Return(domain.RevisionBounds{Current: 3}, nil)
 	m.kv.EXPECT().
 		RangeQuery(gomock.Any(), prodKey("/a.json"), int64(0), int64(0), false).
 		Return([]*domain.KVPair{{Namespace: "prod", Path: "/a.json"}}, false, nil)
-	m.kv.EXPECT().CurrentRevisionValue(gomock.Any()).Return(int64(3), nil)
 
 	res, err := svc.Txn(t.Context(), config.KVTxnInput{
 		Success: []config.KVOp{{
@@ -592,5 +649,5 @@ func TestService_Txn_WriteInTheUntakenBranchStillOpensTransaction(t *testing.T) 
 	})
 	require.NoError(t, err)
 	assert.True(t, res.Succeeded)
-	assert.Equal(t, []string{"tx begin", "tx commit"}, log.snapshot())
+	assert.Equal(t, []string{"tx begin", "read tx begin", "read tx end", "tx commit"}, log.snapshot())
 }
