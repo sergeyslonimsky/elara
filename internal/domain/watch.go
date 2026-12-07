@@ -47,6 +47,10 @@ type WatchEvent struct {
 	Revision  int64 // mutation revision; for deletes where Config is nil, this is the delete revision
 	Config    *Config
 	Timestamp time.Time
+	// PrevKV is the key as it was before this change, captured inside the
+	// write transaction; nil when the change created the key, and for events
+	// whose write path does not capture it.
+	PrevKV *KVPair
 }
 
 // NewConfigWatchEvent builds the event announcing that cfg was written or had

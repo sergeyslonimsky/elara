@@ -61,8 +61,6 @@ const (
 
 // Known product gaps.
 const (
-	gapWatchPrevKv = "watch prev_kv is not applied: events carry no prev_kv even when " +
-		"the watch asked for it (live and replayed)"
 	gapProgressNotify = "ProgressNotify is not applied: a watch created with " +
 		"progress_notify never receives periodic progress responses"
 	gapWatchFutureRev = "a watch whose start_revision is above the current revision " +
@@ -127,12 +125,6 @@ var allowlist = func() map[string]expectedDiff {
 		entries(deliberate, reasonMinTTL, "lease_errors/grant_below_min_ttl"),
 
 		// --- Known product gaps ----------------------------------------------
-		entries(gap, gapWatchPrevKv,
-			"watch_prev_kv/events", "watch_prev_kv/events.revs",
-			"lease_expiry/events", "lease_expiry/events.revs",
-			"lease_revoke_watch/events", "lease_revoke_watch/events.revs"),
-		entries(gap, gapWatchPrevKv,
-			"watch_start_revision_prev_kv/events", "watch_start_revision_prev_kv/events.revs"),
 		entries(gap, gapProgressNotify, "watch_progress_notify/progress", "watch_progress_notify/progress.revs"),
 		entries(gap, gapWatchFutureRev, "watch_future_revision/events", "watch_future_revision/events.revs"),
 		entries(gap, gapCountLimit,
@@ -172,7 +164,7 @@ var allowlist = func() map[string]expectedDiff {
 		entries(gap, gapCancelUnknown+"; "+gapWatchIDs,
 			"watch_raw_cancel/cancel_unknown_then_create", "watch_raw_cancel/cancel_unknown_then_create.ids",
 			"watch_raw_cancel/cancel_unknown_then_create.revs"),
-		entries(gap, gapFragment+"; "+gapWatchPrevKv,
+		entries(gap, gapFragment,
 			"watch_raw_fragment/events", "watch_raw_fragment/events.revs"),
 	}
 

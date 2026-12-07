@@ -160,7 +160,9 @@ func (s *Service) PutKey(
 			eventType = domain.EventTypeUpdated
 		}
 
-		pending.AddWatchEvent(s.watcher.NotifyBatch, domain.NewConfigWatchEvent(eventType, cfg))
+		ev := domain.NewConfigWatchEvent(eventType, cfg)
+		ev.PrevKV = p
+		pending.AddWatchEvent(s.watcher.NotifyBatch, ev)
 
 		return nil
 	})
@@ -182,9 +184,10 @@ func (s *Service) DeleteRangeKeys(
 	kr domain.KeyRange,
 	returnPrev bool,
 ) ([]*domain.KVPair, int64, error) {
-	return s.deleteAndNotify(ctx, "delete range keys", func(ctx context.Context) ([]*domain.KVPair, int64, error) {
-		return s.kv.DeleteRangeKeys(ctx, kr, returnPrev)
-	})
+	return s.deleteAndNotify(ctx, "delete range keys", returnPrev,
+		func(ctx context.Context) ([]*domain.KVPair, int64, error) {
+			return s.kv.DeleteRangeKeys(ctx, kr, true)
+		})
 }
 
 // DeleteKeys deletes an explicit set of keys in one revision and one watch
@@ -200,17 +203,24 @@ func (s *Service) DeleteKeys(
 	refs []domain.KeyRef,
 	returnPrev bool,
 ) ([]*domain.KVPair, int64, error) {
-	return s.deleteAndNotify(ctx, "delete keys", func(ctx context.Context) ([]*domain.KVPair, int64, error) {
-		return s.kv.DeleteKeys(ctx, refs, returnPrev)
-	})
+	return s.deleteAndNotify(ctx, "delete keys", returnPrev,
+		func(ctx context.Context) ([]*domain.KVPair, int64, error) {
+			return s.kv.DeleteKeys(ctx, refs, true)
+		})
 }
 
 // deleteAndNotify runs del in a transaction, releases the lease claims of the
 // deleted keys and publishes one delete event per key after the outermost
 // commit. op prefixes the errors.
+//
+// del must return the deleted pairs in full whatever returnPrev says: each
+// event carries its pair as PrevKV, captured inside the transaction, for
+// watchers that ask for prev_kv. Without returnPrev the caller gets the pairs
+// stripped to key and lease, as the storage returns them then.
 func (s *Service) deleteAndNotify(
 	ctx context.Context,
 	op string,
+	returnPrev bool,
 	del func(ctx context.Context) ([]*domain.KVPair, int64, error),
 ) ([]*domain.KVPair, int64, error) {
 	outer, pending, owner := txevents.Install(ctx)
@@ -234,7 +244,9 @@ func (s *Service) deleteAndNotify(
 		}
 
 		for _, kv := range d {
-			pending.AddWatchEvent(s.watcher.NotifyBatch, domain.NewDeleteWatchEvent(kv.Path, kv.Namespace, rev))
+			ev := domain.NewDeleteWatchEvent(kv.Path, kv.Namespace, rev)
+			ev.PrevKV = kv
+			pending.AddWatchEvent(s.watcher.NotifyBatch, ev)
 		}
 
 		return nil
@@ -247,7 +259,27 @@ func (s *Service) deleteAndNotify(
 		pending.Flush(ctx)
 	}
 
+	if !returnPrev {
+		deleted = withoutPrevValues(deleted)
+	}
+
 	return deleted, newRev, nil
+}
+
+// withoutPrevValues returns deleted reduced to what a delete reports when the
+// caller did not ask for the previous pairs: the key and its lease.
+func withoutPrevValues(deleted []*domain.KVPair) []*domain.KVPair {
+	if len(deleted) == 0 {
+		return deleted
+	}
+
+	out := make([]*domain.KVPair, len(deleted))
+
+	for i, kv := range deleted {
+		out[i] = &domain.KVPair{Namespace: kv.Namespace, Path: kv.Path, Lease: kv.Lease}
+	}
+
+	return out
 }
 
 // kvPutConfig builds the domain.Config that a KV write notifies with.

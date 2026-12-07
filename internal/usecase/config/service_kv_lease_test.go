@@ -199,32 +199,74 @@ func TestService_DeleteKeys(t *testing.T) {
 		{Namespace: "prod", Path: "/plain.json"},
 	}
 
-	svc, m, _ := setupService(t)
-	capture := &notifyCapture{}
-	captureNotifications(m, capture)
+	stored := func() []*domain.KVPair {
+		return []*domain.KVPair{
+			{
+				Namespace: "prod", Path: "/lock/leader", Value: []byte("node-a"),
+				CreateRevision: 2, ModRevision: 4, Version: 2, Lease: 5,
+			},
+			{
+				Namespace:      "prod",
+				Path:           "/plain.json",
+				Value:          []byte("{}"),
+				CreateRevision: 3,
+				ModRevision:    3,
+				Version:        1,
+			},
+		}
+	}
 
-	expectPassthroughTx(m, 1)
-	m.kv.EXPECT().
-		DeleteKeys(gomock.Any(), refs, false).
-		Return([]*domain.KVPair{
-			{Namespace: "prod", Path: "/lock/leader", Lease: 5},
-			{Namespace: "prod", Path: "/plain.json"},
-		}, int64(9), nil)
-	// Only the leased key releases a claim; the unleased one has none to release.
-	m.leases.EXPECT().
-		DetachKey(gomock.Any(), int64(5), domain.KeyRef{Namespace: "prod", Path: "/lock/leader"}).
-		Return(nil)
+	tests := []struct {
+		name        string
+		returnPrev  bool
+		wantDeleted []*domain.KVPair
+	}{
+		{
+			name:        "returnPrev returns the full pairs",
+			returnPrev:  true,
+			wantDeleted: stored(),
+		},
+		{
+			name:       "without returnPrev the pairs carry only key and lease",
+			returnPrev: false,
+			wantDeleted: []*domain.KVPair{
+				{Namespace: "prod", Path: "/lock/leader", Lease: 5},
+				{Namespace: "prod", Path: "/plain.json"},
+			},
+		},
+	}
 
-	deleted, rev, err := svc.DeleteKeys(t.Context(), refs, false)
-	require.NoError(t, err)
-	require.Len(t, deleted, 2)
-	assert.Equal(t, int64(9), rev)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	_, _, published := capture.snapshot()
-	require.Len(t, published, 2, "every deleted key is published, leased or not")
-	assert.Equal(t, int64(9), published[0].revision)
-	assert.Equal(t, int64(9), published[1].revision, "one revision for the whole set")
-	assert.Equal(t, 1, capture.batchCount(), "the whole set is published in one batch")
+			svc, m, _ := setupService(t)
+			capture := &notifyCapture{}
+			captureNotifications(m, capture)
+
+			expectPassthroughTx(m, 1)
+			// Storage is always asked for the full pairs: the events need them.
+			m.kv.EXPECT().
+				DeleteKeys(gomock.Any(), refs, true).
+				Return(stored(), int64(9), nil)
+			// Only the leased key releases a claim; the unleased one has none to release.
+			m.leases.EXPECT().
+				DetachKey(gomock.Any(), int64(5), domain.KeyRef{Namespace: "prod", Path: "/lock/leader"}).
+				Return(nil)
+
+			deleted, rev, err := svc.DeleteKeys(t.Context(), refs, tt.returnPrev)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantDeleted, deleted)
+			assert.Equal(t, int64(9), rev)
+
+			_, _, published := capture.snapshot()
+			require.Len(t, published, 2, "every deleted key is published, leased or not")
+			assert.Equal(t, int64(9), published[0].revision)
+			assert.Equal(t, int64(9), published[1].revision, "one revision for the whole set")
+			assert.Equal(t, 1, capture.batchCount(), "the whole set is published in one batch")
+			assert.Equal(t, stored(), capture.prevKVs(), "each event carries the full deleted pair")
+		})
+	}
 }
 
 func TestService_DeleteRangeKeys_ReleasesLeaseClaims(t *testing.T) {
@@ -237,7 +279,7 @@ func TestService_DeleteRangeKeys_ReleasesLeaseClaims(t *testing.T) {
 
 	expectPassthroughTx(m, 1)
 	m.kv.EXPECT().
-		DeleteRangeKeys(gomock.Any(), prodKey("/lock/leader"), false).
+		DeleteRangeKeys(gomock.Any(), prodKey("/lock/leader"), true).
 		Return([]*domain.KVPair{{Namespace: "prod", Path: "/lock/leader", Lease: 5}}, int64(3), nil)
 	m.leases.EXPECT().
 		DetachKey(gomock.Any(), int64(5), domain.KeyRef{Namespace: "prod", Path: "/lock/leader"}).

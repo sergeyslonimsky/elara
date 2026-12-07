@@ -81,6 +81,26 @@ func watchScenarios() []scenario {
 			e.mustDelete("/conf/w/k")
 			e.sync("events", wch, "/conf/w/~sentinel", "DELETE")
 		}},
+		{name: "watch_prev_kv_txn", run: func(e *env) {
+			id := e.grant("grant", leaseTTL)
+			// Live puts never write under a lease here: a live PUT event's kv
+			// does not carry its lease yet (a separate gap), and this scenario
+			// pins prev_kv. Leases appear in prevKv and in the replayed kvs.
+			e.mustPut("/conf/w/a", "a0", clientv3.WithLease(id)) // +1
+			e.mustPut("/conf/w/b", "b0")                         // +2
+			e.mustPut("/conf/w/c", "c0", clientv3.WithLease(id)) // +3
+			live := e.watch(e.ctx, "create_live", "/conf/w/", clientv3.WithPrefix(), clientv3.WithPrevKV())
+			e.txn("txn", nil, []clientv3.Op{ // +4: two existing keys rewritten, a leased one deleted
+				clientv3.OpPut("/conf/w/b", "b1"),
+				clientv3.OpPut("/conf/w/a", "a1"),
+				clientv3.OpDelete("/conf/w/c"),
+			}, nil)
+			e.mustDelete("/conf/w/a")    // +5
+			e.mustPut("/conf/w/a", "a2") // +6: recreated, no previous state
+			replay := e.watch(e.ctx, "create_replay", "/conf/w/", clientv3.WithPrefix(),
+				clientv3.WithPrevKV(), clientv3.WithRev(e.rev(1)))
+			e.syncAll("events", "/conf/w/~sentinel", "DELETE", live, replay)
+		}},
 		{name: "watch_start_revision", run: func(e *env) {
 			e.mustPut("/conf/w/k", "v1") // +1
 			e.mustPut("/conf/w/k", "v2") // +2
