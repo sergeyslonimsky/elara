@@ -672,10 +672,12 @@ func (s *WatchServer) forwardBatch(
 }
 
 // replayHistory sends the history from startRevision on, read from the
-// revision records page by page. The first page's bounds decide whether that
-// history still exists: a start below the compacted revision fails with a
-// watchCompactedError, as etcd refuses it. Returns the last main revision
-// sent.
+// revision records page by page. Each page's bounds decide whether the history
+// it continues from still exists: a start below the compacted revision fails
+// with a watchCompactedError, as etcd refuses it, and so does a replay the
+// retention window overtook between two pages — what it would read next may
+// already be gone, and etcd cancels a watcher that falls behind compaction the
+// same way. Returns the last main revision sent.
 func (s *WatchServer) replayHistory(
 	ctx context.Context,
 	w *watcher,
@@ -687,7 +689,7 @@ func (s *WatchServer) replayHistory(
 	since := startRevision - 1
 	var lastSent int64
 
-	for first := true; ; first = false {
+	for {
 		if err := ctx.Err(); err != nil {
 			return lastSent, fmt.Errorf("replay history: %w", err)
 		}
@@ -697,9 +699,9 @@ func (s *WatchServer) replayHistory(
 			return lastSent, fmt.Errorf("list revision records for replay: %w", err)
 		}
 
-		if first && startRevision < page.Bounds.Compacted {
+		if since+1 < page.Bounds.Compacted {
 			return lastSent, &watchCompactedError{
-				startRevision:   startRevision,
+				startRevision:   since + 1,
 				compactRevision: page.Bounds.Compacted,
 			}
 		}

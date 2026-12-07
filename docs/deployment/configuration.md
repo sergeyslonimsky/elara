@@ -101,6 +101,19 @@ alone; read that section first.
 | `CLIENT_HISTORY_MAX_AGE` | `client.history.max_age` | `720h` (30 days) | Max age of retained client-history records. Values `<= 0` fall back to the default. |
 | `CLIENT_RECENT_EVENTS_CAPACITY` | `client.recent_events.capacity` | `100` | Ring-buffer capacity for recent client events. Values `<= 0` fall back to the default. |
 
+## History retention
+
+Revision history backs etcd point-in-time reads, watch-from-revision and the
+Web UI config history. It is bounded by server configuration only; the etcd
+`Compact` RPC never discards anything. See
+[Namespaces & configs](../concepts/namespaces-configs.md).
+
+| Env Var | Config Key | Default | Description |
+|---|---|---|---|
+| `HISTORY_RETAINREVISIONS` | `history.retainRevisions` | `0` (keep everything) | Keep only the newest N revisions, like etcd's `--auto-compaction-mode=revision`. Reads and watches below `current − N` fail with `ErrCompacted`, and the Web UI history lists only the versions inside the window. Negative values are treated as `0`. |
+| `HISTORY_PRUNE_INTERVAL` | `history.prune.interval` | `5m` | How often the retention window is applied. Values `<= 0` fall back to the default. |
+| `HISTORY_PRUNE_BATCH` | `history.prune.batch` | `1000` | Changes discarded per write transaction, so pruning a large backlog never holds the single database writer for long. Values `<= 0` fall back to the default. |
+
 ## Demo mode
 
 | Env Var | Config Key | Default | Description |

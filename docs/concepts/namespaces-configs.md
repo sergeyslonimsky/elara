@@ -86,6 +86,21 @@ its current state and records the current revision as the compaction point
 `history` rows stay and still back the Web UI history for revisions older than
 a key's first record.
 
+**Retention.** By default history is kept forever. Set
+`history.retainRevisions` (`HISTORY_RETAINREVISIONS`) to `N` to keep only the
+newest `N` revisions, the way etcd's `--auto-compaction-mode=revision` does: a
+background worker (every `history.prune.interval`, default `5m`) raises the
+compaction point to `current − N` and then discards, in small transactions
+(`history.prune.batch` changes each), what lies at or below it — every record
+superseded by a later change at or below the point, every tombstone there (a
+key deleted that long ago disappears entirely), and the old value-only
+`history` rows. Each live key keeps its newest record at or below the point, so
+reads at the compaction revision still see every key. The window is one global
+boundary for etcd reads, watches and the Web UI history alike: a config's UI
+history then lists only the versions that remain. `0` keeps everything, as
+before. The etcd `Compact` RPC never discards anything; only this setting
+does. See [Configuration](../deployment/configuration.md#history-retention).
+
 **Config locking.** Individual configs can be locked and unlocked
 (`internal/usecase/config/service_update.go`). While a config is locked, any
 attempt to update or delete it is rejected with `ErrLocked` — enforced in

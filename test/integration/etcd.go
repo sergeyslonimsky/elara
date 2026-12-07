@@ -133,3 +133,27 @@ func (s *Suite) StartLeaseExpirer(t *testing.T) {
 		<-done
 	})
 }
+
+// StartHistoryPruner runs the history retention worker for the duration of the
+// test, as cmd/service/main.go does at boot. It prunes only when the suite's
+// config sets History.RetainRevisions; NewWithConfig lets a test set it, and
+// testConfig paces the worker far faster than production.
+func (s *Suite) StartHistoryPruner(t *testing.T) {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	pruner := s.Services.HistoryPruner
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		_ = pruner.Run(ctx)
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+}

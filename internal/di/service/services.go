@@ -23,6 +23,7 @@ import (
 	nsuc "github.com/sergeyslonimsky/elara/internal/usecase/namespace"
 	patuc "github.com/sergeyslonimsky/elara/internal/usecase/pat"
 	profileuc "github.com/sergeyslonimsky/elara/internal/usecase/profile"
+	retentionuc "github.com/sergeyslonimsky/elara/internal/usecase/retention"
 	schemauc "github.com/sergeyslonimsky/elara/internal/usecase/schema"
 	tokenuc "github.com/sergeyslonimsky/elara/internal/usecase/token"
 	transferuc "github.com/sergeyslonimsky/elara/internal/usecase/transfer"
@@ -56,6 +57,11 @@ type Services struct {
 	// granted and renewed but never expire, so keys attached to one outlive
 	// their TTL.
 	LeaseExpirer *leaseuc.Expirer
+
+	// HistoryPruner is started by cmd/service/main.go. It keeps the newest
+	// cfg.History.RetainRevisions revisions; with none configured its Run
+	// returns at once and the history grows without bound.
+	HistoryPruner *retentionuc.Pruner
 
 	// Authz is the shared per-RPC authorization gate used by v2 handlers.
 	// It is exposed on Services so V2Handlers wiring can pass it into each
@@ -133,6 +139,8 @@ func NewServices(
 		EtcdAuth: etcdauthuc.New(a.StorageManager, a.AuthUsers, a.AuthGroups, pap),
 		Filter:   filteruc.New(pdp, a.NamespaceRepo, a.AuthGroups, a.AuthUsers),
 
+		HistoryPruner: newHistoryPruner(a, cfg),
+
 		Authz:          authzSvc,
 		PATPermissions: authz.NewPDP(enforcer),
 		AdminBootstrap: adminBootstrap,
@@ -166,6 +174,16 @@ func newPATService(a *Adapters, cfg config.Config) *pats.Service {
 		DefaultTTL: cfg.Client.Auth.PAT.DefaultTTL,
 		MaxTTL:     cfg.Client.Auth.PAT.MaxTTL,
 	})
+}
+
+// newHistoryPruner builds the worker applying the configured retention window.
+func newHistoryPruner(a *Adapters, cfg config.Config) *retentionuc.Pruner {
+	return retentionuc.NewPruner(
+		retentionuc.New(a.StorageManager, a.ConfigRepo),
+		cfg.History.RetainRevisions,
+		cfg.History.PruneInterval,
+		cfg.History.PruneBatch,
+	)
 }
 
 // configureAuthService wires the auth usecase (and its OIDC provider, when

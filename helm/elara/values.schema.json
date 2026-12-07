@@ -132,6 +132,19 @@
             }
           }
         },
+        "history": {
+          "type": "object",
+          "properties": {
+            "retainRevisions": { "type": "integer", "minimum": 0 },
+            "prune": {
+              "type": "object",
+              "properties": {
+                "interval": { "type": "string", "pattern": "^[0-9]+(ns|us|µs|ms|s|m|h)+$" },
+                "batch":    { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
+        },
         "serviceName": { "type": "string" },
         "log": {
           "type": "object",

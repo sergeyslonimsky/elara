@@ -126,9 +126,28 @@ func (a *muxAdapter) Mount(pattern string, h http.Handler) { a.mux.Handle(patter
 func New(t *testing.T) *Suite {
 	t.Helper()
 
+	return NewWithConfig(t, func(*config.Config) {})
+}
+
+// NewWithHistoryRetention is New keeping only the newest retain revisions, for
+// tests outside this package, which may not import the DI config.
+func NewWithHistoryRetention(t *testing.T, retain int64) *Suite {
+	t.Helper()
+
+	return NewWithConfig(t, func(cfg *config.Config) {
+		cfg.History.RetainRevisions = retain
+	})
+}
+
+// NewWithConfig is New with the suite's config adjusted by configure before
+// anything is built from it, so the wired services and workers follow it.
+func NewWithConfig(t *testing.T, configure func(cfg *config.Config)) *Suite {
+	t.Helper()
+
 	ctx, cancel := context.WithCancel(context.Background())
 
 	cfg := testConfig(t)
+	configure(&cfg)
 
 	adapters, err := service.NewAdapters(ctx, cfg)
 	require.NoError(t, err)
@@ -213,6 +232,13 @@ func testConfig(t *testing.T) config.Config {
 			SweepInterval:       20 * time.Millisecond,
 			SweepBatch:          128,
 			CheckpointThreshold: 0,
+		},
+		// No retention unless a test asks for it (NewWithConfig), as in
+		// production. A pruning test waits a fraction of a second for a pass,
+		// and a small batch makes every pass span several transactions.
+		History: config.History{
+			PruneInterval: 20 * time.Millisecond,
+			PruneBatch:    4,
 		},
 	}
 }

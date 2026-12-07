@@ -58,6 +58,9 @@ type Config struct {
 	// Lease bounds etcd lease grants and paces the expiry sweep.
 	Lease Lease
 
+	// History bounds the stored revision history and paces its pruning.
+	History History
+
 	DangerouslySkipPermissions bool
 }
 
@@ -149,6 +152,7 @@ func NewConfig(ctx context.Context) (Config, error) {
 			Enabled: di.Get[bool](cfg, "demo.mode"),
 		},
 		Lease:                      newLeaseConfig(cfg),
+		History:                    newHistoryConfig(cfg),
 		DangerouslySkipPermissions: di.Get[bool](cfg, "dangerously.skip.permissions"),
 	}
 
