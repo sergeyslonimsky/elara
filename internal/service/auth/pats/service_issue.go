@@ -21,9 +21,13 @@ import (
 func (s *Service) Issue(ctx context.Context, params IssueParams) (*domain.PAT, string, error) {
 	now := s.clock.Now()
 
+	if err := domain.ValidatePATName(params.Name); err != nil {
+		return nil, "", fmt.Errorf("pats: issue: %w", err)
+	}
+
 	expiresAt, err := s.resolveExpiry(params, now)
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("pats: issue: %w", err)
 	}
 
 	scope, err := params.Scope.Normalize()

@@ -99,8 +99,9 @@ func initAuthHandlers(handlers *V2Handlers, s *Services, cfg config.Config) {
 	}
 
 	// A PAT belongs to a user and is used on the etcd port, so it needs both
-	// UI auth (there are users) and etcd client auth (it can be presented).
-	if cfg.Client.Auth.Enabled && cfg.UI.Auth.Enabled {
+	// real UI auth (there are users; passthrough has none) and etcd client
+	// auth (it can be presented).
+	if cfg.Client.Auth.Enabled && cfg.UI.Auth.Enabled && cfg.UI.Auth.Type != domain.AuthTypeNone {
 		handlers.PATs = pathandler.New(s.Authz, s.PAT)
 	}
 
