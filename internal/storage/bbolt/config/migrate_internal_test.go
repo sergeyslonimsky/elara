@@ -202,9 +202,9 @@ func TestRepository_MigrateRevisionRecords(t *testing.T) {
 	before := takeReadSnapshot(t, repo)
 	require.Equal(t, "a4", before.ValueAt["/a@5"], "fixture sanity")
 
-	seeded, err := repo.MigrateRevisionRecords(ctx)
+	migration, err := repo.MigrateRevisionRecords(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 2, seeded)
+	assert.Equal(t, RevisionMigration{Seeded: 2}, migration)
 
 	bounds, err := repo.RevisionBounds(ctx)
 	require.NoError(t, err)
@@ -238,9 +238,9 @@ func TestRepository_MigrateRevisionRecords(t *testing.T) {
 	assert.Equal(t, before, takeReadSnapshot(t, repo), "the migration changes no read")
 
 	// A second run is a no-op.
-	seeded, err = repo.MigrateRevisionRecords(ctx)
+	migration, err = repo.MigrateRevisionRecords(ctx)
 	require.NoError(t, err)
-	assert.Zero(t, seeded)
+	assert.Zero(t, migration)
 
 	again, err := repo.RevisionBounds(ctx)
 	require.NoError(t, err)
@@ -311,9 +311,9 @@ func TestRepository_MigrateRevisionRecords_NoKeys(t *testing.T) {
 
 			repo := NewRepository(mgr)
 
-			seeded, err := repo.MigrateRevisionRecords(t.Context())
+			migration, err := repo.MigrateRevisionRecords(t.Context())
 			require.NoError(t, err)
-			assert.Zero(t, seeded)
+			assert.Zero(t, migration)
 
 			bounds, err := repo.RevisionBounds(t.Context())
 			require.NoError(t, err)

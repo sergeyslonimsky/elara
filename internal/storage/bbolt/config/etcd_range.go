@@ -158,6 +158,9 @@ func namespaceMayIntersect(kr domain.KeyRange, ns string) bool {
 // It walks kv_revisions rather than meta, so keys deleted since rev are still
 // found. Per key it costs two seeks — one to reach the key, one to land on its
 // record at rev — whatever the length of the key's history.
+//
+// Keys too long for a record key have no records; their entries in
+// kv_unrecorded are walked alongside and answer for them.
 func walkRangeAtRevision(
 	q bbolt.Querier,
 	kr domain.KeyRange,
@@ -165,12 +168,22 @@ func walkRangeAtRevision(
 	keysOnly bool,
 	emit func(kv *domain.KVPair) bool,
 ) error {
-	bkt := q.Bucket(bucketKVRevisions)
-	records := bkt.Cursor()
+	records := q.Bucket(bucketKVRevisions).Cursor()
 	upper := domain.Revision{Main: rev, Sub: math.MaxInt64}
 
-	return walkRange(&recordKeyCursor{c: bkt.Cursor()}, kr, func(_, _ []byte, ref domain.KeyRef) (bool, error) {
-		rec, err := recordAtRevision(records, ref, upper, !keysOnly)
+	return walkRange(revisionKeyCursor(q), kr, func(_, v []byte, ref domain.KeyRef) (bool, error) {
+		var (
+			rec *domain.RevisionRecord
+			err error
+		)
+
+		// Only a kv_unrecorded entry comes with a value.
+		if v != nil {
+			rec, err = unrecordedAtRevision(v, ref, rev, !keysOnly)
+		} else {
+			rec, err = recordAtRevision(records, ref, upper, !keysOnly)
+		}
+
 		if err != nil {
 			return true, err
 		}
@@ -191,6 +204,21 @@ func walkRangeAtRevision(
 
 		return emit(kv), nil
 	})
+}
+
+// revisionKeyCursor lists every key with revision records, merged with the
+// keys kv_unrecorded holds when it holds any.
+//
+//nolint:ireturn // the cursor depends on what the store holds; walkRange takes any keyCursor
+func revisionKeyCursor(q bbolt.Querier) keyCursor {
+	recorded := &recordKeyCursor{c: q.Bucket(bucketKVRevisions).Cursor()}
+
+	unrecorded := q.Bucket(bucketKVUnrecorded).Cursor()
+	if k, _ := unrecorded.First(); k == nil {
+		return recorded
+	}
+
+	return &mergedKeyCursor{a: recorded, b: unrecorded}
 }
 
 // recordAtRevision returns ref's last record at or before upper, or nil when

@@ -123,11 +123,11 @@ func (r *Repository) ListRevisionRecords(
 // that stores a value — etcd Put, the UI, import — passes. Such a key can only
 // exist from before the check, and deleting it must keep working: a path with
 // NUL got records from the migration and gets its tombstone, while a key too
-// long for a record key has no records for a tombstone to end, so none is
-// written.
+// long for a record key has no records for a tombstone to end, so its delete
+// is stamped on its kv_unrecorded entry instead.
 func appendRevisionRecord(q bbolt.Querier, rec domain.RevisionRecord) error {
 	if rec.Deleted && !fitsRecordKey(rec.Key) {
-		return nil
+		return markUnrecordedDeleted(q, rec.Key, rec.Rev.Main)
 	}
 
 	if !rec.Deleted {

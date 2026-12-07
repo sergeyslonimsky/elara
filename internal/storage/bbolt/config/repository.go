@@ -42,6 +42,7 @@ const (
 	bucketChangelog     = "changelog"
 	bucketHistory       = "history"
 	bucketKVRevisions   = "kv_revisions"
+	bucketKVUnrecorded  = "kv_unrecorded"
 	bucketSys           = "sys"
 	bucketLockHistory   = "lock_history"
 	bucketLockChangelog = "lock_changelog"

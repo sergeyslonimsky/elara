@@ -23,11 +23,26 @@ type RevisionRepair struct {
 	Tombstoned int
 	// Compacted is the compacted revision the repair raised the store to.
 	Compacted int64
+	// Unrecorded counts the live keys too long for a record key after the
+	// repair (see RevisionMigration.Unrecorded).
+	Unrecorded int
+}
+
+// RevisionMigration reports the state MigrateRevisionRecords left the store
+// in.
+type RevisionMigration struct {
+	// Seeded counts the keys this run gave their first record.
+	Seeded int
+	// Unrecorded counts the live keys too long for a record key, on every
+	// run: they are answered from kv_unrecorded (see putUnrecorded) and a
+	// put to any of them is refused until it is deleted.
+	Unrecorded int
 }
 
 // MigrateRevisionRecords brings a database written before revision records
 // existed to the record format, and reports how many keys it seeded. It is
-// meant to run once at startup, before the store serves requests.
+// meant to run at every startup, before the store serves requests; only the
+// first run changes anything.
 //
 // Every live key gets one record at its current revision, carrying its current
 // value, version, create revision and lease, so reads at the current revision
@@ -41,18 +56,20 @@ type RevisionRepair struct {
 // Idempotent: a marker in `sys` makes every later run a no-op, and a key that
 // already has records is skipped.
 //
-// A key too long for a record key (see checkRecordableKey) is skipped too, so
-// a store holding one still upgrades: its current state stays readable, it is
-// left out of reads at past revisions, and a put to it is refused until it is
-// deleted.
-func (r *Repository) MigrateRevisionRecords(ctx context.Context) (int, error) {
-	var seeded int
+// A key too long for a record key (see checkRecordableKey) gets an entry in
+// kv_unrecorded instead, so a store holding one still upgrades: reads at past
+// revisions find it through that entry, and a put to it is refused until it
+// is deleted.
+func (r *Repository) MigrateRevisionRecords(ctx context.Context) (RevisionMigration, error) {
+	var out RevisionMigration
 
 	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
 		q := r.dbm.GetQuerier(ctx)
 		sys := q.Bucket(bucketSys)
 
 		if sys.Get([]byte(sysKVRevisionsMigratedName)) != nil {
+			out.Unrecorded = countUnrecorded(q)
+
 			return nil
 		}
 
@@ -61,15 +78,15 @@ func (r *Repository) MigrateRevisionRecords(ctx context.Context) (int, error) {
 			return err
 		}
 
-		seeded = n
+		out = RevisionMigration{Seeded: n, Unrecorded: countUnrecorded(q)}
 
 		return markRecordsBegin(q, readRevisionBounds(q).Current)
 	})
 	if err != nil {
-		return 0, fmt.Errorf("migrate revision records: %w", err)
+		return RevisionMigration{}, fmt.Errorf("migrate revision records: %w", err)
 	}
 
-	return seeded, nil
+	return out, nil
 }
 
 // ReconcileRevisionRecords repairs the revision records after a binary that
@@ -90,7 +107,9 @@ func (r *Repository) MigrateRevisionRecords(ctx context.Context) (int, error) {
 // whose newest record disagrees with its meta gets a record at the meta's
 // revision, and every key whose newest record is live but which no longer
 // exists gets a tombstone, at the revision that deleted it when the changelog
-// names one. What happened in between is not recoverable, so the compacted
+// names one. kv_unrecorded is rebuilt from the current state, since that
+// binary may have created, changed or deleted keys too long for a record
+// key. What happened in between is not recoverable, so the compacted
 // revision and the marker move up to the current revision, as the migration
 // left them. One write transaction holds it all, so a crash repeats the whole
 // repair on the next start; a second run finds nothing to repair.
@@ -110,6 +129,10 @@ func (r *Repository) ReconcileRevisionRecords(ctx context.Context) (RevisionRepa
 			return err
 		}
 
+		if err := clearUnrecorded(q); err != nil {
+			return err
+		}
+
 		reseeded, err := reseedStaleRecords(q)
 		if err != nil {
 			return err
@@ -126,6 +149,7 @@ func (r *Repository) ReconcileRevisionRecords(ctx context.Context) (RevisionRepa
 			Reseeded:      reseeded,
 			Tombstoned:    tombstoned,
 			Compacted:     current,
+			Unrecorded:    countUnrecorded(q),
 		}
 
 		return markRecordsBegin(q, current)
@@ -154,16 +178,18 @@ func markRecordsBegin(q bbolt.Querier, rev int64) error {
 	return nil
 }
 
-// seedRevisionRecords writes one record per live key at its current revision.
-// q must be a write transaction's Querier.
+// seedRevisionRecords writes one record per live key at its current revision,
+// or indexes it in kv_unrecorded when it is too long for a record key. q must
+// be a write transaction's Querier.
 func seedRevisionRecords(q bbolt.Querier) (int, error) {
 	records := q.Bucket(bucketKVRevisions)
+	unrecorded := q.Bucket(bucketKVUnrecorded)
 
 	var seeded int
 
 	err := walkMeta(q, func(rec domain.RevisionRecord) error {
 		if !fitsRecordKey(rec.Key) {
-			return nil
+			return putUnrecorded(unrecorded, rec)
 		}
 
 		if _, ok := firstRecordMain(records.Cursor(), historyPrefix(rec.Key.Namespace, rec.Key.Path)); ok {
@@ -215,15 +241,17 @@ func scanLegacyChanges(q bbolt.Querier, marker int64) (legacyChanges, error) {
 }
 
 // reseedStaleRecords writes a record at the meta's revision for every live key
-// whose newest record does not hold its current state.
+// whose newest record does not hold its current state, and indexes every key
+// too long for a record key in kv_unrecorded.
 func reseedStaleRecords(q bbolt.Querier) (int, error) {
 	records := q.Bucket(bucketKVRevisions)
+	unrecorded := q.Bucket(bucketKVUnrecorded)
 
 	var reseeded int
 
 	err := walkMeta(q, func(want domain.RevisionRecord) error {
 		if !fitsRecordKey(want.Key) {
-			return nil
+			return putUnrecorded(unrecorded, want)
 		}
 
 		newest, err := newestRecord(records.Cursor(), want.Key)

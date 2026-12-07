@@ -19,6 +19,7 @@ var buckets = [][]byte{
 	[]byte("changelog"),
 	[]byte("history"),
 	[]byte("kv_revisions"),
+	[]byte("kv_unrecorded"),
 	[]byte("client_history"),
 	[]byte("sys"),
 	[]byte("lock_history"),
