@@ -293,12 +293,23 @@ func firstRecordMain(c bbolt.Cursor, prefix []byte) (int64, bool) {
 }
 
 func decodeRevisionRecord(k, v, prefix []byte, namespace, path string) (*domain.RevisionRecord, error) {
+	return decodeRecord(k, v, prefix, domain.KeyRef{Namespace: namespace, Path: path}, true)
+}
+
+// decodeRecord decodes the record stored under k; withValue false leaves its
+// Value nil without copying it.
+func decodeRecord(k, v, prefix []byte, ref domain.KeyRef, withValue bool) (*domain.RevisionRecord, error) {
 	rec := &domain.RevisionRecord{
-		Key: domain.KeyRef{Namespace: namespace, Path: path},
+		Key: ref,
 		Rev: parseChangelogKey(k[len(prefix):]),
 	}
 
-	if err := internal.UnmarshalRevisionRecord(v, rec); err != nil {
+	unmarshal := internal.UnmarshalRevisionRecordMeta
+	if withValue {
+		unmarshal = internal.UnmarshalRevisionRecord
+	}
+
+	if err := unmarshal(v, rec); err != nil {
 		return nil, fmt.Errorf("record %x: %w", k, err)
 	}
 
