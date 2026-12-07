@@ -34,6 +34,10 @@ func (s *Service) UserRoles(ctx context.Context, name string) ([]string, error) 
 		return nil, fmt.Errorf("etcd auth: get user: %w", err)
 	}
 
+	// Memberships live in Casbin, outside the read transaction: a user or group
+	// deleted after the lookup above can still show in, or be missing from,
+	// the answer. The window is harmless for a read-only view, so it is left
+	// open.
 	roles, err := s.access.UserGroupNames(user.ID.String())
 	if err != nil {
 		return nil, fmt.Errorf("etcd auth: user groups: %w", err)
