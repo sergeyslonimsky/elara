@@ -67,6 +67,7 @@ nav:
       - Sessions & Tokens: auth/sessions-tokens.md
       - "RBAC, Groups & Roles": auth/rbac-groups.md
       - Client Auth (etcd): auth/client-auth.md
+      - Personal Access Tokens: auth/personal-access-tokens.md
       - Users & Groups lifecycle: auth/users-lifecycle.md
   - Deployment:
       - deployment/index.md

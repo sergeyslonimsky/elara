@@ -208,6 +208,24 @@ when `client.auth.enabled=true`.
     A token's permissions come from its own `Role` and `Namespaces`, not from the
     user who issued it. See [Sessions & Tokens](../auth/sessions-tokens.md#tokens-service-credentials-for-etcd-clients).
 
+## PATService
+
+Users' [personal access tokens](../auth/personal-access-tokens.md) for the
+**etcd-compatible gRPC API** on `:2379`. Mounted only when both
+`ui.auth.enabled=true` and `client.auth.enabled=true`. Every RPC requires a
+session; a PAT itself is never accepted on this API.
+
+| RPC | Description |
+|-----|-------------|
+| `IssuePAT` | Issues a PAT owned by the caller with a `name`, an optional `scope` (`read_only`, `namespaces`) and an optional `expires_at` (default one month, at most one year; both configurable). **The `secret` is returned exactly once here**; only its hash is stored. There is no way to issue a PAT for another user. |
+| `ListMyPATs` | The caller's PATs that are not revoked (expired ones included), newest first. Never the secret. |
+| `RevokeMyPAT` | Revokes one of the caller's PATs. Another user's PAT id answers `NotFound`. |
+| `ListUserPATs` | Another user's PATs that are not revoked. Requires the rule for managing that user: user write permission over them plus holding every permission they have (`PermissionDenied` otherwise). |
+| `RevokeUserPAT` | Revokes another user's PAT under the same rule; recorded as `revoked_by_admin`. |
+
+A PAT is immutable after issue: there is no update RPC — revoke it and issue a
+new one.
+
 ---
 
 ## ClientsService

@@ -69,7 +69,8 @@ request even if they hold a still-valid session id — see
 
 A **token** is a service credential for 3rd-party clients hitting the
 etcd-compatible gRPC API (`:2379`). Tokens are **not** sessions and **not**
-personal access tokens.
+[personal access tokens](personal-access-tokens.md), which belong to a person
+and follow their rights.
 
 A token's permissions come **only** from its own fields, never inherited from the
 issuer. Deactivating, renaming, or deleting the user who issued a token has **no
