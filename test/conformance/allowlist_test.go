@@ -44,8 +44,9 @@ var pinned = func() map[string]string {
 
 // Deliberate differences.
 const (
-	reasonAuthAPI = "etcd's Auth API is not applicable: Elara has its own auth model " +
-		"(tokens, PATs, groups-only RBAC) and does not serve the etcd Auth service"
+	reasonAuthAPI = "etcd's Auth management API is not applicable: Elara has its own auth model " +
+		"(tokens, PATs, groups-only RBAC) and serves only Authenticate and the read-only " +
+		"UserList/UserGet/RoleList/RoleGet; AuthStatus and the rest stay Unimplemented"
 	reasonCompact = "Compact is a no-op: Elara keeps its full revision history, so reads " +
 		"and watches at a 'compacted' revision still succeed"
 	reasonSynthetic = "Maintenance Status / Cluster MemberList are synthetic: a single-node " +
@@ -125,7 +126,7 @@ func entries(kind diffKind, reason string, keys ...string) map[string]expectedDi
 var allowlist = func() map[string]expectedDiff {
 	groups := []map[string]expectedDiff{
 		// --- Deliberate differences ----------------------------------------
-		entries(deliberate, reasonAuthAPI, "auth_api/auth_status", "auth_api/user_list"),
+		entries(deliberate, reasonAuthAPI, "auth_api/auth_status"),
 		entries(deliberate, reasonCompact,
 			"compact/get_compacted_rev", "compact/get_compacted_rev.count", "compact/get_compacted_rev.revs",
 			"compact/watch_from_compacted_rev_events", "compact/watch_from_compacted_rev_events.revs"),

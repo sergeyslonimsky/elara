@@ -1,5 +1,7 @@
 package etcdv3
 
+//go:generate mockgen -destination=mocks/auth_read_mock.go -package=etcdv3_mock -source=auth_read.go
+
 import (
 	"context"
 	"errors"
