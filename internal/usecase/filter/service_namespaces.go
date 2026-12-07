@@ -3,7 +3,6 @@ package filter
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
@@ -30,13 +29,7 @@ func (s *Service) Namespaces(
 
 	filter := domain.NamespaceFilter{Search: query.Search}
 	if wildcard.empty() {
-		// explicit map keys are full Casbin domains ("namespace:<name>"); strip
-		// the prefix so NamespaceFilter.Names sees bare names — matching the
-		// repository's lookup key.
-		filter.Names = make(map[string]struct{}, len(explicit))
-		for d := range explicit {
-			filter.Names[strings.TrimPrefix(d, domain.NamespaceResourcePrefix)] = struct{}{}
-		}
+		filter.Names = namespaceNames(explicit)
 	} else {
 		filter.Wildcard = true
 	}
@@ -63,4 +56,19 @@ func (s *Service) Namespaces(
 	}
 
 	return items, nil
+}
+
+// namespaceNames turns the explicit scope's Casbin domains
+// ("namespace:<name>") into the bare names NamespaceFilter.Names is keyed by —
+// the repository's lookup key. A domain that names no namespace could match
+// none, so it is skipped.
+func namespaceNames(explicit map[string]actionSet) map[string]struct{} {
+	names := make(map[string]struct{}, len(explicit))
+	for d := range explicit {
+		if name, ok := domain.NamespaceFromResource(d); ok {
+			names[name] = struct{}{}
+		}
+	}
+
+	return names
 }

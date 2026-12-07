@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
-	"strings"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
@@ -115,8 +114,9 @@ func (p *PDP) HasNamespace(actor, name string, action domain.Action) bool {
 
 // EffectiveNamespaces returns the namespaces the actor can act on with the
 // given action, stripped of the "namespace:" prefix so consumers can compare
-// bare names directly. Wildcard p-rules (domain "*") set DomainSet.Wildcard,
-// matching EffectiveDomains semantics.
+// bare names directly; a domain that names no namespace is skipped. Wildcard
+// p-rules (domain "*") set DomainSet.Wildcard, matching EffectiveDomains
+// semantics.
 func (p *PDP) EffectiveNamespaces(actor string, action domain.Action) DomainSet {
 	raw := p.EffectiveDomains(actor, domain.ObjectNamespace, action)
 	if raw.Wildcard {
@@ -125,7 +125,9 @@ func (p *PDP) EffectiveNamespaces(actor string, action domain.Action) DomainSet 
 
 	out := make(map[string]struct{}, len(raw.Explicit))
 	for d := range raw.Explicit {
-		out[strings.TrimPrefix(d, domain.NamespaceResourcePrefix)] = struct{}{}
+		if name, ok := domain.NamespaceFromResource(d); ok {
+			out[name] = struct{}{}
+		}
 	}
 
 	return DomainSet{Explicit: out}
