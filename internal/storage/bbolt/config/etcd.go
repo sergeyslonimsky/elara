@@ -46,7 +46,12 @@ func (r *Repository) CurrentRevisionValue(ctx context.Context) (int64, error) {
 
 // RangeQuery returns the key-value pairs in kr: the single key, everything
 // from its start on when it is unbounded, or [start, end) otherwise.
-// revision > 0 enables point-in-time reads from the history bucket.
+//
+// revision 0 reads the current state. revision > 0 reads the key space as it
+// was at that revision, from the revision records: keys deleted since are
+// found, keys created since are not, and every field is the one the key had
+// then. It does not check revision against the store's bounds; the caller
+// does, in the same transaction.
 func (r *Repository) RangeQuery(
 	ctx context.Context,
 	kr domain.KeyRange,
@@ -54,60 +59,25 @@ func (r *Repository) RangeQuery(
 	revision int64,
 	keysOnly bool,
 ) ([]*domain.KVPair, bool, error) {
-	var (
-		results []*domain.KVPair
-		more    bool
-	)
-
 	if !kr.IsValid() {
 		return nil, false, fmt.Errorf("range query: %w", domain.ErrInvalidKeyRange)
 	}
 
+	out := rangeCollector{limit: limit}
+
 	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
 		q := r.dbm.GetQuerier(ctx)
-		codec := bbolt.JSONCodec[internal.ConfigMeta]{}
+		if revision > 0 {
+			return walkRangeAtRevision(q, kr, revision, keysOnly, out.add)
+		}
 
-		return walkRange(q.Bucket(bucketMeta).Cursor(), kr, func(k, v []byte, ref domain.KeyRef) (bool, error) {
-			var m internal.ConfigMeta
-			if err := codec.Unmarshal(v, &m); err != nil {
-				return true, fmt.Errorf("unmarshal meta: %w", err)
-			}
-
-			val, modRev, ok, err := readKVValue(q, k, ref, m, revision, keysOnly)
-			if err != nil {
-				return true, err
-			}
-
-			if !ok {
-				return false, nil
-			}
-
-			// The walk is in etcd key order, so the first limit keys are the
-			// ones etcd would answer with; one more existing key means more.
-			if limit > 0 && int64(len(results)) >= limit {
-				more = true
-
-				return true, nil
-			}
-
-			results = append(results, &domain.KVPair{
-				Namespace:      ref.Namespace,
-				Path:           ref.Path,
-				Value:          val,
-				CreateRevision: m.CreateRevision,
-				ModRevision:    modRev,
-				Version:        m.Version,
-				Lease:          m.Lease,
-			})
-
-			return false, nil
-		})
+		return walkCurrentRange(q, kr, keysOnly, out.add)
 	})
 	if err != nil {
 		return nil, false, fmt.Errorf("range query: %w", err)
 	}
 
-	return results, more, nil
+	return out.kvs, out.more, nil
 }
 
 // WalkKVs calls visit with every key-value pair of the current revision, in
@@ -153,33 +123,62 @@ func (r *Repository) WalkKVs(ctx context.Context, visit func(kv *domain.KVPair) 
 	return nil
 }
 
-// readKVValue resolves the value for a KV pair, optionally performing a
-// point-in-time historical lookup. Returns (value, modRevision, ok, err). When
-// ok is false the key did not exist at the requested revision and the caller
-// should skip the entry.
-func readKVValue(
-	q bbolt.Querier,
-	k []byte, ref domain.KeyRef,
-	m internal.ConfigMeta, revision int64, keysOnly bool,
-) ([]byte, int64, bool, error) {
-	if keysOnly {
-		return nil, m.Revision, true, nil
+// rangeCollector gathers a range's pairs up to its limit.
+type rangeCollector struct {
+	limit int64
+	kvs   []*domain.KVPair
+	more  bool
+}
+
+// add keeps kv and reports whether the walk should stop. Walks run in etcd key
+// order, so the first limit pairs are the ones etcd would answer with; one more
+// existing key means more.
+func (c *rangeCollector) add(kv *domain.KVPair) bool {
+	if c.limit > 0 && int64(len(c.kvs)) >= c.limit {
+		c.more = true
+
+		return true
 	}
 
-	if revision > 0 && revision < m.Revision {
-		histVal, _, found, err := liveValueAtRevision(q, ref.Namespace, ref.Path, revision)
-		if err != nil || !found {
-			return nil, 0, false, err
+	c.kvs = append(c.kvs, kv)
+
+	return false
+}
+
+// walkCurrentRange calls emit with the current pairs of kr, from meta and
+// content, until emit returns true.
+func walkCurrentRange(
+	q bbolt.Querier,
+	kr domain.KeyRange,
+	keysOnly bool,
+	emit func(kv *domain.KVPair) bool,
+) error {
+	content := q.Bucket(bucketContent)
+	codec := bbolt.JSONCodec[internal.ConfigMeta]{}
+
+	return walkRange(q.Bucket(bucketMeta).Cursor(), kr, func(k, v []byte, ref domain.KeyRef) (bool, error) {
+		var m internal.ConfigMeta
+		if err := codec.Unmarshal(v, &m); err != nil {
+			return true, fmt.Errorf("unmarshal meta: %w", err)
 		}
 
-		return histVal, revision, true, nil
-	}
+		kv := &domain.KVPair{
+			Namespace:      ref.Namespace,
+			Path:           ref.Path,
+			CreateRevision: m.CreateRevision,
+			ModRevision:    m.Revision,
+			Version:        m.Version,
+			Lease:          m.Lease,
+		}
 
-	raw := q.Bucket(bucketContent).Get(k)
-	val := make([]byte, len(raw))
-	copy(val, raw)
+		if !keysOnly {
+			raw := content.Get(k)
+			kv.Value = make([]byte, len(raw))
+			copy(kv.Value, raw)
+		}
 
-	return val, m.Revision, true, nil
+		return emit(kv), nil
+	})
 }
 
 // lookupHistoryAtRevision reads the value-only `history` rows written before

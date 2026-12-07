@@ -75,6 +75,52 @@ func kvScenarios() []scenario {
 			e.get("at_current_rev", "/conf/kv/b", clientv3.WithRev(e.rev(4)))
 			e.get("future_rev", "/conf/kv/b", clientv3.WithRev(e.rev(100)))
 		}},
+		// A read at a past revision answers with the key space as it was
+		// then: keys deleted since are still there, keys created since are
+		// not, and every field is the one the key had at that revision.
+		{name: "kv_history_deleted", run: func(e *env) {
+			e.mustPut("/conf/kvh/a", "v1") // rev 1
+			e.mustPut("/conf/kvh/a", "v2") // rev 2
+			e.mustDelete("/conf/kvh/a")    // rev 3
+			e.mustPut("/conf/kvh/a", "v3") // rev 4
+			e.get("at_first_put", "/conf/kvh/a", clientv3.WithRev(e.rev(1)))
+			e.get("at_second_put", "/conf/kvh/a", clientv3.WithRev(e.rev(2)))
+			e.get("at_delete", "/conf/kvh/a", clientv3.WithRev(e.rev(3)))
+			e.get("at_recreate", "/conf/kvh/a", clientv3.WithRev(e.rev(4)))
+
+			e.mustPut("/conf/kvh/p/a", "a")   // rev 5
+			e.mustPut("/conf/kvh/p/b", "b")   // rev 6
+			e.mustPut("/conf/kvh/p/c", "c")   // rev 7
+			e.mustPut("/conf/kvh/p/d", "d")   // rev 8
+			e.mustPut("/conf/kvh/p/aa", "aa") // rev 9
+			e.mustDelete("/conf/kvh/p/a")     // rev 10
+			e.mustDelete("/conf/kvh/p/c")     // rev 11
+			e.get("prefix_at_rev", "/conf/kvh/p/", clientv3.WithPrefix(), clientv3.WithRev(e.rev(8)))
+			e.get("prefix_at_rev_limit", "/conf/kvh/p/",
+				clientv3.WithPrefix(), clientv3.WithRev(e.rev(8)), clientv3.WithLimit(2))
+			e.get("prefix_at_rev_count_only", "/conf/kvh/p/",
+				clientv3.WithPrefix(), clientv3.WithRev(e.rev(8)), clientv3.WithCountOnly())
+			e.get("prefix_at_rev_keys_only", "/conf/kvh/p/",
+				clientv3.WithPrefix(), clientv3.WithRev(e.rev(9)), clientv3.WithKeysOnly())
+			e.get("prefix_current", "/conf/kvh/p/", clientv3.WithPrefix())
+		}},
+		{name: "kv_history_lease", run: func(e *env) {
+			id := e.grant("grant", leaseTTL)
+			// A grant spends no revision in etcd; read the revision instead
+			// of counting so a difference there does not shift the reads.
+			head, err := e.cli.Get(e.ctx, "/conf/kvhl/none")
+			if err != nil {
+				e.t.Fatalf("read head revision: %v", err)
+			}
+
+			base := head.Header.GetRevision()
+
+			e.mustPut("/conf/kvhl/k", "leased", clientv3.WithLease(id)) // base+1
+			e.mustPut("/conf/kvhl/k", "detached")                       // base+2
+			e.get("at_leased_put", "/conf/kvhl/k", clientv3.WithRev(base+1))
+			e.get("at_detached_put", "/conf/kvhl/k", clientv3.WithRev(base+2))
+			e.revoke("revoke", id)
+		}},
 		{name: "kv_delete", run: func(e *env) {
 			seedABC(e)
 			e.mustPut("/conf/kv2/x", "x")

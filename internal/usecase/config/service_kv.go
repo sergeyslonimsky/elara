@@ -13,7 +13,7 @@ import (
 // RPC.
 type KVRangeOpts struct {
 	Limit    int64
-	Revision int64 // > 0 selects a point-in-time read from the history bucket.
+	Revision int64 // > 0 reads the key space as it was at that revision.
 	KeysOnly bool
 }
 

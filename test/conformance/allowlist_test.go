@@ -71,9 +71,6 @@ const (
 		"create_revision 0 instead of the key's create revision"
 	gapWatchFutureRev = "a watch whose start_revision is above the current revision " +
 		"delivers every event from now on instead of only events at or after start_revision"
-	gapHistoryRead = "a Range at a past revision reports the key's current version (and, " +
-		"when other keys changed in between, a wrong mod_revision) instead of the values " +
-		"at that revision"
 	gapCountLimit = "Range count is the number of keys returned after limit/filters; " +
 		"etcd's count is the total in the range, before limit and min/max revision " +
 		"filters (with count_only and a limit Elara also sets more=true)"
@@ -146,15 +143,11 @@ var allowlist = func() map[string]expectedDiff {
 		entries(gap, gapReplayCreateRev,
 			"watch_start_revision/events.revs", "watch_start_revision_filter/events_nodelete.revs"),
 		entries(gap, gapWatchFutureRev, "watch_future_revision/events", "watch_future_revision/events.revs"),
-		entries(gap, gapHistoryRead,
-			"kv_history/at_rev_before_overwrite", "kv_history/at_rev_before_overwrite.revs",
-			"kv_history/prefix_at_rev", "compact/get_at_compact_rev",
-			"kv_top_options/rev_sort_limit", "kv_top_options/rev_sort_limit.revs"),
 		entries(gap, gapCountLimit,
 			"kv_sort_limit/limit.count", "kv_count_keys_only/count_only_limit.count",
 			"kv_revision_filters/min_mod_rev.count", "kv_revision_filters/max_mod_rev.count",
 			"kv_revision_filters/min_create_rev.count", "kv_revision_filters/max_create_rev.count",
-			"kv_top_options/first_key.count"),
+			"kv_top_options/first_key.count", "kv_history_deleted/prefix_at_rev_limit.count"),
 		entries(gap, gapIgnoreValue,
 			"kv_ignore_value/missing_key", "kv_ignore_value/existing_key", "kv_ignore_value/existing_key.revs",
 			"kv_ignore_value/after", "kv_ignore_value/after.revs"),
