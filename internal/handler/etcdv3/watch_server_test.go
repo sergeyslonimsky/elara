@@ -192,18 +192,18 @@ type fakeWatchPublisher struct {
 type fakeSub struct {
 	prefix    string
 	namespace string
-	ch        chan domain.WatchEvent
+	ch        chan []domain.WatchEvent
 	canceled  bool
 }
 
-func (p *fakeWatchPublisher) Subscribe(
+func (p *fakeWatchPublisher) SubscribeBatches(
 	_ context.Context,
 	prefix, ns string,
-) (<-chan domain.WatchEvent, func()) {
+) (<-chan []domain.WatchEvent, func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	s := &fakeSub{prefix: prefix, namespace: ns, ch: make(chan domain.WatchEvent, 64)}
+	s := &fakeSub{prefix: prefix, namespace: ns, ch: make(chan []domain.WatchEvent, 64)}
 	p.subscriptions = append(p.subscriptions, s)
 
 	return s.ch, func() {
@@ -217,8 +217,15 @@ func (p *fakeWatchPublisher) Subscribe(
 	}
 }
 
-// push sends an event to all active subscribers (tests assume single subscriber).
+// push sends an event to all active subscribers as a one-event revision
+// (tests assume single subscriber).
 func (p *fakeWatchPublisher) push(ev domain.WatchEvent) {
+	p.pushBatch(ev)
+}
+
+// pushBatch sends the events of one revision to all active subscribers as a
+// single value, the way the real publisher delivers a transaction.
+func (p *fakeWatchPublisher) pushBatch(events ...domain.WatchEvent) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -228,7 +235,7 @@ func (p *fakeWatchPublisher) push(ev domain.WatchEvent) {
 		}
 
 		select {
-		case s.ch <- ev:
+		case s.ch <- events:
 		default:
 		}
 	}

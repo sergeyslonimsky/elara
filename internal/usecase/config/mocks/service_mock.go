@@ -448,6 +448,18 @@ func (m *Mockwatcher) EXPECT() *MockwatcherMockRecorder {
 	return m.recorder
 }
 
+// NotifyBatch mocks base method.
+func (m *Mockwatcher) NotifyBatch(ctx context.Context, events []domain.WatchEvent) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "NotifyBatch", ctx, events)
+}
+
+// NotifyBatch indicates an expected call of NotifyBatch.
+func (mr *MockwatcherMockRecorder) NotifyBatch(ctx, events any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NotifyBatch", reflect.TypeOf((*Mockwatcher)(nil).NotifyBatch), ctx, events)
+}
+
 // NotifyConfigLocked mocks base method.
 func (m *Mockwatcher) NotifyConfigLocked(ctx context.Context, cfg *domain.Config) {
 	m.ctrl.T.Helper()

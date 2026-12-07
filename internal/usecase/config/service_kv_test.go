@@ -24,6 +24,7 @@ import (
 // test body rather than inside a mock expectation.
 type notifyCapture struct {
 	mu      sync.Mutex
+	batches [][]domain.WatchEvent
 	created []*domain.Config
 	updated []*domain.Config
 	deleted []deletedEvent
@@ -35,35 +36,31 @@ type deletedEvent struct {
 	revision  int64
 }
 
-// captureNotifications installs recording expectations for the three KV-path
-// notifications. AnyTimes because "published nothing" is a legitimate outcome
-// the test body asserts on the capture, not on the expectation.
+// captureNotifications installs a recording expectation for the KV path's
+// batch notification and sorts each published event by type. AnyTimes because
+// "published nothing" is a legitimate outcome the test body asserts on the
+// capture, not on the expectation.
 func captureNotifications(m mocks, c *notifyCapture) {
 	m.watcher.EXPECT().
-		NotifyCreated(gomock.Any(), gomock.Any()).
+		NotifyBatch(gomock.Any(), gomock.Any()).
 		AnyTimes().
-		Do(func(_ context.Context, cfg *domain.Config) {
+		Do(func(_ context.Context, events []domain.WatchEvent) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
-			c.created = append(c.created, cfg)
-		})
 
-	m.watcher.EXPECT().
-		NotifyUpdated(gomock.Any(), gomock.Any()).
-		AnyTimes().
-		Do(func(_ context.Context, cfg *domain.Config) {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			c.updated = append(c.updated, cfg)
-		})
+			c.batches = append(c.batches, events)
 
-	m.watcher.EXPECT().
-		NotifyDeleted(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-		AnyTimes().
-		Do(func(_ context.Context, path, namespace string, revision int64) {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			c.deleted = append(c.deleted, deletedEvent{path, namespace, revision})
+			for _, ev := range events {
+				switch ev.Type {
+				case domain.EventTypeCreated:
+					c.created = append(c.created, ev.Config)
+				case domain.EventTypeUpdated:
+					c.updated = append(c.updated, ev.Config)
+				case domain.EventTypeDeleted:
+					c.deleted = append(c.deleted, deletedEvent{ev.Path, ev.Namespace, ev.Revision})
+				default:
+				}
+			}
 		})
 }
 
@@ -72,6 +69,14 @@ func (c *notifyCapture) snapshot() ([]*domain.Config, []*domain.Config, []delete
 	defer c.mu.Unlock()
 
 	return c.created, c.updated, c.deleted
+}
+
+// batchCount is the number of NotifyBatch calls the service made.
+func (c *notifyCapture) batchCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return len(c.batches)
 }
 
 // stripTimestamps blanks the wall-clock fields the published config carries, so
@@ -232,6 +237,7 @@ func TestService_PutKey(t *testing.T) {
 			assert.Equal(t, tt.wantCreated, stripTimestamps(created))
 			assert.Equal(t, tt.wantUpdated, stripTimestamps(updated))
 			assert.Empty(t, deleted)
+			assert.Equal(t, 1, capture.batchCount(), "one put is one batch")
 		})
 	}
 }
@@ -366,9 +372,10 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 		wantDeleted []*domain.KVPair
 		wantRev     int64
 		wantEvents  []deletedEvent
+		wantBatches int
 	}{
 		{
-			name: "one notification per deleted pair",
+			name: "every deleted pair is published in one batch",
 			mockFunc: func(m mocks) {
 				expectPassthroughTx(m, 1)
 				m.kv.EXPECT().
@@ -387,6 +394,7 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 				{path: "/a.json", namespace: "prod", revision: 11},
 				{path: "/b.json", namespace: "prod", revision: 11},
 			},
+			wantBatches: 1,
 		},
 		{
 			name: "nothing matched publishes nothing",
@@ -442,6 +450,7 @@ func TestService_DeleteRangeKeys(t *testing.T) {
 			assert.Empty(t, created)
 			assert.Empty(t, updated)
 			assert.Equal(t, tt.wantEvents, nilIfEmpty(events))
+			assert.Equal(t, tt.wantBatches, capture.batchCount())
 		})
 	}
 }

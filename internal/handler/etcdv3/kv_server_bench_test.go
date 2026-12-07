@@ -381,6 +381,8 @@ func (benchWatcher) NotifyUpdated(context.Context, *domain.Config) {}
 
 func (benchWatcher) NotifyDeleted(context.Context, string, string, int64) {}
 
+func (benchWatcher) NotifyBatch(context.Context, []domain.WatchEvent) {}
+
 func (benchWatcher) NotifyConfigLocked(context.Context, *domain.Config) {}
 
 func (benchWatcher) NotifyConfigUnlocked(context.Context, *domain.Config) {}

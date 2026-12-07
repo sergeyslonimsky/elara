@@ -3,12 +3,16 @@ package config
 import (
 	"bytes"
 	"encoding/binary"
+
+	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
 const (
 	keySep = byte(0x00)
 	// revisionSize is the byte size of a big-endian uint64 revision.
 	revisionSize = 8
+	// changelogKeySize is the byte size of a changelog key: main then sub.
+	changelogKeySize = 2 * revisionSize
 )
 
 // configKey encodes (namespace, path) as "<ns>\x00<path>" — the key shape used
@@ -65,4 +69,27 @@ func parseRevision(b []byte) int64 {
 	}
 
 	return int64(binary.BigEndian.Uint64(b))
+}
+
+// changelogKey encodes a revision as the `changelog` bucket key: main then sub,
+// both big-endian, so a cursor walks changes in commit order and the changes of
+// one revision in the order they were made.
+func changelogKey(rev domain.Revision) []byte {
+	b := make([]byte, 0, changelogKeySize)
+	b = append(b, revisionBytes(rev.Main)...)
+
+	return append(b, revisionBytes(rev.Sub)...)
+}
+
+// parseChangelogKey is the inverse of changelogKey. It also reads the 8-byte
+// keys written before sub-revisions existed: each of those revisions held a
+// single change, so its sub is 0. Such a key sorts before any 16-byte key
+// sharing its main, which keeps the bucket's order intact.
+func parseChangelogKey(k []byte) domain.Revision {
+	rev := domain.Revision{Main: parseRevision(k)}
+	if len(k) >= changelogKeySize {
+		rev.Sub = parseRevision(k[revisionSize:])
+	}
+
+	return rev
 }

@@ -21,7 +21,11 @@
 // usecase is the one that owns the boundary.
 package txevents
 
-import "context"
+import (
+	"context"
+
+	"github.com/sergeyslonimsky/elara/internal/domain"
+)
 
 // Collector buffers notifications for one transaction.
 //
@@ -31,6 +35,9 @@ import "context"
 // more than this.
 type Collector struct {
 	notify []func(context.Context)
+
+	// watchEvents is the transaction's watch batch, published as one call.
+	watchEvents []domain.WatchEvent
 }
 
 type collectorKey struct{}
@@ -55,6 +62,26 @@ func Install(ctx context.Context) (context.Context, *Collector, bool) {
 // Add buffers a notification.
 func (c *Collector) Add(fn func(context.Context)) {
 	c.notify = append(c.notify, fn)
+}
+
+// AddWatchEvent buffers a watch event for this transaction's batch.
+//
+// Every write of a transaction shares one revision, and a watcher must receive
+// that revision as one unit, as etcd delivers it in one WatchResponse. The
+// events are therefore not published one by one: all events added during the
+// transaction go to publish in a single call, in the order they were added,
+// at the point of the flush where the first of them was added. publish must
+// be the same for every event of a transaction; only the first one is kept.
+func (c *Collector) AddWatchEvent(publish func(context.Context, []domain.WatchEvent), ev domain.WatchEvent) {
+	if len(c.watchEvents) == 0 {
+		c.notify = append(c.notify, func(ctx context.Context) {
+			events := c.watchEvents
+			c.watchEvents = nil
+			publish(ctx, events)
+		})
+	}
+
+	c.watchEvents = append(c.watchEvents, ev)
 }
 
 // Flush publishes everything buffered, in the order it was produced.

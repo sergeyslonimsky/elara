@@ -286,7 +286,7 @@ func (r *Repository) PutKey(
 	)
 
 	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
-		p, rev, err := putKeyTx(r.dbm.GetQuerier(ctx), namespace, path, value, lease)
+		p, rev, err := putKeyTx(ctx, r.dbm.GetQuerier(ctx), namespace, path, value, lease)
 		prev = p
 		newRev = rev
 
@@ -300,6 +300,7 @@ func (r *Repository) PutKey(
 }
 
 func putKeyTx(
+	ctx context.Context,
 	q bbolt.Querier,
 	namespace, path string,
 	value []byte,
@@ -320,13 +321,13 @@ func putKeyTx(
 		return nil, 0, err
 	}
 
-	revision, err := nextRevision(q)
+	rev, err := allocateRevision(ctx, q)
 	if err != nil {
 		return nil, 0, err
 	}
 
 	prev := buildPrevKV(existing, found, namespace, path)
-	newMeta, eventType := buildPutMeta(path, value, revision, lease.Resolve(prev), existing, found)
+	newMeta, eventType := buildPutMeta(path, value, rev.Main, lease.Resolve(prev), existing, found)
 
 	if err := q.Bucket(bucketContent).Put(key, value); err != nil {
 		return nil, 0, fmt.Errorf("put content: %w", err)
@@ -336,15 +337,15 @@ func putKeyTx(
 		return nil, 0, fmt.Errorf("put meta: %w", err)
 	}
 
-	if err := writeHistory(q, namespace, path, revision, value); err != nil {
+	if err := writeHistory(q, namespace, path, rev.Main, value); err != nil {
 		return nil, 0, err
 	}
 
-	if err := writeChangelog(q, revision, eventType, path, namespace, newMeta.Version); err != nil {
+	if err := writeChangelog(q, rev, eventType, path, namespace, newMeta.Version); err != nil {
 		return nil, 0, err
 	}
 
-	return prev, revision, nil
+	return prev, rev.Main, nil
 }
 
 // deleteTarget holds a key copy and its associated KVPair snapshot collected
@@ -430,7 +431,7 @@ func (r *Repository) DeleteRangeKeys(
 	}
 
 	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
-		kvs, rev, err := deleteRangeKeysTx(r.dbm.GetQuerier(ctx), kr, returnPrev)
+		kvs, rev, err := deleteRangeKeysTx(ctx, r.dbm.GetQuerier(ctx), kr, returnPrev)
 		deleted = kvs
 		newRev = rev
 
@@ -444,6 +445,7 @@ func (r *Repository) DeleteRangeKeys(
 }
 
 func deleteRangeKeysTx(
+	ctx context.Context,
 	q bbolt.Querier,
 	kr domain.KeyRange,
 	returnPrev bool,
@@ -468,17 +470,7 @@ func deleteRangeKeysTx(
 		return nil, 0, nil
 	}
 
-	revision, err := nextRevision(q)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	kvs, err := applyDeletes(q, targets, revision)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	return kvs, revision, nil
+	return applyDeletes(ctx, q, targets)
 }
 
 // DeleteKeys deletes an explicit set of keys in a single revision and returns
@@ -503,7 +495,7 @@ func (r *Repository) DeleteKeys(
 	)
 
 	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
-		kvs, rev, err := deleteKeysTx(r.dbm.GetQuerier(ctx), refs, returnPrev)
+		kvs, rev, err := deleteKeysTx(ctx, r.dbm.GetQuerier(ctx), refs, returnPrev)
 		deleted = kvs
 		newRev = rev
 
@@ -517,6 +509,7 @@ func (r *Repository) DeleteKeys(
 }
 
 func deleteKeysTx(
+	ctx context.Context,
 	q bbolt.Querier,
 	refs []domain.KeyRef,
 	returnPrev bool,
@@ -530,17 +523,7 @@ func deleteKeysTx(
 		return nil, 0, nil
 	}
 
-	revision, err := nextRevision(q)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	kvs, err := applyDeletes(q, targets, revision)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	return kvs, revision, nil
+	return applyDeletes(ctx, q, targets)
 }
 
 // collectKeyTargets resolves an explicit key set into delete targets, skipping
@@ -600,34 +583,45 @@ func collectKeyTargets(
 }
 
 // applyDeletes removes every target's content and meta and appends one changelog
-// entry per key, all at the given revision. Shared by the range and explicit-set
-// delete paths so both emit the same records.
+// entry per key, and returns the deleted pairs with the revision they were
+// deleted at. All keys share the transaction's main revision; each takes its
+// own sub-revision, so every deletion keeps its own changelog entry. Shared by
+// the range and explicit-set delete paths so both emit the same records.
 func applyDeletes(
+	ctx context.Context,
 	q bbolt.Querier,
 	targets []deleteTarget,
-	revision int64,
-) ([]*domain.KVPair, error) {
+) ([]*domain.KVPair, int64, error) {
 	content := q.Bucket(bucketContent)
 	metaBkt := q.Bucket(bucketMeta)
 	kvs := make([]*domain.KVPair, 0, len(targets))
 
+	var main int64
+
 	for _, t := range targets {
+		rev, err := allocateRevision(ctx, q)
+		if err != nil {
+			return nil, 0, err
+		}
+
+		main = rev.Main
+
 		if err := content.Delete(t.key); err != nil {
-			return nil, fmt.Errorf("delete content: %w", err)
+			return nil, 0, fmt.Errorf("delete content: %w", err)
 		}
 
 		if err := metaBkt.Delete(t.key); err != nil {
-			return nil, fmt.Errorf("delete meta: %w", err)
+			return nil, 0, fmt.Errorf("delete meta: %w", err)
 		}
 
-		if err := writeChangelog(q, revision, domain.EventTypeDeleted, t.kv.Path, t.kv.Namespace, 0); err != nil {
-			return nil, err
+		if err := writeChangelog(q, rev, domain.EventTypeDeleted, t.kv.Path, t.kv.Namespace, 0); err != nil {
+			return nil, 0, err
 		}
 
 		kvs = append(kvs, t.kv)
 	}
 
-	return kvs, nil
+	return kvs, main, nil
 }
 
 func buildPrevKV(existing existingKeyInfo, found bool, namespace, path string) *domain.KVPair {

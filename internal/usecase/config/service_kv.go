@@ -132,11 +132,12 @@ func (s *Service) PutKey(
 		}
 
 		cfg := kvPutConfig(namespace, path, value, format, p, rev)
+		eventType := domain.EventTypeCreated
 		if p != nil {
-			pending.Add(func(ctx context.Context) { s.watcher.NotifyUpdated(ctx, cfg) })
-		} else {
-			pending.Add(func(ctx context.Context) { s.watcher.NotifyCreated(ctx, cfg) })
+			eventType = domain.EventTypeUpdated
 		}
+
+		pending.AddWatchEvent(s.watcher.NotifyBatch, domain.NewConfigWatchEvent(eventType, cfg))
 
 		return nil
 	})
@@ -210,10 +211,7 @@ func (s *Service) deleteAndNotify(
 		}
 
 		for _, kv := range d {
-			deletedPath, deletedNS := kv.Path, kv.Namespace
-			pending.Add(func(ctx context.Context) {
-				s.watcher.NotifyDeleted(ctx, deletedPath, deletedNS, rev)
-			})
+			pending.AddWatchEvent(s.watcher.NotifyBatch, domain.NewDeleteWatchEvent(kv.Path, kv.Namespace, rev))
 		}
 
 		return nil
