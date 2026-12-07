@@ -1,4 +1,4 @@
-import { Key, LogOut } from "lucide-react";
+import { Key, LogOut, UserRound } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useAuth } from "@/components/auth-provider";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -49,6 +49,10 @@ export function UserMenu() {
 					</DropdownMenuLabel>
 				</DropdownMenuGroup>
 				<DropdownMenuSeparator />
+				<DropdownMenuItem onClick={() => navigate("/profile")}>
+					<UserRound className="mr-2 h-4 w-4" />
+					Profile
+				</DropdownMenuItem>
 				{authType === AuthType.BASIC && (
 					<DropdownMenuItem onClick={() => navigate("/change-password")}>
 						<Key className="mr-2 h-4 w-4" />

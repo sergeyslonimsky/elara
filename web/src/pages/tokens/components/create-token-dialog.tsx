@@ -8,6 +8,7 @@ import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { NamespaceMultiSelect } from "@/components/namespace-multi-select";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -31,7 +32,6 @@ import { PermissionAction } from "@/gen/elara/common/v1/permission_pb";
 import { createToken } from "@/gen/elara/token/v1/token_service-TokenService_connectquery";
 import { invalidate } from "@/lib/queries";
 import { toastError } from "@/lib/toast";
-import { NamespaceMultiSelect } from "./namespace-multi-select";
 import { TokenCreatedView } from "./token-created-view";
 
 const PermissionValues = ["read", "write"] as const;

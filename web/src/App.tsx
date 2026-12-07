@@ -8,6 +8,7 @@ import { BrowseRoutes } from "@/routes/browse-routes";
 import { ClientsRoutes } from "@/routes/clients-routes";
 import { ConfigRoutes } from "@/routes/config-routes";
 import { NamespacesRoutes } from "@/routes/namespaces-routes";
+import { ProfileRoutes } from "@/routes/profile-routes";
 import { TokensRoutes } from "@/routes/tokens-routes";
 import { UsersRoutes } from "@/routes/users-routes";
 import { WebhooksRoutes } from "@/routes/webhooks-routes";
@@ -30,6 +31,7 @@ function App() {
 					{WebhooksRoutes}
 					{UsersRoutes}
 					{TokensRoutes}
+					{ProfileRoutes}
 				</Route>
 
 				<Route path="*" element={<NotFoundPage />} />
