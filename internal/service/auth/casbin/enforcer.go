@@ -3,6 +3,7 @@ package casbin
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	gocasbin "github.com/casbin/casbin/v2"
 	"github.com/casbin/casbin/v2/model"
@@ -64,7 +65,12 @@ type (
 // transaction. The in-memory cache is synced post-commit via applyOpsToCache.
 // This is what enables atomicity invariant §4 level 2 — a usecase can mutate
 // domain entities and Casbin rules inside the same bbolt transaction.
+//
+// The in-memory model is shared by every request: mu serializes the
+// post-commit cache updates and reloads against concurrent checks, which the
+// plain Casbin enforcer does not do on its own.
 type Enforcer struct {
+	mu       sync.RWMutex
 	e        *gocasbin.Enforcer
 	policies PolicyRepository
 }
@@ -173,6 +179,9 @@ func (e *Enforcer) WriteTx(
 // enforcer (e.g. AdminBootstrap writes raw rules directly to the policy
 // repository in a shared transaction).
 func (e *Enforcer) LoadPolicy() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	if err := e.e.LoadPolicy(); err != nil {
 		return fmt.Errorf("load policy: %w", err)
 	}
@@ -182,6 +191,9 @@ func (e *Enforcer) LoadPolicy() error {
 
 // Enforce checks whether subject can perform action on object in domain.
 func (e *Enforcer) Enforce(subject, domainStr, object, action string) (bool, error) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
 	ok, err := e.e.Enforce(subject, domainStr, object, action)
 	if err != nil {
 		return false, fmt.Errorf("enforce: %w", err)
@@ -192,6 +204,9 @@ func (e *Enforcer) Enforce(subject, domainStr, object, action string) (bool, err
 
 // GetRolesForUser returns the roles assigned to a user in the given domain.
 func (e *Enforcer) GetRolesForUser(user, domainStr string) ([]string, error) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
 	roles, err := e.e.GetRolesForUser(user, domainStr)
 	if err != nil {
 		return nil, fmt.Errorf("get roles for user: %w", err)
@@ -202,6 +217,9 @@ func (e *Enforcer) GetRolesForUser(user, domainStr string) ([]string, error) {
 
 // GetAllRoles returns all roles that have assignments in the given domain.
 func (e *Enforcer) GetAllRoles(domainStr string) ([]string, error) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
 	grouping, err := e.e.GetGroupingPolicy()
 	if err != nil {
 		return nil, fmt.Errorf("get grouping policy: %w", err)
@@ -230,6 +248,9 @@ func (e *Enforcer) GetAllRoles(domainStr string) ([]string, error) {
 
 // GetPolicy returns all p (permission) rules.
 func (e *Enforcer) GetPolicy() [][]string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
 	rules, _ := e.e.GetPolicy()
 
 	return rules
@@ -237,6 +258,9 @@ func (e *Enforcer) GetPolicy() [][]string {
 
 // GetGroupingPolicy returns all g (role assignment) rules.
 func (e *Enforcer) GetGroupingPolicy() [][]string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
 	rules, _ := e.e.GetGroupingPolicy()
 
 	return rules
@@ -244,6 +268,9 @@ func (e *Enforcer) GetGroupingPolicy() [][]string {
 
 // GetRulesForSubject returns all [subject, role, domain] g-rules where subject matches.
 func (e *Enforcer) GetRulesForSubject(subject string) [][]string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
 	all, _ := e.e.GetGroupingPolicy()
 
 	var result [][]string
@@ -260,6 +287,9 @@ func (e *Enforcer) GetRulesForSubject(subject string) [][]string {
 // GetImplicitPermissionsForUser returns all permissions inherited by the user,
 // including those through roles. Returns rules in format [sub, dom, obj, act].
 func (e *Enforcer) GetImplicitPermissionsForUser(user string) ([][]string, error) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
 	rules, err := e.e.GetImplicitPermissionsForUser(user)
 	if err != nil {
 		return nil, fmt.Errorf("get implicit permissions for user: %w", err)
@@ -273,6 +303,9 @@ func (e *Enforcer) GetImplicitPermissionsForUser(user string) ([][]string, error
 // column equals groupSubject. groupSubject must be the fully-prefixed group
 // subject (use GroupSubject).
 func (e *Enforcer) GetMembersOfGroup(groupSubject string) []string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
 	all, _ := e.e.GetGroupingPolicy()
 
 	var members []string
@@ -290,6 +323,9 @@ func (e *Enforcer) GetMembersOfGroup(groupSubject string) []string {
 // in-memory casbin model. With AutoSave=off these calls do not re-hit the
 // adapter — they only update the cached rules.
 func (e *Enforcer) applyOpsToCache(ops []op) error { //nolint:cyclop //refactor
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	for _, o := range ops {
 		switch o.kind {
 		case opAddP:
