@@ -17,13 +17,14 @@ Both return `ErrSystemImmutable` for system users (see
 [System-protected entities](#system-protected-entities) below) — a system
 user can never be deactivated through the API.
 
-## Deactivation is atomic and cascades to sessions
+## Deactivation is atomic and cascades to sessions and PATs
 
-Deactivating a user and revoking their sessions happen in a **single
-transaction** — the usecase wraps `user.Deactivate()` and
-`SessionService.RevokeAllForUser` together
-(`internal/usecase/user/service_deactivate.go`), so a deactivated user can
-never be left with a still-valid session by a partial failure.
+Deactivating a user and revoking their sessions and
+[personal access tokens](personal-access-tokens.md) happen in a **single
+transaction** — the usecase wraps `user.Deactivate()` and the revocation of
+both together (`internal/usecase/user/service_deactivate.go`), so a
+deactivated user can never be left with a still-valid session or PAT by a
+partial failure. Deleting a user does the same.
 
 The auth interceptor enforces this on every request: after session
 validation it checks `User.Status != Active` and rejects with
@@ -38,8 +39,9 @@ valid. See [Sessions & Tokens → Enforcement on every request](sessions-tokens.
   renaming, or deleting the issuer has no effect on tokens they created.
   See [Sessions & Tokens → Tokens](sessions-tokens.md#tokens-service-credentials-for-etcd-clients).
   Revoke a token explicitly via `TokenService.Revoke` if that's the intent.
-- **Sessions do not auto-restore on reactivation.** Revoked sessions are
-  gone permanently — a reactivated user must log in again.
+- **Sessions and PATs do not auto-restore on reactivation.** Revoked
+  sessions and PATs are gone permanently — a reactivated user must log in
+  again and generate new PATs.
 
 ## System-protected entities
 
