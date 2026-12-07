@@ -424,7 +424,9 @@ func toKVStatus(err error, op, path string) error {
 	// Schema-validation rejection specifically mirrors ToConnectError's
 	// CodeInvalidArgument mapping for the same domain.SchemaValidationError,
 	// so a rejected write reads as "your data is invalid", not "we broke".
-	if domain.IsSchemaValidationError(err) {
+	// A key the storage refuses to hold (a NUL byte, or too long to file its
+	// revision records under) is the client's to fix as well.
+	if domain.IsSchemaValidationError(err) || domain.IsValidationError(err) {
 		return status.Errorf(codes.InvalidArgument, "%s: %v", op, err)
 	}
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
@@ -116,7 +117,25 @@ func (r *Repository) ListRevisionRecords(
 // record before it. q must be a write transaction's Querier: the link is found
 // with a cursor, which sees the records this transaction already wrote, so a
 // key changed twice in one transaction links its second record to its first.
+//
+// A live record is refused for a key a value may no longer be stored under
+// (see checkRecordableKey), which makes this the one write boundary every path
+// that stores a value — etcd Put, the UI, import — passes. Such a key can only
+// exist from before the check, and deleting it must keep working: a path with
+// NUL got records from the migration and gets its tombstone, while a key too
+// long for a record key has no records for a tombstone to end, so none is
+// written.
 func appendRevisionRecord(q bbolt.Querier, rec domain.RevisionRecord) error {
+	if rec.Deleted && !fitsRecordKey(rec.Key) {
+		return nil
+	}
+
+	if !rec.Deleted {
+		if err := checkRecordableKey(rec.Key); err != nil {
+			return err
+		}
+	}
+
 	bkt := q.Bucket(bucketKVRevisions)
 	prefix := historyPrefix(rec.Key.Namespace, rec.Key.Path)
 
@@ -134,11 +153,8 @@ func appendRevisionRecord(q bbolt.Querier, rec domain.RevisionRecord) error {
 	}
 
 	key := revisionRecordKey(rec.Key.Namespace, rec.Key.Path, rec.Rev)
-	if err := bkt.Put(key, internal.MarshalRevisionRecord(rec)); err != nil {
-		return fmt.Errorf("put revision record: %w", err)
-	}
 
-	return nil
+	return putRecord(bkt, key, rec)
 }
 
 // writeTombstone records the deletion of ref at rev.
@@ -146,9 +162,42 @@ func writeTombstone(q bbolt.Querier, ref domain.KeyRef, rev domain.Revision) err
 	return appendRevisionRecord(q, domain.RevisionRecord{Key: ref, Rev: rev, Deleted: true})
 }
 
+// checkRecordableKey reports a key whose records cannot be stored: one whose
+// path holds a NUL byte, whose records would sort among those of the path
+// before the NUL (see domain.DecodeStorableKey), or one too long for a record
+// key to fit bbolt's key size limit.
+func checkRecordableKey(ref domain.KeyRef) error {
+	if strings.IndexByte(ref.Path, keySep) >= 0 {
+		return fmt.Errorf("store key: %w", domain.NewValidationError("path", "path must not contain NUL bytes"))
+	}
+
+	if !fitsRecordKey(ref) {
+		return fmt.Errorf("store key: %w", domain.NewValidationError("path", fmt.Sprintf(
+			"namespace and path are %d bytes too long", recordKeySize(ref)-maxBoltKeySize)))
+	}
+
+	return nil
+}
+
+func putRecord(bkt bbolt.Bucket, key []byte, rec domain.RevisionRecord) error {
+	data, err := internal.MarshalRevisionRecord(rec)
+	if err != nil {
+		return fmt.Errorf("put revision record: %w", err)
+	}
+
+	if err := bkt.Put(key, data); err != nil {
+		return fmt.Errorf("put revision record: %w", err)
+	}
+
+	return nil
+}
+
 // liveValueAtRevision returns the value (namespace, path) held at main revision
-// rev and the main revision that wrote it, reading revision records first and
-// the value-only `history` rows written before records existed after them.
+// rev and the revision that wrote it: the later of the last live revision
+// record and the last value-only `history` row at or before rev, the record
+// on a tie. The rows predate records, except those a rolled-back release wrote
+// between records; either way the later write is the value the key held.
+// A row's revision has sub 0: each revision held a single change then.
 //
 // Tombstones are skipped: the value-only history never recorded deletes, and
 // its readers expect the last value written at or before rev.

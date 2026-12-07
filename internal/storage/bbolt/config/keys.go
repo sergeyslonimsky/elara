@@ -13,6 +13,8 @@ const (
 	revisionSize = 8
 	// changelogKeySize is the byte size of a changelog key: main then sub.
 	changelogKeySize = 2 * revisionSize
+	// maxBoltKeySize is bbolt's limit on a key's size (bolt.MaxKeySize).
+	maxBoltKeySize = 32768
 )
 
 // configKey encodes (namespace, path) as "<ns>\x00<path>" — the key shape used
@@ -86,6 +88,11 @@ func changelogKey(rev domain.Revision) []byte {
 // cursor pass over the prefix yields the key's records in revision order.
 func revisionRecordKey(namespace, path string, rev domain.Revision) []byte {
 	return append(historyPrefix(namespace, path), changelogKey(rev)...)
+}
+
+// recordKeySize is the size of ref's revision record keys.
+func recordKeySize(ref domain.KeyRef) int {
+	return len(ref.Namespace) + len(ref.Path) + 2 + changelogKeySize
 }
 
 // isRevisionRecordOf reports whether k is a record key of the config whose

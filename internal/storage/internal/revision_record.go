@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
@@ -37,19 +38,30 @@ const (
 	recordOffPrevMain  = 26
 	recordOffPrevSub   = 34
 	recordHeaderSize   = 42
+
+	// MaxRevisionRecordValueSize is the largest value a record can carry: the
+	// encoded record must fit a bbolt value (at most math.MaxInt32 - 1 bytes),
+	// which also keeps the header + value size computation from overflowing.
+	MaxRevisionRecordValueSize = math.MaxInt32 - 1 - recordHeaderSize
 )
 
 var (
 	ErrRevisionRecordTruncated     = errors.New("revision record truncated")
 	ErrRevisionRecordUnknownFormat = errors.New("revision record format unknown")
+	ErrRevisionRecordTooLarge      = errors.New("revision record value too large")
 )
 
 // MarshalRevisionRecord encodes rec in the current format. rec.Key and rec.Rev
-// are not encoded; a tombstone's value is dropped.
-func MarshalRevisionRecord(rec domain.RevisionRecord) []byte {
+// are not encoded; a tombstone's value is dropped. A value larger than
+// MaxRevisionRecordValueSize is refused.
+func MarshalRevisionRecord(rec domain.RevisionRecord) ([]byte, error) {
 	var value []byte
 	if !rec.Deleted {
 		value = rec.Value
+	}
+
+	if len(value) > MaxRevisionRecordValueSize {
+		return nil, fmt.Errorf("marshal revision record: %d bytes: %w", len(value), ErrRevisionRecordTooLarge)
 	}
 
 	b := make([]byte, recordHeaderSize, recordHeaderSize+len(value))
@@ -65,13 +77,28 @@ func MarshalRevisionRecord(rec domain.RevisionRecord) []byte {
 	putInt64(b, recordOffPrevMain, rec.PrevRev.Main)
 	putInt64(b, recordOffPrevSub, rec.PrevRev.Sub)
 
-	return append(b, value...)
+	return append(b, value...), nil
 }
 
 // UnmarshalRevisionRecord decodes data into rec, leaving rec.Key and rec.Rev
 // untouched for the caller to fill from the bucket key. The value is copied, so
 // rec stays valid after the transaction that read data ends.
 func UnmarshalRevisionRecord(data []byte, rec *domain.RevisionRecord) error {
+	if err := UnmarshalRevisionRecordMeta(data, rec); err != nil {
+		return err
+	}
+
+	if !rec.Deleted {
+		rec.Value = make([]byte, len(data)-recordHeaderSize)
+		copy(rec.Value, data[recordHeaderSize:])
+	}
+
+	return nil
+}
+
+// UnmarshalRevisionRecordMeta decodes data into rec like UnmarshalRevisionRecord
+// but leaves rec.Value nil, so a reader that needs no value pays no copy.
+func UnmarshalRevisionRecordMeta(data []byte, rec *domain.RevisionRecord) error {
 	if len(data) == 0 {
 		return fmt.Errorf("unmarshal revision record: %w", ErrRevisionRecordTruncated)
 	}
@@ -93,11 +120,6 @@ func UnmarshalRevisionRecord(data []byte, rec *domain.RevisionRecord) error {
 		Sub:  getInt64(data, recordOffPrevSub),
 	}
 	rec.Value = nil
-
-	if !rec.Deleted {
-		rec.Value = make([]byte, len(data)-recordHeaderSize)
-		copy(rec.Value, data[recordHeaderSize:])
-	}
 
 	return nil
 }
