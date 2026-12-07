@@ -108,6 +108,12 @@ Web UI config history. It is bounded by server configuration only; the etcd
 `Compact` RPC never discards anything. See
 [Namespaces & configs](../concepts/namespaces-configs.md).
 
+Downgrading below the release that introduced revision history is detected:
+when a newer release starts on a database an older one has written to, it
+repairs the revision history from the current state and compacts it at the
+current revision, logging a warning. History from before that point is gone —
+reads and watches below it fail with `ErrCompacted`.
+
 | Env Var | Config Key | Default | Description |
 |---|---|---|---|
 | `HISTORY_RETAINREVISIONS` | `history.retainRevisions` | `0` (keep everything) | Keep only the newest N revisions, like etcd's `--auto-compaction-mode=revision`. Reads and watches below `current − N` fail with `ErrCompacted`, and the Web UI history lists only the versions inside the window. Negative values are treated as `0`. |

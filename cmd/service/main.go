@@ -218,13 +218,8 @@ func withDefaultServiceVersion(cfg config.Config) config.Config {
 func bootstrap(ctx context.Context, svc *service.Managers, cfg config.Config) error {
 	// Storage format first: every later step, and every request, reads keys
 	// through revision records. Idempotent.
-	seeded, err := svc.Adapters.ConfigRepo.MigrateRevisionRecords(ctx)
-	if err != nil {
-		return fmt.Errorf("migrate revision records: %w", err)
-	}
-
-	if seeded > 0 {
-		slog.InfoContext(ctx, "seeded revision records from current state", "keys", seeded)
+	if err := upgradeRevisionRecords(ctx, svc); err != nil {
+		return err
 	}
 
 	// Tokens created before Username existed get one derived from their old
@@ -265,6 +260,37 @@ func bootstrap(ctx context.Context, svc *service.Managers, cfg config.Config) er
 // seedDemo populates sample data when DEMO_MODE is set. It is a no-op for a
 // normal deployment. Idempotent for persistent data; simulated clients are
 // re-injected on every startup because the monitor is in-memory.
+// upgradeRevisionRecords migrates a store written before revision records to
+// them, and repairs them after a rollback to a release without them wrote to
+// the store. Both are idempotent, and cheap when there is nothing to do.
+func upgradeRevisionRecords(ctx context.Context, svc *service.Managers) error {
+	seeded, err := svc.Adapters.ConfigRepo.MigrateRevisionRecords(ctx)
+	if err != nil {
+		return fmt.Errorf("migrate revision records: %w", err)
+	}
+
+	if seeded > 0 {
+		slog.InfoContext(ctx, "seeded revision records from current state", "keys", seeded)
+	}
+
+	repair, err := svc.Adapters.ConfigRepo.ReconcileRevisionRecords(ctx)
+	if err != nil {
+		return fmt.Errorf("reconcile revision records: %w", err)
+	}
+
+	if repair.LegacyChanges > 0 {
+		slog.WarnContext(ctx, "repaired revision records after an older release wrote to the store; "+
+			"history before the compacted revision is gone",
+			"changes", repair.LegacyChanges,
+			"reseeded", repair.Reseeded,
+			"tombstoned", repair.Tombstoned,
+			"compacted_revision", repair.Compacted,
+		)
+	}
+
+	return nil
+}
+
 func seedDemo(ctx context.Context, svc *service.Managers, cfg config.Config) error {
 	if !cfg.Demo.Enabled {
 		return nil

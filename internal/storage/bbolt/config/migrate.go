@@ -1,13 +1,29 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"math"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
+
+// RevisionRepair reports what ReconcileRevisionRecords repaired. It is the
+// zero value when the store needed no repair.
+type RevisionRepair struct {
+	// LegacyChanges counts the changes written without revision records.
+	LegacyChanges int
+	// Reseeded counts the keys whose newest record disagreed with their
+	// current state and got a fresh one.
+	Reseeded int
+	// Tombstoned counts the keys deleted without a tombstone that got one.
+	Tombstoned int
+	// Compacted is the compacted revision the repair raised the store to.
+	Compacted int64
+}
 
 // MigrateRevisionRecords brings a database written before revision records
 // existed to the record format, and reports how many keys it seeded. It is
@@ -41,19 +57,8 @@ func (r *Repository) MigrateRevisionRecords(ctx context.Context) (int, error) {
 		}
 
 		seeded = n
-		current := sys.Get([]byte(sysRevisionKeyName))
-		boundary := revisionBytes(parseRevision(current))
 
-		if err := sys.Put([]byte(sysCompactRevisionKeyName), boundary); err != nil {
-			return fmt.Errorf("put compact revision: %w", err)
-		}
-
-		// The marker holds the revision the records begin at, for diagnosis.
-		if err := sys.Put([]byte(sysKVRevisionsMigratedName), boundary); err != nil {
-			return fmt.Errorf("put migration marker: %w", err)
-		}
-
-		return nil
+		return markRecordsBegin(q, readRevisionBounds(q).Current)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("migrate revision records: %w", err)
@@ -62,44 +67,313 @@ func (r *Repository) MigrateRevisionRecords(ctx context.Context) (int, error) {
 	return seeded, nil
 }
 
+// ReconcileRevisionRecords repairs the revision records after a binary that
+// predates them wrote to the store, and reports what it repaired. It is meant
+// to run at every startup, after MigrateRevisionRecords and before the store
+// serves requests.
+//
+// Such a binary — an older release the server was rolled back to — keeps
+// meta, content, the value-only history and the changelog up to date, but
+// writes no records and no tombstones, and logs each change under the 8-byte
+// changelog key this binary never writes. Left alone, a range at the current
+// revision would return keys it deleted and the values they had before it ran.
+// Its 8-byte keys above the revision the records were last brought up to date
+// at (the migration marker) are what detects it; finding none is the cheap,
+// common case, bounded by the changelog the retention window keeps.
+//
+// The repair is the migration again, restricted to what drifted: every key
+// whose newest record disagrees with its meta gets a record at the meta's
+// revision, and every key whose newest record is live but which no longer
+// exists gets a tombstone, at the revision that deleted it when the changelog
+// names one. What happened in between is not recoverable, so the compacted
+// revision and the marker move up to the current revision, as the migration
+// left them. One write transaction holds it all, so a crash repeats the whole
+// repair on the next start; a second run finds nothing to repair.
+func (r *Repository) ReconcileRevisionRecords(ctx context.Context) (RevisionRepair, error) {
+	var repair RevisionRepair
+
+	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
+		q := r.dbm.GetQuerier(ctx)
+
+		marker := q.Bucket(bucketSys).Get([]byte(sysKVRevisionsMigratedName))
+		if marker == nil {
+			return nil
+		}
+
+		legacy, err := scanLegacyChanges(q, parseRevision(marker))
+		if err != nil || legacy.count == 0 {
+			return err
+		}
+
+		reseeded, err := reseedStaleRecords(q)
+		if err != nil {
+			return err
+		}
+
+		tombstoned, err := tombstoneDeletedKeys(ctx, q, legacy.deletes)
+		if err != nil {
+			return err
+		}
+
+		current := readRevisionBounds(q).Current
+		repair = RevisionRepair{
+			LegacyChanges: legacy.count,
+			Reseeded:      reseeded,
+			Tombstoned:    tombstoned,
+			Compacted:     current,
+		}
+
+		return markRecordsBegin(q, current)
+	})
+	if err != nil {
+		return RevisionRepair{}, fmt.Errorf("reconcile revision records: %w", err)
+	}
+
+	return repair, nil
+}
+
+// markRecordsBegin compacts the store at rev and stores rev as the migration
+// marker: the revision from which revision records hold every change.
+func markRecordsBegin(q bbolt.Querier, rev int64) error {
+	sys := q.Bucket(bucketSys)
+	boundary := revisionBytes(rev)
+
+	if err := sys.Put([]byte(sysCompactRevisionKeyName), boundary); err != nil {
+		return fmt.Errorf("put compact revision: %w", err)
+	}
+
+	if err := sys.Put([]byte(sysKVRevisionsMigratedName), boundary); err != nil {
+		return fmt.Errorf("put migration marker: %w", err)
+	}
+
+	return nil
+}
+
 // seedRevisionRecords writes one record per live key at its current revision.
 // q must be a write transaction's Querier.
 func seedRevisionRecords(q bbolt.Querier) (int, error) {
-	content := q.Bucket(bucketContent)
 	records := q.Bucket(bucketKVRevisions)
-	codec := bbolt.JSONCodec[internal.ConfigMeta]{}
 
 	var seeded int
 
-	c := q.Bucket(bucketMeta).Cursor()
-	for k, v := c.First(); k != nil; k, v = c.Next() {
-		namespace, path := parseConfigKey(k)
-		prefix := historyPrefix(namespace, path)
+	err := walkMeta(q, func(rec domain.RevisionRecord) error {
+		if _, ok := firstRecordMain(records.Cursor(), historyPrefix(rec.Key.Namespace, rec.Key.Path)); ok {
+			return nil
+		}
 
-		if _, ok := firstRecordMain(records.Cursor(), prefix); ok {
+		seeded++
+
+		return putSeededRecord(records, rec)
+	})
+
+	return seeded, err
+}
+
+// legacyChanges summarises the changes logged under 8-byte changelog keys
+// after the migration marker.
+type legacyChanges struct {
+	count int
+	// deletes maps a config key to the main revision of its last delete.
+	deletes map[string]int64
+}
+
+// scanLegacyChanges collects the changes logged under 8-byte changelog keys
+// after main revision marker.
+func scanLegacyChanges(q bbolt.Querier, marker int64) (legacyChanges, error) {
+	codec := bbolt.JSONCodec[internal.ChangelogEntry]{}
+	out := legacyChanges{deletes: make(map[string]int64)}
+
+	c := q.Bucket(bucketChangelog).Cursor()
+	for k, v := c.Seek(revisionBytes(marker + 1)); k != nil; k, v = c.Next() {
+		if len(k) != revisionSize {
 			continue
 		}
 
-		var m internal.ConfigMeta
-		if err := codec.Unmarshal(v, &m); err != nil {
-			return 0, fmt.Errorf("unmarshal meta for key %q: %w", k, err)
+		var e internal.ChangelogEntry
+		if err := codec.Unmarshal(v, &e); err != nil {
+			return legacyChanges{}, fmt.Errorf("unmarshal changelog entry %x: %w", k, err)
 		}
 
-		rec := domain.RevisionRecord{
+		out.count++
+
+		if domain.EventType(e.Type) == domain.EventTypeDeleted {
+			out.deletes[string(configKey(e.Namespace, e.Path))] = parseRevision(k)
+		}
+	}
+
+	return out, nil
+}
+
+// reseedStaleRecords writes a record at the meta's revision for every live key
+// whose newest record does not hold its current state.
+func reseedStaleRecords(q bbolt.Querier) (int, error) {
+	records := q.Bucket(bucketKVRevisions)
+
+	var reseeded int
+
+	err := walkMeta(q, func(want domain.RevisionRecord) error {
+		newest, err := newestRecord(records.Cursor(), want.Key)
+		if err != nil {
+			return err
+		}
+
+		if newest != nil && recordHoldsState(newest, want) {
+			return nil
+		}
+
+		reseeded++
+
+		return putSeededRecord(records, want)
+	})
+
+	return reseeded, err
+}
+
+// tombstoneDeletedKeys writes a tombstone for every key whose newest record is
+// live but which no longer exists. The tombstone goes at the revision deletes
+// names for the key, so its changelog entry resolves to it; without one, it
+// gets a revision of its own, logged like any delete.
+func tombstoneDeletedKeys(ctx context.Context, q bbolt.Querier, deletes map[string]int64) (int, error) {
+	meta := q.Bucket(bucketMeta)
+	records := q.Bucket(bucketKVRevisions)
+
+	var tombstoned int
+
+	for _, ref := range recordedKeys(records.Cursor()) {
+		key := configKey(ref.Namespace, ref.Path)
+		if meta.Get(key) != nil {
+			continue
+		}
+
+		newest, err := newestRecord(records.Cursor(), ref)
+		if err != nil {
+			return 0, err
+		}
+
+		if newest == nil || newest.Deleted {
+			continue
+		}
+
+		if err := writeLostTombstone(ctx, q, ref, newest.Rev.Main, deletes[string(key)]); err != nil {
+			return 0, err
+		}
+
+		tombstoned++
+	}
+
+	return tombstoned, nil
+}
+
+// writeLostTombstone records the deletion of ref, whose newest record is at
+// main revision newest, at deletedAt when that lies after it.
+func writeLostTombstone(ctx context.Context, q bbolt.Querier, ref domain.KeyRef, newest, deletedAt int64) error {
+	if deletedAt > newest {
+		return writeTombstone(q, ref, domain.Revision{Main: deletedAt})
+	}
+
+	rev, err := allocateRevision(ctx, q)
+	if err != nil {
+		return err
+	}
+
+	if err := writeTombstone(q, ref, rev); err != nil {
+		return err
+	}
+
+	return writeChangelog(q, rev, domain.EventTypeDeleted, ref.Path, ref.Namespace, 0)
+}
+
+// walkMeta calls visit with the record of every live key's current state.
+func walkMeta(q bbolt.Querier, visit func(rec domain.RevisionRecord) error) error {
+	content := q.Bucket(bucketContent)
+	codec := bbolt.JSONCodec[internal.ConfigMeta]{}
+
+	c := q.Bucket(bucketMeta).Cursor()
+	for k, v := c.First(); k != nil; k, v = c.Next() {
+		var m internal.ConfigMeta
+		if err := codec.Unmarshal(v, &m); err != nil {
+			return fmt.Errorf("unmarshal meta for key %q: %w", k, err)
+		}
+
+		namespace, path := parseConfigKey(k)
+
+		err := visit(domain.RevisionRecord{
+			Key:       domain.KeyRef{Namespace: namespace, Path: path},
 			Rev:       domain.Revision{Main: m.Revision},
 			Value:     content.Get(k),
 			Version:   m.Version,
 			CreateRev: m.CreateRevision,
 			Lease:     m.Lease,
+		})
+		if err != nil {
+			return err
 		}
-
-		key := revisionRecordKey(namespace, path, rec.Rev)
-		if err := records.Put(key, internal.MarshalRevisionRecord(rec)); err != nil {
-			return 0, fmt.Errorf("put revision record: %w", err)
-		}
-
-		seeded++
 	}
 
-	return seeded, nil
+	return nil
+}
+
+// putSeededRecord writes rec as a record with no link to an earlier one: the
+// history before it is compacted.
+func putSeededRecord(records bbolt.Bucket, rec domain.RevisionRecord) error {
+	key := revisionRecordKey(rec.Key.Namespace, rec.Key.Path, rec.Rev)
+	if err := records.Put(key, internal.MarshalRevisionRecord(rec)); err != nil {
+		return fmt.Errorf("put revision record: %w", err)
+	}
+
+	return nil
+}
+
+// newestRecord returns ref's newest record, nil when it has none.
+func newestRecord(c bbolt.Cursor, ref domain.KeyRef) (*domain.RevisionRecord, error) {
+	prefix := historyPrefix(ref.Namespace, ref.Path)
+	latest := domain.Revision{Main: math.MaxInt64, Sub: math.MaxInt64}
+
+	var newest *domain.RevisionRecord
+
+	err := walkRecordsBackward(c, prefix, latest, func(k, v []byte) (bool, error) {
+		rec, err := decodeRevisionRecord(k, v, prefix, ref.Namespace, ref.Path)
+		newest = rec
+
+		return true, err
+	})
+
+	return newest, err
+}
+
+// recordHoldsState reports whether rec is the live record want describes.
+func recordHoldsState(rec *domain.RevisionRecord, want domain.RevisionRecord) bool {
+	return !rec.Deleted &&
+		rec.Rev.Main == want.Rev.Main &&
+		rec.Version == want.Version &&
+		rec.CreateRev == want.CreateRev &&
+		rec.Lease == want.Lease &&
+		bytes.Equal(rec.Value, want.Value)
+}
+
+// recordedKeys returns every key that has revision records, in bucket order.
+func recordedKeys(c bbolt.Cursor) []domain.KeyRef {
+	var (
+		refs []domain.KeyRef
+		last []byte
+	)
+
+	for k, _ := c.First(); k != nil; k, _ = c.Next() {
+		if len(k) <= changelogKeySize {
+			continue
+		}
+
+		// The record key is the history prefix, "<ns>\x00<path>\x00", then
+		// the revision.
+		prefix := k[:len(k)-changelogKeySize]
+		if bytes.Equal(prefix, last) {
+			continue
+		}
+
+		last = bytes.Clone(prefix)
+		namespace, path := parseConfigKey(prefix[:len(prefix)-1])
+		refs = append(refs, domain.KeyRef{Namespace: namespace, Path: path})
+	}
+
+	return refs
 }
