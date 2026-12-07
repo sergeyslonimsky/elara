@@ -1429,6 +1429,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#users-and-roles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Users and roles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#superadmin-capable-credentials" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Superadmin-capable credentials
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#where-the-write-path-diverges" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1910,6 +1932,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#users-and-roles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Users and roles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#superadmin-capable-credentials" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Superadmin-capable credentials
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#where-the-write-path-diverges" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2046,7 +2090,12 @@ underlying domain fields this maps to.</p>
 <td>No online backup RPC. See <a href="../troubleshooting/#backup-restore">Troubleshooting → Backup &amp; Restore</a>.</td>
 </tr>
 <tr>
-<td><code>Defragment</code>, <code>Hash</code>, <code>HashKV</code>, <code>MoveLeader</code>, <code>Downgrade</code></td>
+<td><code>HashKV</code></td>
+<td>⚠️ Current revision only</td>
+<td>A CRC-32 over every key with its value, revisions, version and lease, read from one snapshot — stable across calls, changed by any write, and not comparable with etcd's hash for the same data. Only the current revision (<code>0</code> or its number) can be hashed: an older one answers <code>etcdserver: mvcc: required revision has been compacted</code> and a later one <code>…is a future revision</code>; <code>compact_revision</code> is reported as the hashed revision. This is deliberate: <code>Compact</code> is a no-op and <code>Range</code> still reads older revisions, but an older key space cannot be rebuilt exactly enough to hash. Needs a <a href="#superadmin-capable-credentials">superadmin-capable credential</a>.</td>
+</tr>
+<tr>
+<td><code>Defragment</code>, <code>Hash</code>, <code>MoveLeader</code>, <code>Downgrade</code></td>
 <td>❌ Unimplemented</td>
 <td>Not applicable to a single bbolt-backed instance.</td>
 </tr>
@@ -2090,9 +2139,14 @@ underlying domain fields this maps to.</p>
 <td>Log in with a service token (its username as the user name, the raw <code>elara_…</code> token as the password) or a <a href="../../auth/personal-access-tokens/">personal access token</a> (the owner's email as the user name, the <code>elp_…</code> secret as the password) — <code>etcdctl --user</code>, <code>clientv3.Config{Username, Password}</code>. The password's prefix alone decides which; the user name never does. The returned auth token is sent as <code>token</code> metadata — see <a href="../../auth/sessions-tokens/#using-a-token-against-the-etcd-grpc-api">Sessions &amp; Tokens</a>.</td>
 </tr>
 <tr>
+<td><strong>Auth <code>UserList</code>, <code>UserGet</code>, <code>RoleList</code>, <code>RoleGet</code></strong></td>
+<td>✅ Read-only</td>
+<td>Describe Elara's access model in etcd's terms — see <a href="#users-and-roles">Users and roles</a>. Need a <a href="#superadmin-capable-credentials">superadmin-capable credential</a>.</td>
+</tr>
+<tr>
 <td><strong>Auth management</strong> (etcd's own <code>AuthEnable</code>/<code>UserAdd</code>/<code>RoleGrantPermission</code>/…)</td>
 <td>❌ Not applicable</td>
-<td>Elara has its own token-based auth for this port — see <a href="../../auth/client-auth/">Client Auth (etcd)</a> — not etcd's built-in RBAC. Don't confuse the two.</td>
+<td>Elara has its own token-based auth for this port — see <a href="../../auth/client-auth/">Client Auth (etcd)</a> — not etcd's built-in RBAC. Users, groups and permissions are managed in the UI and ConnectRPC API. Don't confuse the two.</td>
 </tr>
 </tbody>
 </table>
@@ -2146,6 +2200,59 @@ lease checkpointing is off. The benefit is measurable — see
 <p>Lock and leader-election recipes from <code>clientv3/concurrency</code> work against Elara:
 <code>Session</code>, <code>Mutex</code>, and <code>Election</code> (including a leader's lease expiring and
 leadership moving to a waiting candidate) are covered by the integration suite.</p>
+<h2 id="users-and-roles">Users and roles</h2>
+<p>The read-only Auth RPCs map Elara's access model onto etcd's:</p>
+<table>
+<thead>
+<tr>
+<th>etcd</th>
+<th>Elara</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>user</td>
+<td>a user, named by email — the name <code>etcdctl --user</code> takes for a personal access token. Deactivated users are listed too (etcd has no user status). Service tokens are not users.</td>
+</tr>
+<tr>
+<td>user's roles</td>
+<td>the groups the user belongs to</td>
+</tr>
+<tr>
+<td>role</td>
+<td>a group</td>
+</tr>
+<tr>
+<td>role permission <code>READ</code> on prefix <code>/&lt;ns&gt;/</code></td>
+<td>the group can read namespace <code>&lt;ns&gt;</code></td>
+</tr>
+<tr>
+<td>role permission <code>READWRITE</code> on prefix <code>/&lt;ns&gt;/</code></td>
+<td>the group can write namespace <code>&lt;ns&gt;</code> (write includes read)</td>
+</tr>
+<tr>
+<td>role permission on the whole key space (<code>"\x00"</code> from-key range)</td>
+<td>the group holds the permission on every namespace (<code>*</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>Permissions on anything other than namespaces (users, groups, tokens, …) have
+no etcd equivalent and are not listed. <code>etcdctl user list</code>, <code>user get &lt;email&gt;</code>,
+<code>role list</code> and <code>role get &lt;group&gt;</code> work; every write RPC stays unsupported.</p>
+<h2 id="superadmin-capable-credentials">Superadmin-capable credentials</h2>
+<p><code>Snapshot</code> (once served), <code>HashKV</code> and the read-only Auth RPCs reach the whole
+store or its access model. With client authentication on they need a
+<strong>superadmin-capable</strong> credential: a <a href="../../auth/personal-access-tokens/">personal access token</a>
+whose owner holds every permission — <code>*</code>, <code>*</code>, <code>*</code>, through any group; the
+system <code>superadmin</code> group has it — at the moment of the request, and whose
+scope does not narrow namespaces. A read-only scope qualifies, since these
+RPCs only read. A service token never qualifies, even one scoped to <code>*</code> with
+the writer role. Losing that permission (for example, leaving <code>superadmin</code>)
+takes effect on the next call.</p>
+<p>With client authentication off (<code>client.auth.enabled=false</code>) every caller may
+use them, like the rest of the port. The same holds under
+<code>dangerously.skip.permissions</code>, where a request without usable credentials is
+admitted as an unrestricted caller.</p>
 <h2 id="where-the-write-path-diverges">Where the write path diverges</h2>
 <p>A key written through <code>Put</code> is stored differently from the same key written
 through the ConnectRPC <code>ConfigService</code>:</p>
