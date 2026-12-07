@@ -292,31 +292,6 @@ func TestRepository_CurrentRevisionValue(t *testing.T) {
 	assert.Equal(t, int64(1), rev)
 }
 
-func TestRepository_GetKVAtRevision(t *testing.T) {
-	t.Parallel()
-
-	repo, nsr, _ := newRepo(t)
-	ctx := t.Context()
-	seedNamespace(t, nsr, "ns")
-
-	_, _, err := repo.PutKey(ctx, "ns", "/a", []byte("v1"), domain.LeaseAssignment{})
-	require.NoError(t, err)
-	_, _, err = repo.PutKey(ctx, "ns", "/a", []byte("v2"), domain.LeaseAssignment{})
-	require.NoError(t, err)
-
-	got, err := repo.GetKVAtRevision(ctx, "ns", "/a", 1)
-	require.NoError(t, err)
-	assert.Equal(t, []byte("v1"), got)
-
-	got, err = repo.GetKVAtRevision(ctx, "ns", "/a", 2)
-	require.NoError(t, err)
-	assert.Equal(t, []byte("v2"), got)
-
-	got, err = repo.GetKVAtRevision(ctx, "ns", "/missing", 1)
-	require.NoError(t, err)
-	assert.Nil(t, got)
-}
-
 func TestRepository_InvalidKeyRangeFailsClosed(t *testing.T) {
 	t.Parallel()
 

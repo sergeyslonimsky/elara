@@ -75,8 +75,9 @@ namespace, path and revision, so one key's history is a single ordered scan
 (`internal/storage/bbolt/config/kv_revisions.go`, record format in
 `internal/storage/internal/revision_record.go`). You can list a config's
 history and read it as it existed at any past revision
-(`internal/usecase/config/service_history.go`, `GetKVAtRevision`) — this is
-what backs etcd point-in-time reads and watch-from-revision. See
+(`internal/usecase/config/service_history.go`), and the same records back
+etcd point-in-time reads (`RangeQuery` at a revision) and watch-from-revision
+(`ListRevisionRecords`). See
 [Watch & Revisions](watch-revisions.md).
 
 Databases written before revision records existed kept only values, in the

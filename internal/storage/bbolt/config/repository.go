@@ -499,49 +499,6 @@ func (r *Repository) CurrentRevision(ctx context.Context) (int64, error) {
 	return rev, nil
 }
 
-// ListChanges returns changelog entries strictly after sinceRevision, up to
-// limit, in commit order.
-//
-// A revision is never split: once limit is reached, the remaining entries of
-// the last revision are still returned. A caller paging by the last entry's
-// revision would otherwise skip them, and one revision must reach a watcher as
-// one unit.
-func (r *Repository) ListChanges(
-	ctx context.Context,
-	sinceRevision int64,
-	limit int,
-) ([]*domain.ChangelogEntry, error) {
-	var entries []*domain.ChangelogEntry
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
-		changelog := r.dbm.GetQuerier(ctx).Bucket(bucketChangelog)
-		codec := bbolt.JSONCodec[internal.ChangelogEntry]{}
-		seekKey := revisionBytes(sinceRevision + 1)
-
-		c := changelog.Cursor()
-		for k, v := c.Seek(seekKey); k != nil; k, v = c.Next() {
-			rev := parseChangelogKey(k).Main
-			if len(entries) >= limit && (len(entries) == 0 || rev != entries[len(entries)-1].Revision) {
-				break
-			}
-
-			var e internal.ChangelogEntry
-			if err := codec.Unmarshal(v, &e); err != nil {
-				return fmt.Errorf("unmarshal changelog entry: %w", err)
-			}
-
-			entries = append(entries, internal.ChangelogEntryToDomain(e, rev))
-		}
-
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list changes: %w", err)
-	}
-
-	return entries, nil
-}
-
 // ListRecentChanges returns the most recent changelog entries (newest first)
 // merged from the content changelog and the lock changelog buckets.
 func (r *Repository) ListRecentChanges(

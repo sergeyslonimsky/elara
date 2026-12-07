@@ -97,12 +97,12 @@ func TestRepository_PruneHistory_MigratedStore(t *testing.T) {
 		assert.Equal(t, want, got, path)
 	}
 
-	changes, err := repo.ListChanges(ctx, 0, 1000)
+	page, err := repo.ListRevisionRecords(ctx, 0, 1000, false)
 	require.NoError(t, err)
 
-	changed := make([]int64, 0, len(changes))
-	for _, c := range changes {
-		changed = append(changed, c.Revision)
+	changed := make([]int64, 0, len(page.Records))
+	for _, rec := range page.Records {
+		changed = append(changed, rec.Rev.Main)
 	}
 
 	assert.Equal(t, []int64{8, 9, 11}, changed)

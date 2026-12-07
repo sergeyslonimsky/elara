@@ -33,8 +33,10 @@ func (r pruneRevs) kept() []int64 {
 
 // pruneView is everything pruning may change, or must leave as it was.
 type pruneView struct {
-	Records   map[string][]*domain.RevisionRecord
-	Changes   []*domain.ChangelogEntry
+	Records map[string][]*domain.RevisionRecord
+	// Changes is the changelog as ListRevisionRecords walks it from the
+	// start: one record per changelog entry left.
+	Changes   []*domain.RevisionRecord
 	Histories map[string][]*domain.HistoryEntry
 	// Range holds the namespace read at each revision from upTo to current;
 	// key 0 is the current read.
@@ -234,15 +236,9 @@ func TestRepository_PruneHistory_PrunedState(t *testing.T) {
 		assert.Equal(t, tt.want, recordMains(records), tt.path)
 	}
 
-	changes, err := repo.ListChanges(ctx, 0, 1000)
+	all, err := repo.ListRevisionRecords(ctx, 0, 1000, false)
 	require.NoError(t, err)
-
-	changed := make([]int64, 0, len(changes))
-	for _, c := range changes {
-		changed = append(changed, c.Revision)
-	}
-
-	assert.Equal(t, revs.kept(), changed)
+	assert.Equal(t, revs.kept(), recordMains(all.Records))
 
 	atBoundary, _, err := repo.RangeQuery(ctx, domaintest.NamespaceKeyRange("ns"), 0, revs.upTo(), false)
 	require.NoError(t, err)
@@ -310,11 +306,9 @@ func TestRepository_PruneHistory_KeyChangedTwiceInOneTransaction(t *testing.T) {
 		},
 	}, records, "only the later change of the transaction survives")
 
-	changes, err := repo.ListChanges(ctx, 0, 1000)
+	all, err := repo.ListRevisionRecords(ctx, 0, 1000, false)
 	require.NoError(t, err)
-	require.Len(t, changes, 2, "the earlier change's changelog entry goes with its record")
-	assert.Equal(t, main, changes[0].Revision)
-	assert.Equal(t, after, changes[1].Revision)
+	assert.Equal(t, records, all.Records, "the earlier change's changelog entry goes with its record")
 
 	atBoundary, _, err := repo.RangeQuery(ctx, nsKey("/a"), 0, main, false)
 	require.NoError(t, err)
@@ -408,10 +402,10 @@ func takePruneView(t *testing.T, repo *configrepo.Repository, upTo, current int6
 		v.Histories[path] = hist
 	}
 
-	changes, err := repo.ListChanges(ctx, 0, 1000)
+	all, err := repo.ListRevisionRecords(ctx, 0, 1000, false)
 	require.NoError(t, err)
 
-	v.Changes = changes
+	v.Changes = all.Records
 
 	for _, rev := range append([]int64{0}, revRange(upTo, current)...) {
 		kvs, _, err := repo.RangeQuery(ctx, domaintest.NamespaceKeyRange("ns"), 0, rev, false)
@@ -464,7 +458,7 @@ func expectedPruneView(before pruneView, kept []int64) pruneView {
 	want.Changes = nil
 
 	for _, c := range before.Changes {
-		if slices.Contains(kept, c.Revision) {
+		if slices.Contains(kept, c.Rev.Main) {
 			want.Changes = append(want.Changes, c)
 		}
 	}

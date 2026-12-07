@@ -312,15 +312,12 @@ func TestRepository_Delete(t *testing.T) {
 			_, err = repo.Get(t.Context(), path, ns)
 			require.ErrorIs(t, err, storage.ErrResourceNotFound)
 
-			changes, err := repo.ListChanges(t.Context(), 0, 100)
+			page, err := repo.ListRevisionRecords(t.Context(), rev-1, 100, false)
 			require.NoError(t, err)
-			found := false
-			for _, c := range changes {
-				if c.Type == domain.EventTypeDeleted && c.Path == path {
-					found = true
-				}
-			}
-			assert.True(t, found, "expected deletion changelog entry")
+			require.Len(t, page.Records, 1, "the delete is one change at its revision")
+			assert.True(t, page.Records[0].Deleted, "expected a deletion change")
+			assert.Equal(t, domain.KeyRef{Namespace: ns, Path: path}, page.Records[0].Key)
+			assert.Equal(t, rev, page.Records[0].Rev.Main)
 		})
 	}
 }
@@ -478,29 +475,6 @@ func TestRepository_GetAtRevision(t *testing.T) {
 		_, err := repo.GetAtRevision(t.Context(), "/missing", "ns", 1)
 		require.ErrorIs(t, err, storage.ErrResourceNotFound)
 	})
-}
-
-func TestRepository_ListChanges(t *testing.T) {
-	t.Parallel()
-
-	repo, nsr, _ := newRepo(t)
-	ctx := t.Context()
-	seedNamespace(t, nsr, "ns")
-	require.NoError(t, repo.Create(ctx, newTestConfig("ns", "/a", "v1")))
-	require.NoError(t, repo.Create(ctx, newTestConfig("ns", "/b", "v1")))
-
-	all, err := repo.ListChanges(ctx, 0, 100)
-	require.NoError(t, err)
-	assert.Len(t, all, 2)
-
-	tail, err := repo.ListChanges(ctx, 1, 100)
-	require.NoError(t, err)
-	require.Len(t, tail, 1)
-	assert.Equal(t, "/b", tail[0].Path)
-
-	limited, err := repo.ListChanges(ctx, 0, 1)
-	require.NoError(t, err)
-	assert.Len(t, limited, 1)
 }
 
 func TestRepository_ListRecentChanges(t *testing.T) {

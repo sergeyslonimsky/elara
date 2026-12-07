@@ -11,18 +11,35 @@ import (
 	configrepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/config"
 )
 
-// changelogSummary is the part of a changelog entry these tests pin; the
-// timestamp is wall-clock and the version is covered elsewhere.
-type changelogSummary struct {
+// changeSummary is the part of a listed change these tests pin: its main
+// revision, its key, and what it did — a delete, a create (version 1) or an
+// update.
+type changeSummary struct {
 	Revision int64
 	Type     domain.EventType
 	Path     string
 }
 
-func summarizeChanges(entries []*domain.ChangelogEntry) []changelogSummary {
-	out := make([]changelogSummary, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, changelogSummary{Revision: e.Revision, Type: e.Type, Path: e.Path})
+// listChangesSince lists the changes committed after since, in commit order,
+// through ListRevisionRecords — the changelog-driven listing a watch replays.
+func listChangesSince(t *testing.T, repo *configrepo.Repository, since int64) []changeSummary {
+	t.Helper()
+
+	page, err := repo.ListRevisionRecords(t.Context(), since, 100, false)
+	require.NoError(t, err)
+
+	out := make([]changeSummary, 0, len(page.Records))
+	for _, rec := range page.Records {
+		typ := domain.EventTypeUpdated
+
+		switch {
+		case rec.Deleted:
+			typ = domain.EventTypeDeleted
+		case rec.Version == 1:
+			typ = domain.EventTypeCreated
+		}
+
+		out = append(out, changeSummary{Revision: rec.Rev.Main, Type: typ, Path: rec.Key.Path})
 	}
 
 	return out
@@ -34,9 +51,8 @@ func summarizeChanges(entries []*domain.ChangelogEntry) []changelogSummary {
 // overwrote the previous one and a watcher replaying the revision saw a
 // single DELETE.
 //
-// It deliberately uses only API that predates sub-revisions (PutKey,
-// DeleteRangeKeys, DeleteKeys, ListChanges, CurrentRevisionValue), so it can be
-// run against the storage code from before the fix.
+// The changes are observed through ListRevisionRecords, which walks the
+// changelog in commit order: a lost changelog entry is a lost record there.
 func TestRepository_MultiKeyDelete_KeepsEveryChangelogEntry(t *testing.T) {
 	t.Parallel()
 
@@ -87,13 +103,11 @@ func TestRepository_MultiKeyDelete_KeepsEveryChangelogEntry(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, before+1, after)
 
-			changes, err := repo.ListChanges(ctx, before, 100)
-			require.NoError(t, err)
-			assert.Equal(t, []changelogSummary{
+			assert.Equal(t, []changeSummary{
 				{Revision: rev, Type: domain.EventTypeDeleted, Path: "/a"},
 				{Revision: rev, Type: domain.EventTypeDeleted, Path: "/b"},
 				{Revision: rev, Type: domain.EventTypeDeleted, Path: "/c"},
-			}, summarizeChanges(changes), "every deleted key keeps its own changelog entry, in key order")
+			}, listChangesSince(t, repo, before), "every deleted key keeps its own changelog entry, in key order")
 		})
 	}
 }
@@ -147,13 +161,11 @@ func TestRepository_PutKey_SharesRevisionWithinTransaction(t *testing.T) {
 	assert.Equal(t, before, kvs[1].CreateRevision, "an updated key keeps its create revision")
 	assert.Equal(t, want, kvs[2].CreateRevision)
 
-	changes, err := repo.ListChanges(ctx, before, 100)
-	require.NoError(t, err)
-	assert.Equal(t, []changelogSummary{
+	assert.Equal(t, []changeSummary{
 		{Revision: want, Type: domain.EventTypeCreated, Path: "/a"},
 		{Revision: want, Type: domain.EventTypeUpdated, Path: "/b"},
 		{Revision: want, Type: domain.EventTypeCreated, Path: "/c"},
-	}, summarizeChanges(changes), "changes keep the order they were made in")
+	}, listChangesSince(t, repo, before), "changes keep the order they were made in")
 
 	// Point-in-time reads find each key's own entry within the shared revision.
 	for _, tc := range []struct {
@@ -197,80 +209,9 @@ func TestRepository_WithTx_RollbackDoesNotAdvanceRevision(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, before, after, "a rolled-back write leaves the revision where it was")
 
-	changes, err := repo.ListChanges(ctx, before, 100)
-	require.NoError(t, err)
-	assert.Empty(t, changes, "a rolled-back write leaves no changelog entry")
+	assert.Empty(t, listChangesSince(t, repo, before), "a rolled-back write leaves no changelog entry")
 
 	_, rev, err := repo.PutKey(ctx, "ns", "/b", []byte("v"), domain.LeaseAssignment{})
 	require.NoError(t, err)
 	assert.Equal(t, before+1, rev, "the next transaction takes the next revision")
-}
-
-func TestRepository_ListChanges_NeverSplitsARevision(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		limit     int
-		wantPaths []string
-	}{
-		{
-			name:      "limit below the revision's size returns the whole revision",
-			limit:     1,
-			wantPaths: []string{"/a", "/b", "/c"},
-		},
-		{
-			name:      "limit inside the revision returns the whole revision",
-			limit:     2,
-			wantPaths: []string{"/a", "/b", "/c"},
-		},
-		{
-			name:      "limit at the revision's end stops there",
-			limit:     3,
-			wantPaths: []string{"/a", "/b", "/c"},
-		},
-		{
-			name:      "limit past the revision reaches the next one",
-			limit:     4,
-			wantPaths: []string{"/a", "/b", "/c", "/d"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			repo, nsr, mgr := newRepo(t)
-			ctx := t.Context()
-			seedNamespace(t, nsr, "ns")
-
-			before, err := repo.CurrentRevisionValue(ctx)
-			require.NoError(t, err)
-
-			err = mgr.WithTx(ctx, func(ctx context.Context) error {
-				for _, path := range []string{"/a", "/b", "/c"} {
-					_, _, putErr := repo.PutKey(ctx, "ns", path, []byte("v"), domain.LeaseAssignment{})
-					if putErr != nil {
-						return putErr
-					}
-				}
-
-				return nil
-			})
-			require.NoError(t, err)
-
-			_, _, err = repo.PutKey(ctx, "ns", "/d", []byte("v"), domain.LeaseAssignment{})
-			require.NoError(t, err)
-
-			changes, err := repo.ListChanges(ctx, before, tt.limit)
-			require.NoError(t, err)
-
-			paths := make([]string, 0, len(changes))
-			for _, c := range changes {
-				paths = append(paths, c.Path)
-			}
-
-			assert.Equal(t, tt.wantPaths, paths)
-		})
-	}
 }
