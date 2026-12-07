@@ -43,3 +43,12 @@ type RevisionBounds struct {
 	Current   int64
 	Compacted int64
 }
+
+// RevisionPage is one page of the store's history in commit order — by main
+// revision, then by the order the transaction made its changes — together
+// with the bounds the store had when the page was read. A page never splits a
+// main revision.
+type RevisionPage struct {
+	Bounds  RevisionBounds
+	Records []*RevisionRecord
+}

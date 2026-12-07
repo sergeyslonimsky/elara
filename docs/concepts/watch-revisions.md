@@ -29,7 +29,18 @@ messages, each identified by a client-chosen `WatchId`.
   revision and Elara first **replays history** from that revision up through
   the current one, then transitions to live delivery — so a client that was
   disconnected can reconnect with its last-seen revision and not miss any
-  writes, the same resume pattern real etcd clients rely on.
+  writes, the same resume pattern real etcd clients rely on. Replay reads the
+  revision records, so each replayed event carries the key exactly as that
+  change left it — value, version, create and mod revision, lease; a delete
+  carries the key and the deleting revision — the same `KeyValue` etcd sends.
+  Replay and live delivery hand over without a gap or a duplicate.
+- **Compacted start revision** — history reaches back to the compaction
+  revision (see [etcd compatibility](../reference/etcd-compatibility.md)). A
+  watch whose `StartRevision` lies below it is cancelled as etcd cancels it:
+  `Canceled` with `CompactRevision` set to the compaction revision, which
+  clientv3 reports as `rpctypes.ErrCompacted` on the watch channel. Other
+  watches on the same stream are unaffected; a `StartRevision` equal to the
+  compaction revision is served.
 - **`PrevKv`** — set the flag on `WatchCreateRequest` to have each event
   include the value as it was *before* the write, not just the new value.
 - **Event-type filters** — `NOPUT` / `NODELETE` in `WatchCreateRequest.filters`

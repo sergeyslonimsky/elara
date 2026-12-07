@@ -65,8 +65,6 @@ const (
 		"the watch asked for it (live and replayed)"
 	gapProgressNotify = "ProgressNotify is not applied: a watch created with " +
 		"progress_notify never receives periodic progress responses"
-	gapReplayCreateRev = "events replayed from history (start_revision) carry " +
-		"create_revision 0 instead of the key's create revision"
 	gapWatchFutureRev = "a watch whose start_revision is above the current revision " +
 		"delivers every event from now on instead of only events at or after start_revision"
 	gapCountLimit = "Range count is the number of keys returned after limit/filters; " +
@@ -133,11 +131,9 @@ var allowlist = func() map[string]expectedDiff {
 			"watch_prev_kv/events", "watch_prev_kv/events.revs",
 			"lease_expiry/events", "lease_expiry/events.revs",
 			"lease_revoke_watch/events", "lease_revoke_watch/events.revs"),
-		entries(gap, gapWatchPrevKv+"; "+gapReplayCreateRev,
+		entries(gap, gapWatchPrevKv,
 			"watch_start_revision_prev_kv/events", "watch_start_revision_prev_kv/events.revs"),
 		entries(gap, gapProgressNotify, "watch_progress_notify/progress", "watch_progress_notify/progress.revs"),
-		entries(gap, gapReplayCreateRev,
-			"watch_start_revision/events.revs", "watch_start_revision_filter/events_nodelete.revs"),
 		entries(gap, gapWatchFutureRev, "watch_future_revision/events", "watch_future_revision/events.revs"),
 		entries(gap, gapCountLimit,
 			"kv_sort_limit/limit.count", "kv_count_keys_only/count_only_limit.count",
