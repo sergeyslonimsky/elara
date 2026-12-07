@@ -15,7 +15,9 @@ import (
 // its own transaction, so the single bbolt writer is never held for the whole
 // prune and puts keep flowing in between. A crash between the two steps, or
 // between batches, leaves the boundary stored and the deletion resumable: the
-// next run picks it up where it stopped.
+// next run picks it up where it stopped, even when the window has since grown
+// past the history it would cover: the deletion always runs up to the stored
+// boundary, which a larger window never lowers.
 func (s *Service) Prune(ctx context.Context, retain int64, batch int) (int64, error) {
 	if retain <= 0 {
 		return 0, nil
@@ -26,22 +28,23 @@ func (s *Service) Prune(ctx context.Context, retain int64, batch int) (int64, er
 		return 0, fmt.Errorf("prune history: %w", err)
 	}
 
-	upTo := bounds.Current - retain
-	if upTo < 1 {
-		return bounds.Compacted, nil
-	}
-
 	compacted := bounds.Compacted
 
-	err = s.txm.WithTx(ctx, func(ctx context.Context) error {
-		var err error
+	if upTo := bounds.Current - retain; upTo > compacted {
+		err = s.txm.WithTx(ctx, func(ctx context.Context) error {
+			var err error
 
-		compacted, err = s.history.AdvanceCompactRevision(ctx, upTo)
+			compacted, err = s.history.AdvanceCompactRevision(ctx, upTo)
 
-		return err
-	})
-	if err != nil {
-		return 0, fmt.Errorf("prune history: %w", err)
+			return err
+		})
+		if err != nil {
+			return 0, fmt.Errorf("prune history: %w", err)
+		}
+	}
+
+	if compacted < 1 {
+		return compacted, nil
 	}
 
 	for done := false; !done; {
@@ -52,7 +55,7 @@ func (s *Service) Prune(ctx context.Context, retain int64, batch int) (int64, er
 		err := s.txm.WithTx(ctx, func(ctx context.Context) error {
 			var err error
 
-			done, err = s.history.PruneHistory(ctx, upTo, batch)
+			done, err = s.history.PruneHistory(ctx, compacted, batch)
 
 			return err
 		})

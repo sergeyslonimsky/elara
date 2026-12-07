@@ -45,18 +45,104 @@ func TestService_Prune(t *testing.T) {
 			want: 0,
 		},
 		{
-			name:   "window covers the whole history: no writes",
+			name:   "nothing compacted and the window covers the whole history: no writes",
 			retain: 5,
 			batch:  10,
 			mockFunc: func(ctrl *gomock.Controller) *retention.Service {
 				hist := retention_mock.NewMockhistory(ctrl)
 				hist.EXPECT().
 					RevisionBounds(gomock.Any()).
-					Return(domain.RevisionBounds{Current: 5, Compacted: 2}, nil)
+					Return(domain.RevisionBounds{Current: 5, Compacted: 0}, nil)
 
 				return retention.New(storage_mock.NewMockManager(ctrl), hist)
 			},
+			want: 0,
+		},
+		{
+			name:   "window covers the whole history: no advance, deletion resumes up to the stored boundary",
+			retain: 5,
+			batch:  10,
+			mockFunc: func(ctrl *gomock.Controller) *retention.Service {
+				txm := storage_mock.NewMockManager(ctrl)
+				hist := retention_mock.NewMockhistory(ctrl)
+
+				gomock.InOrder(
+					hist.EXPECT().
+						RevisionBounds(gomock.Any()).
+						Return(domain.RevisionBounds{Current: 5, Compacted: 2}, nil),
+					expectTx(txm),
+					hist.EXPECT().PruneHistory(gomock.Any(), int64(2), 10).Return(true, nil),
+				)
+
+				return retention.New(txm, hist)
+			},
 			want: 2,
+		},
+		{
+			// A window grown to the whole history after a crash mid-deletion
+			// must still finish deleting below the stored boundary.
+			name:   "window equals the history above a stored boundary: prunes up to the stored boundary",
+			retain: 10,
+			batch:  10,
+			mockFunc: func(ctrl *gomock.Controller) *retention.Service {
+				txm := storage_mock.NewMockManager(ctrl)
+				hist := retention_mock.NewMockhistory(ctrl)
+
+				gomock.InOrder(
+					hist.EXPECT().
+						RevisionBounds(gomock.Any()).
+						Return(domain.RevisionBounds{Current: 10, Compacted: 6}, nil),
+					expectTx(txm),
+					hist.EXPECT().PruneHistory(gomock.Any(), int64(6), 10).Return(false, nil),
+					expectTx(txm),
+					hist.EXPECT().PruneHistory(gomock.Any(), int64(6), 10).Return(true, nil),
+				)
+
+				return retention.New(txm, hist)
+			},
+			want: 6,
+		},
+		{
+			name:   "window grown past the stored boundary: prunes up to the stored boundary, not below it",
+			retain: 8,
+			batch:  10,
+			mockFunc: func(ctrl *gomock.Controller) *retention.Service {
+				txm := storage_mock.NewMockManager(ctrl)
+				hist := retention_mock.NewMockhistory(ctrl)
+
+				gomock.InOrder(
+					hist.EXPECT().
+						RevisionBounds(gomock.Any()).
+						Return(domain.RevisionBounds{Current: 10, Compacted: 6}, nil),
+					expectTx(txm),
+					hist.EXPECT().PruneHistory(gomock.Any(), int64(6), 10).Return(false, nil),
+					expectTx(txm),
+					hist.EXPECT().PruneHistory(gomock.Any(), int64(6), 10).Return(true, nil),
+				)
+
+				return retention.New(txm, hist)
+			},
+			want: 6,
+		},
+		{
+			name:   "window ends exactly at the stored boundary: no advance, deletion still runs",
+			retain: 4,
+			batch:  10,
+			mockFunc: func(ctrl *gomock.Controller) *retention.Service {
+				txm := storage_mock.NewMockManager(ctrl)
+				hist := retention_mock.NewMockhistory(ctrl)
+
+				gomock.InOrder(
+					hist.EXPECT().
+						RevisionBounds(gomock.Any()).
+						Return(domain.RevisionBounds{Current: 10, Compacted: 6}, nil),
+					expectTx(txm),
+					hist.EXPECT().PruneHistory(gomock.Any(), int64(6), 10).Return(true, nil),
+				)
+
+				return retention.New(txm, hist)
+			},
+			want: 6,
 		},
 		{
 			name:   "advances the boundary, then prunes in batches until done",
@@ -85,7 +171,7 @@ func TestService_Prune(t *testing.T) {
 			want: 6,
 		},
 		{
-			name:   "reports the stored boundary when it is already higher",
+			name:   "prunes up to the stored boundary when it is already higher",
 			retain: 4,
 			batch:  1,
 			mockFunc: func(ctrl *gomock.Controller) *retention.Service {
@@ -99,7 +185,7 @@ func TestService_Prune(t *testing.T) {
 					expectTx(txm),
 					hist.EXPECT().AdvanceCompactRevision(gomock.Any(), int64(6)).Return(int64(8), nil),
 					expectTx(txm),
-					hist.EXPECT().PruneHistory(gomock.Any(), int64(6), 1).Return(true, nil),
+					hist.EXPECT().PruneHistory(gomock.Any(), int64(8), 1).Return(true, nil),
 				)
 
 				return retention.New(txm, hist)

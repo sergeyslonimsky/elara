@@ -55,12 +55,15 @@ func (r *Repository) AdvanceCompactRevision(ctx context.Context, rev int64) (int
 // upTo and reports whether nothing is left to discard there. upTo is capped at
 // the compacted revision: history a read may still ask for is never touched.
 //
-// What goes is what etcd's compaction drops: every record superseded by a
-// later change of its key that is itself at or below upTo, and every tombstone
-// at or below upTo, together with their changelog entries — so a deleted key
-// disappears entirely, while each live key keeps its newest record at or below
-// upTo and stays answerable there. The value-only `history` rows at or below
-// upTo go too; they are older than every record.
+// What goes is what etcd's compaction drops, short of the changes made at upTo
+// itself: every record superseded by a later change of its key that is below
+// upTo, and every tombstone below upTo, together with their changelog entries
+// — so a deleted key disappears entirely, while each live key keeps its newest
+// record at or below upTo and stays answerable there. The changes at upTo stay
+// whole until the boundary moves past it, because a watch may start at the
+// compacted revision and must receive each of them, deletes included. The
+// value-only `history` rows at or below upTo go too; they are older than every
+// record.
 //
 // limit bounds the entries one call examines, so the caller can give each
 // batch its own write transaction and let other writers in between. Progress
@@ -79,7 +82,7 @@ func (r *Repository) PruneHistory(ctx context.Context, upTo int64, limit int) (b
 			return nil
 		}
 
-		examined, changesDone, err := pruneChanges(q, upTo, limit)
+		examined, changesDone, err := pruneChangesBelow(q, upTo, limit)
 		if err != nil || !changesDone || examined >= limit {
 			return err
 		}
@@ -100,6 +103,16 @@ func (r *Repository) PruneHistory(ctx context.Context, upTo int64, limit int) (b
 type prunedChange struct {
 	key   []byte
 	entry internal.ChangelogEntry
+}
+
+// pruneChangesBelow prunes the changes below main revision upTo, leaving those
+// at upTo whole; see PruneHistory and pruneChanges.
+func pruneChangesBelow(q bbolt.Querier, upTo int64, limit int) (int, bool, error) {
+	if upTo <= 1 {
+		return 0, true, nil
+	}
+
+	return pruneChanges(q, upTo-1, limit)
 }
 
 // pruneChanges walks the changelog from where the last call stopped, up to
@@ -298,7 +311,8 @@ func scanLegacyHistory(q bbolt.Querier, upTo int64, limit int) (bool, error) {
 // to on this pass, and false when no scan is needed: the last completed one
 // already reached every row at or below upTo. A scan in progress keeps the
 // bound it started with, so the bound recorded on completion holds for every
-// row it passed.
+// row it passed — unless upTo is now lower: the rest of that scan would delete
+// rows above what this caller allows, so the scan starts over at upTo.
 func legacyScanBound(sys bbolt.Bucket, upTo int64) (int64, bool, error) {
 	if marker := sys.Get([]byte(sysKVRevisionsMigratedName)); marker != nil {
 		upTo = min(upTo, parseRevision(marker))
@@ -308,14 +322,18 @@ func legacyScanBound(sys bbolt.Bucket, upTo int64) (int64, bool, error) {
 
 	if sys.Get([]byte(sysPruneHistoryCursorName)) != nil {
 		// A scan from before the bound was recorded finishes at upTo.
-		if bound > 0 {
-			upTo = bound
+		if bound == 0 || bound == upTo {
+			return upTo, true, nil
 		}
 
-		return upTo, true, nil
-	}
+		if bound < upTo {
+			return bound, true, nil
+		}
 
-	if bound >= upTo {
+		if err := sys.Delete([]byte(sysPruneHistoryCursorName)); err != nil {
+			return 0, false, fmt.Errorf("restart history scan: %w", err)
+		}
+	} else if bound >= upTo {
 		return upTo, false, nil
 	}
 
