@@ -224,3 +224,76 @@ func TestEventRepository_ListByUser(t *testing.T) {
 		assert.Empty(t, got)
 	})
 }
+
+func TestEventRepository_ListOrder(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name    string
+		list    func(*testing.T, *sessionrepo.EventRepository) ([]*domain.SessionEvent, error)
+		wantIDs []string
+	}{
+		{
+			name: "by session: oldest first, equal times by id",
+			list: func(t *testing.T, r *sessionrepo.EventRepository) ([]*domain.SessionEvent, error) {
+				t.Helper()
+
+				return r.ListBySession(t.Context(), "sess-1")
+			},
+			wantIDs: []string{"e3", "e2", "e1", "e4"},
+		},
+		{
+			name: "by user: oldest first",
+			list: func(t *testing.T, r *sessionrepo.EventRepository) ([]*domain.SessionEvent, error) {
+				t.Helper()
+
+				return r.ListByUser(t.Context(), "user-a", 0, 0)
+			},
+			wantIDs: []string{"e3", "e2", "e1", "e4"},
+		},
+		{
+			name: "by user: a page is cut from the time-ordered list",
+			list: func(t *testing.T, r *sessionrepo.EventRepository) ([]*domain.SessionEvent, error) {
+				t.Helper()
+
+				return r.ListByUser(t.Context(), "user-a", 2, 1)
+			},
+			wantIDs: []string{"e2", "e1"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo := newEventRepo(t)
+
+			// IDs run against time, so key order and time order differ.
+			for _, e := range []struct {
+				id     string
+				offset time.Duration
+			}{
+				{id: "e4", offset: 2 * time.Minute},
+				{id: "e1", offset: 2 * time.Minute},
+				{id: "e2", offset: time.Minute},
+				{id: "e3", offset: 0},
+			} {
+				ev := newEvent(t, e.id, "sess-1", "user-a")
+				ev.Timestamp = base.Add(e.offset)
+				require.NoError(t, repo.Append(t.Context(), ev))
+			}
+
+			got, err := tt.list(t, repo)
+			require.NoError(t, err)
+
+			ids := make([]string, 0, len(got))
+			for _, e := range got {
+				ids = append(ids, e.ID)
+			}
+
+			assert.Equal(t, tt.wantIDs, ids)
+		})
+	}
+}

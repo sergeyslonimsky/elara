@@ -90,12 +90,16 @@ func TestEventRepository_ListByPAT(t *testing.T) {
 		inTx    bool // list inside a read transaction instead of auto-tx
 		wantIDs []string
 	}{
-		{name: "events of the pat in id order", patID: "p1", wantIDs: []string{"e1", "e2", "e3"}},
+		{
+			name:    "events of the pat oldest first, equal times by id",
+			patID:   "p1",
+			wantIDs: []string{"e3", "e2", "e1", "e6"},
+		},
 		{
 			name:    "events of the pat inside a read transaction",
 			patID:   "p1",
 			inTx:    true,
-			wantIDs: []string{"e1", "e2", "e3"},
+			wantIDs: []string{"e3", "e2", "e1", "e6"},
 		},
 		{name: "pat whose id shares a prefix is not mixed in", patID: "p10", wantIDs: []string{"e4"}},
 		{
@@ -113,10 +117,12 @@ func TestEventRepository_ListByPAT(t *testing.T) {
 
 			mgr := newManager(t)
 			repo := patrepo.NewEventRepository(mgr)
+			// IDs run against time, so key order and time order differ.
 			for _, e := range []*domain.PATEvent{
+				newPATEvent("e6", "p1", domain.PATEventUsed, 2*time.Minute),
 				newPATEvent("e2", "p1", domain.PATEventUsed, time.Minute),
-				newPATEvent("e1", "p1", domain.PATEventCreated, 0),
-				newPATEvent("e3", "p1", domain.PATEventRevokedByUser, 2*time.Minute),
+				newPATEvent("e3", "p1", domain.PATEventCreated, 0),
+				newPATEvent("e1", "p1", domain.PATEventRevokedByUser, 2*time.Minute),
 				newPATEvent("e4", "p10", domain.PATEventCreated, 0),
 				newPATEvent("e5", "p3", domain.PATEventCreated, 0),
 			} {

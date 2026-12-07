@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
@@ -48,7 +50,7 @@ func (r *EventRepository) Append(ctx context.Context, e *domain.SessionEvent) er
 	return nil
 }
 
-// ListBySession returns all events for the given sessionID in storage order.
+// ListBySession returns all events for the given sessionID, oldest first.
 func (r *EventRepository) ListBySession(ctx context.Context, sessionID string) ([]*domain.SessionEvent, error) {
 	events, err := r.listByPrefix(ctx, bucketSessionEventsBySession, sessionEventBySessionPrefix(sessionID))
 	if err != nil {
@@ -58,8 +60,9 @@ func (r *EventRepository) ListBySession(ctx context.Context, sessionID string) (
 	return events, nil
 }
 
-// ListByUser returns events for userID with pagination. offset and limit
-// follow standard slice semantics (limit ≤ 0 means return all remaining).
+// ListByUser returns events for userID, oldest first, with pagination. offset
+// and limit apply to that order and follow standard slice semantics (limit ≤ 0
+// means return all remaining).
 func (r *EventRepository) ListByUser(
 	ctx context.Context,
 	userID string,
@@ -86,8 +89,10 @@ func (r *EventRepository) ListByUser(
 	return all[offset:end], nil
 }
 
-// listByPrefix scans the given index bucket for keys matching prefix and loads
-// the corresponding events from the primary bucket.
+// listByPrefix scans the given index bucket for keys matching prefix, loads
+// the corresponding events from the primary bucket and returns them oldest
+// first. Index keys end in a random event ID, so key order says nothing about
+// time; events with equal timestamps are ordered by ID to stay deterministic.
 func (r *EventRepository) listByPrefix(
 	ctx context.Context,
 	indexBucket string,
@@ -119,6 +124,14 @@ func (r *EventRepository) listByPrefix(
 	if err != nil {
 		return nil, fmt.Errorf("scan session events: %w", err)
 	}
+
+	slices.SortFunc(events, func(a, b *domain.SessionEvent) int {
+		if c := a.Timestamp.Compare(b.Timestamp); c != 0 {
+			return c
+		}
+
+		return strings.Compare(a.ID, b.ID)
+	})
 
 	return events, nil
 }
