@@ -2144,6 +2144,14 @@ Ingress, no metrics, no tracing.</p>
 <p>The Ingress exposes the HTTP/ConnectRPC port only. The etcd-compatible gRPC
 port (2379) is intentionally not routed through a standard HTTP Ingress — see
 <a href="#grpc-exposure">gRPC exposure</a> below.</p>
+<p>Elara records a client IP on sessions, personal access tokens and their audit
+events. It takes the first value of <code>X-Forwarded-For</code> and falls back to the
+TCP peer address when the header is missing or is not an IP address. The
+header is trusted as is, so make the proxy in front of Elara set it to the
+real client address. ingress-nginx does this by default. Proxies that append
+to a header the client sent, such as AWS ALB, Google Cloud load balancers and
+Cloudflare, must be configured to overwrite it. Otherwise a client can choose
+the IP that the audit log shows.</p>
 <h3 id="with-prometheus-servicemonitor">With Prometheus ServiceMonitor</h3>
 <div class="highlight"><pre><span></span><code>helm<span class="w"> </span>install<span class="w"> </span>elara<span class="w"> </span>./helm/elara<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--set<span class="w"> </span>metrics.enabled<span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="se">\</span>
