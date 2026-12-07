@@ -55,6 +55,9 @@ type (
 	// storage/bbolt/config/etcd.go's KVRepo verbatim.
 	kvRepo interface {
 		CurrentRevisionValue(ctx context.Context) (int64, error)
+		// RevisionBounds returns the current and the compacted revision from
+		// one read, joining the transaction in ctx when there is one.
+		RevisionBounds(ctx context.Context) (domain.RevisionBounds, error)
 		RangeQuery(
 			ctx context.Context,
 			kr domain.KeyRange,

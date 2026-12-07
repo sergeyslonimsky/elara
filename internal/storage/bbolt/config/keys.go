@@ -81,6 +81,20 @@ func changelogKey(rev domain.Revision) []byte {
 	return append(b, revisionBytes(rev.Sub)...)
 }
 
+// revisionRecordKey encodes (namespace, path, revision) as the `kv_revisions`
+// bucket key: the key's history prefix, then main and sub big-endian, so one
+// cursor pass over the prefix yields the key's records in revision order.
+func revisionRecordKey(namespace, path string, rev domain.Revision) []byte {
+	return append(historyPrefix(namespace, path), changelogKey(rev)...)
+}
+
+// isRevisionRecordOf reports whether k is a record key of the config whose
+// history prefix is prefix. A longer path that starts with this one plus the
+// separator shares the prefix, but its keys are longer.
+func isRevisionRecordOf(k, prefix []byte) bool {
+	return len(k) == len(prefix)+changelogKeySize && bytes.HasPrefix(k, prefix)
+}
+
 // parseChangelogKey is the inverse of changelogKey. It also reads the 8-byte
 // keys written before sub-revisions existed: each of those revisions held a
 // single change, so its sub is 0. Such a key sorts before any 16-byte key

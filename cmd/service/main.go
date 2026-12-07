@@ -195,9 +195,10 @@ func withDefaultServiceVersion(cfg config.Config) config.Config {
 	return cfg
 }
 
-// bootstrap performs idempotent superadmin seeding: the system:superadmin
-// group, the (*,*,*) p-rule, and a type-specific admin identity. Safe to call
-// on every startup — each step is idempotent.
+// bootstrap brings the storage format up to date, then performs idempotent
+// superadmin seeding: the system:superadmin group, the (*,*,*) p-rule, and a
+// type-specific admin identity. Safe to call on every startup — each step is
+// idempotent.
 //
 //   - basic-auth: creates a local admin user from cfg.UI.Auth.BasicAuth and
 //     adds it to the superadmin group.
@@ -207,6 +208,17 @@ func withDefaultServiceVersion(cfg config.Config) config.Config {
 //     elevated into the group on callback.
 //   - none: creates the synthetic passthrough user used by the interceptor.
 func bootstrap(ctx context.Context, svc *service.Managers, cfg config.Config) error {
+	// Storage format first: every later step, and every request, reads keys
+	// through revision records. Idempotent.
+	seeded, err := svc.Adapters.ConfigRepo.MigrateRevisionRecords(ctx)
+	if err != nil {
+		return fmt.Errorf("migrate revision records: %w", err)
+	}
+
+	if seeded > 0 {
+		slog.InfoContext(ctx, "seeded revision records from current state", "keys", seeded)
+	}
+
 	// Tokens created before Username existed get one derived from their old
 	// name, so they can log in with `etcdctl --user`. Idempotent.
 	assigned, err := svc.Services.Token.EnsureUsernames(ctx)

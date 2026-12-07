@@ -18,6 +18,7 @@ var buckets = [][]byte{
 	[]byte("namespaces"),
 	[]byte("changelog"),
 	[]byte("history"),
+	[]byte("kv_revisions"),
 	[]byte("client_history"),
 	[]byte("sys"),
 	[]byte("lock_history"),

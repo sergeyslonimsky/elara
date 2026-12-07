@@ -343,6 +343,21 @@ func (mr *MockkvRepoMockRecorder) RangeQuery(ctx, kr, limit, revision, keysOnly 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RangeQuery", reflect.TypeOf((*MockkvRepo)(nil).RangeQuery), ctx, kr, limit, revision, keysOnly)
 }
 
+// RevisionBounds mocks base method.
+func (m *MockkvRepo) RevisionBounds(ctx context.Context) (domain.RevisionBounds, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RevisionBounds", ctx)
+	ret0, _ := ret[0].(domain.RevisionBounds)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RevisionBounds indicates an expected call of RevisionBounds.
+func (mr *MockkvRepoMockRecorder) RevisionBounds(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevisionBounds", reflect.TypeOf((*MockkvRepo)(nil).RevisionBounds), ctx)
+}
+
 // WalkKVs mocks base method.
 func (m *MockkvRepo) WalkKVs(ctx context.Context, visit func(*domain.KVPair) error) error {
 	m.ctrl.T.Helper()

@@ -12,3 +12,34 @@ type Revision struct {
 	Main int64
 	Sub  int64
 }
+
+// RevisionRecord is the state of one key as one change left it: a live value,
+// or a tombstone when the change deleted the key. Every change to a key appends
+// exactly one record, so a key's records answer "what did it look like at
+// revision R" — the last record at or before R.
+//
+// Version, CreateRev and Lease follow etcd: Version counts the modifications
+// since the key's current generation was created (a create is 1), CreateRev is
+// the main revision that created that generation, and Lease is the lease
+// attached by this change, 0 when none. A tombstone carries none of them: it
+// ends a generation, and a later put starts the next one at Version 1.
+type RevisionRecord struct {
+	Key       KeyRef
+	Rev       Revision
+	Deleted   bool
+	Value     []byte
+	Version   int64
+	CreateRev int64
+	Lease     int64
+	// PrevRev is the revision of this key's previous record, live or
+	// tombstone; zero when this is the key's first record.
+	PrevRev Revision
+}
+
+// RevisionBounds is the range of main revisions the store can answer: up to
+// Current, and only above Compacted, whose history has been discarded.
+// Compacted is 0 while nothing has been discarded.
+type RevisionBounds struct {
+	Current   int64
+	Compacted int64
+}

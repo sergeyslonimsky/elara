@@ -13,8 +13,10 @@ import (
 )
 
 // GetKVAtRevision returns the value for (namespace, path) as it existed at
-// the given revision (looked up in the history bucket). Returns (nil, nil)
-// when no history entry exists at or before that revision.
+// the given revision: the last value written at or before it, from the
+// revision records or, for revisions older than those, the value-only history
+// rows. Returns (nil, nil) when no value was written at or before that
+// revision.
 func (r *Repository) GetKVAtRevision(
 	ctx context.Context,
 	namespace, path string,
@@ -23,15 +25,12 @@ func (r *Repository) GetKVAtRevision(
 	var out []byte
 
 	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
-		history := r.dbm.GetQuerier(ctx).Bucket(bucketHistory)
-
-		val := lookupHistoryAtRevision(history, namespace, path, revision)
-		if val != nil {
-			out = make([]byte, len(val))
-			copy(out, val)
+		val, _, found, err := liveValueAtRevision(r.dbm.GetQuerier(ctx), namespace, path, revision)
+		if found {
+			out = val
 		}
 
-		return nil
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get kv at revision: %w", err)
@@ -66,8 +65,6 @@ func (r *Repository) RangeQuery(
 
 	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
 		q := r.dbm.GetQuerier(ctx)
-		content := q.Bucket(bucketContent)
-		history := q.Bucket(bucketHistory)
 		codec := bbolt.JSONCodec[internal.ConfigMeta]{}
 
 		return walkRange(q.Bucket(bucketMeta).Cursor(), kr, func(k, v []byte, ref domain.KeyRef) (bool, error) {
@@ -76,7 +73,11 @@ func (r *Repository) RangeQuery(
 				return true, fmt.Errorf("unmarshal meta: %w", err)
 			}
 
-			val, modRev, ok := readKVValue(content, history, k, ref.Namespace, ref.Path, m, revision, keysOnly)
+			val, modRev, ok, err := readKVValue(q, k, ref, m, revision, keysOnly)
+			if err != nil {
+				return true, err
+			}
+
 			if !ok {
 				return false, nil
 			}
@@ -153,35 +154,38 @@ func (r *Repository) WalkKVs(ctx context.Context, visit func(kv *domain.KVPair) 
 }
 
 // readKVValue resolves the value for a KV pair, optionally performing a
-// point-in-time historical lookup. Returns (value, modRevision, ok). When ok
-// is false the key did not exist at the requested revision and the caller
+// point-in-time historical lookup. Returns (value, modRevision, ok, err). When
+// ok is false the key did not exist at the requested revision and the caller
 // should skip the entry.
 func readKVValue(
-	content, history bbolt.Bucket,
-	k []byte, ns, path string,
+	q bbolt.Querier,
+	k []byte, ref domain.KeyRef,
 	m internal.ConfigMeta, revision int64, keysOnly bool,
-) ([]byte, int64, bool) {
+) ([]byte, int64, bool, error) {
 	if keysOnly {
-		return nil, m.Revision, true
+		return nil, m.Revision, true, nil
 	}
 
 	if revision > 0 && revision < m.Revision {
-		histVal := lookupHistoryAtRevision(history, ns, path, revision)
-		if histVal == nil {
-			return nil, 0, false
+		histVal, _, found, err := liveValueAtRevision(q, ref.Namespace, ref.Path, revision)
+		if err != nil || !found {
+			return nil, 0, false, err
 		}
 
-		return histVal, revision, true
+		return histVal, revision, true, nil
 	}
 
-	raw := content.Get(k)
+	raw := q.Bucket(bucketContent).Get(k)
 	val := make([]byte, len(raw))
 	copy(val, raw)
 
-	return val, m.Revision, true
+	return val, m.Revision, true, nil
 }
 
-func lookupHistoryAtRevision(history bbolt.Bucket, namespace, path string, revision int64) []byte {
+// lookupHistoryAtRevision reads the value-only `history` rows written before
+// revision records existed: the last row of (namespace, path) at or before
+// revision, with the revision it was written at.
+func lookupHistoryAtRevision(history bbolt.Bucket, namespace, path string, revision int64) ([]byte, int64, bool) {
 	seekKey := historyKey(namespace, path, revision)
 
 	c := history.Cursor()
@@ -196,13 +200,13 @@ func lookupHistoryAtRevision(history bbolt.Bucket, namespace, path string, revis
 	}
 
 	if k == nil || !bytes.HasPrefix(k, prefix) {
-		return nil
+		return nil, 0, false
 	}
 
 	out := make([]byte, len(v))
 	copy(out, v)
 
-	return out
+	return out, parseRevision(k[len(prefix):]), true
 }
 
 // existingKeyInfo holds the pre-existing state of a key being upserted.
@@ -337,7 +341,15 @@ func putKeyTx(
 		return nil, 0, fmt.Errorf("put meta: %w", err)
 	}
 
-	if err := writeHistory(q, namespace, path, rev.Main, value); err != nil {
+	err = appendRevisionRecord(q, domain.RevisionRecord{
+		Key:       domain.KeyRef{Namespace: namespace, Path: path},
+		Rev:       rev,
+		Value:     value,
+		Version:   newMeta.Version,
+		CreateRev: newMeta.CreateRevision,
+		Lease:     newMeta.Lease,
+	})
+	if err != nil {
 		return nil, 0, err
 	}
 
@@ -582,11 +594,12 @@ func collectKeyTargets(
 	return targets, nil
 }
 
-// applyDeletes removes every target's content and meta and appends one changelog
-// entry per key, and returns the deleted pairs with the revision they were
-// deleted at. All keys share the transaction's main revision; each takes its
-// own sub-revision, so every deletion keeps its own changelog entry. Shared by
-// the range and explicit-set delete paths so both emit the same records.
+// applyDeletes removes every target's content and meta and appends one
+// tombstone record and one changelog entry per key, and returns the deleted
+// pairs with the revision they were deleted at. All keys share the
+// transaction's main revision; each takes its own sub-revision, so every
+// deletion keeps its own records. Shared by the range and explicit-set delete
+// paths so both emit the same records.
 func applyDeletes(
 	ctx context.Context,
 	q bbolt.Querier,
@@ -612,6 +625,10 @@ func applyDeletes(
 
 		if err := metaBkt.Delete(t.key); err != nil {
 			return nil, 0, fmt.Errorf("delete meta: %w", err)
+		}
+
+		if err := writeTombstone(q, domain.KeyRef{Namespace: t.kv.Namespace, Path: t.kv.Path}, rev); err != nil {
+			return nil, 0, err
 		}
 
 		if err := writeChangelog(q, rev, domain.EventTypeDeleted, t.kv.Path, t.kv.Namespace, 0); err != nil {

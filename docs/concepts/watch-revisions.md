@@ -7,7 +7,8 @@ write transaction across all namespaces — the etcd `mod_revision` model. A
 single Put, a DeleteRange, a lease revoke, a UI create/update/delete and a whole
 etcd `Txn` each advance it by exactly one, however many keys they touch: every
 key the transaction writes is stamped with that revision as its `Revision` (and,
-on create, `CreateRevision`), and a history entry is recorded at it.
+on create, `CreateRevision`), and a revision record — a tombstone for a delete
+— is recorded at it for each key.
 
 This counter is what enables point-in-time reads and etcd
 watch-from-revision, and it surfaces on the dashboard as the **Global Revision**
