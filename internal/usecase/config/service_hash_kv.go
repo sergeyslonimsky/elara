@@ -13,10 +13,10 @@ import (
 // HashKV hashes the key space as it is at revision; 0 means the current
 // revision. Two stores with the same keys, values and revisions hash the same.
 //
-// Only the current revision can be hashed: history keeps old values of live
-// keys, not the keys deleted since, so an older key space cannot be rebuilt
-// exactly. An older revision fails with domain.ErrRevisionUnavailable, a later
-// one with domain.ErrFutureRevision.
+// Only the current revision is hashed. The revision records could rebuild the
+// key space at any revision from the compacted one on, deleted keys included,
+// but hashing it is not implemented. An older revision fails with
+// domain.ErrRevisionUnavailable, a later one with domain.ErrFutureRevision.
 //
 // The revision and the keys are read from one snapshot, so a concurrent write
 // can never land between them. The keys are streamed into the hash, never
