@@ -130,7 +130,7 @@ func TestTokenInterceptor_Unary_PersonalAccessToken(t *testing.T) {
 			name:     "rejected pat is an invalid auth token",
 			buildCtx: func(ctx context.Context) context.Context { return contextWithEtcdToken(ctx, testPATSecret) },
 			pats: &stubPATAuthenticator{
-				err: fmt.Errorf("authenticate pat: pat p1 revoked: %w", domain.ErrInvalidToken),
+				err: fmt.Errorf("authenticate pat: pat p1 revoked: %w", domain.ErrInvalidCredential),
 			},
 			errIs:     rpctypes.ErrGRPCInvalidAuthToken,
 			wantCalls: []patCall{{secret: testPATSecret, ip: ""}},
@@ -146,7 +146,7 @@ func TestTokenInterceptor_Unary_PersonalAccessToken(t *testing.T) {
 			name:     "rejected pat while skipping permissions runs as bypass",
 			buildCtx: func(ctx context.Context) context.Context { return contextWithEtcdToken(ctx, testPATSecret) },
 			pats: &stubPATAuthenticator{
-				err: fmt.Errorf("authenticate pat: %w", domain.ErrInvalidToken),
+				err: fmt.Errorf("authenticate pat: %w", domain.ErrInvalidCredential),
 			},
 			skip:          true,
 			wantPrincipal: domain.BypassPrincipal(),
@@ -234,7 +234,7 @@ func TestTokenInterceptor_Stream_PersonalAccessToken(t *testing.T) {
 		},
 		{
 			name:  "rejected pat does not start the stream",
-			pats:  &stubPATAuthenticator{err: fmt.Errorf("owner is deactivated: %w", domain.ErrInvalidToken)},
+			pats:  &stubPATAuthenticator{err: fmt.Errorf("owner is deactivated: %w", domain.ErrInvalidCredential)},
 			errIs: rpctypes.ErrGRPCInvalidAuthToken,
 		},
 	}

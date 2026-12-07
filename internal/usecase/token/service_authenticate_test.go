@@ -80,16 +80,16 @@ func TestService_Authenticate(t *testing.T) {
 					GetByUsername(gomock.Any(), "nobody-aaaaaa").
 					Return(nil, fmt.Errorf("token username: %w", storage.ErrResourceNotFound))
 			},
-			errIs: domain.ErrInvalidToken,
+			errIs: domain.ErrInvalidCredential,
 		},
 		{
-			name:     "store failure still reads as invalid token",
+			name:     "store failure still reads as invalid credential",
 			username: username,
 			password: raw,
 			mockFunc: func(m mocks) {
 				m.store.EXPECT().GetByUsername(gomock.Any(), username).Return(nil, errors.New("db error"))
 			},
-			wantErr: `lookup "ci-abcdef": invalid token (db error)`,
+			wantErr: `lookup "ci-abcdef": invalid credential (db error)`,
 		},
 		{
 			name:     "wrong secret",
@@ -102,7 +102,7 @@ func TestService_Authenticate(t *testing.T) {
 					TokenHash: token.HashRawToken(raw),
 				}, nil)
 			},
-			wantErr: "token t1: secret mismatch: invalid token",
+			wantErr: "token t1: secret mismatch: invalid credential",
 		},
 		{
 			name:     "expired token",
@@ -116,7 +116,7 @@ func TestService_Authenticate(t *testing.T) {
 					ExpiresAt: &past,
 				}, nil)
 			},
-			wantErr: "token t1: expired: invalid token",
+			wantErr: "token t1: expired: invalid credential",
 		},
 	}
 
@@ -137,7 +137,7 @@ func TestService_Authenticate(t *testing.T) {
 			}
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
-				require.ErrorIs(t, err, domain.ErrInvalidToken, "every failure must wrap ErrInvalidToken")
+				require.ErrorIs(t, err, domain.ErrInvalidCredential, "every failure must wrap ErrInvalidCredential")
 				assert.Nil(t, got)
 
 				return

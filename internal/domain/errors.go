@@ -16,10 +16,13 @@ var (
 	ErrLocked               = errors.New("config is locked")
 	// ErrNamespaceLocked wraps ErrLocked so callers can attribute the cause
 	// (e.g. for metrics) while still matching errors.Is(err, ErrLocked).
-	ErrNamespaceLocked        = fmt.Errorf("namespace is locked: %w", ErrLocked)
-	ErrUnauthorized           = errors.New("unauthorized")
-	ErrForbidden              = errors.New("forbidden")
-	ErrInvalidToken           = errors.New("invalid token")
+	ErrNamespaceLocked = fmt.Errorf("namespace is locked: %w", ErrLocked)
+	ErrUnauthorized    = errors.New("unauthorized")
+	ErrForbidden       = errors.New("forbidden")
+	// ErrInvalidCredential is the one wire-level "authentication failed"
+	// class shared by service Tokens and PATs. The two share this sentinel
+	// and nothing else: each wraps it with its own, more specific error.
+	ErrInvalidCredential      = errors.New("invalid credential")
 	ErrPasswordChangeRequired = errors.New("password change required")
 	ErrFeatureNotAvailable    = errors.New("feature not available")
 	ErrSessionNotFound        = errors.New("session not found")
@@ -30,10 +33,10 @@ var (
 	// ErrRevisionUnavailable is a read at a past revision the store cannot
 	// answer exactly; etcd calls such a revision compacted.
 	ErrRevisionUnavailable = errors.New("revision is no longer available")
-	// ErrPATRevoked and ErrPATExpired wrap ErrInvalidToken: on the wire every
+	// ErrPATRevoked and ErrPATExpired wrap ErrInvalidCredential: on the wire every
 	// PAT authentication failure looks the same; the reason is for logs.
-	ErrPATRevoked      = fmt.Errorf("personal access token revoked: %w", ErrInvalidToken)
-	ErrPATExpired      = fmt.Errorf("personal access token expired: %w", ErrInvalidToken)
+	ErrPATRevoked      = fmt.Errorf("personal access token revoked: %w", ErrInvalidCredential)
+	ErrPATExpired      = fmt.Errorf("personal access token expired: %w", ErrInvalidCredential)
 	ErrUserDeactivated = errors.New("user is deactivated")
 	ErrIdentityTaken   = errors.New("identity already taken")
 	// ErrInvalidIdentityProvider is returned by NewIdentity when the provider

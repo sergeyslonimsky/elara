@@ -32,7 +32,7 @@ type tokenLookup interface {
 }
 
 // patAuthenticator admits a personal access token: valid, not revoked or
-// expired, owner active. Credential failures wrap domain.ErrInvalidToken.
+// expired, owner active. Credential failures wrap domain.ErrInvalidCredential.
 type patAuthenticator interface {
 	Authenticate(ctx context.Context, secret, ip string) (*domain.Principal, error)
 }
@@ -183,7 +183,7 @@ func (i *TokenInterceptor) authenticatePAT(ctx context.Context, secret string) (
 			return i.injectBypassPrincipal(ctx), nil
 		}
 
-		if errors.Is(err, domain.ErrInvalidToken) {
+		if errors.Is(err, domain.ErrInvalidCredential) {
 			slog.InfoContext(ctx, "etcd pat rejected", "reason", err)
 
 			return ctx, rpctypes.ErrGRPCInvalidAuthToken

@@ -38,7 +38,7 @@ func ToConnectError(err error) *connect.Error {
 		return connect.NewError(connect.CodePermissionDenied, err)
 	case errors.Is(err, domain.ErrSystemImmutable):
 		return connect.NewError(connect.CodePermissionDenied, err)
-	case errors.Is(err, domain.ErrInvalidToken):
+	case errors.Is(err, domain.ErrInvalidCredential):
 		return connect.NewError(connect.CodeUnauthenticated, err)
 	case errors.Is(err, domain.ErrUserDeactivated):
 		return connect.NewError(connect.CodePermissionDenied, err)

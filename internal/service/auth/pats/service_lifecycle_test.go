@@ -37,7 +37,7 @@ func newRealStack(t *testing.T) realStack {
 }
 
 // eventTypes returns the types of patID's events. Event IDs are random, so
-// the repository returns them in no particular order: compare as a set.
+// the Repository returns them in no particular order: compare as a set.
 func eventTypes(t *testing.T, s realStack, patID string) []domain.PATEventType {
 	t.Helper()
 
@@ -113,7 +113,7 @@ func TestService_Lifecycle(t *testing.T) {
 
 				_, err = s.svc.Validate(t.Context(), raw3)
 				require.ErrorIs(t, err, domain.ErrPATRevoked)
-				require.ErrorIs(t, err, domain.ErrInvalidToken)
+				require.ErrorIs(t, err, domain.ErrInvalidCredential)
 
 				for _, raw := range []string{raw1, raw2} {
 					_, err = s.svc.Validate(t.Context(), raw)

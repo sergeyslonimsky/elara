@@ -190,8 +190,8 @@ func TestPAT_EnsureUsable(t *testing.T) {
 
 			if tt.errIs != nil {
 				require.ErrorIs(t, err, tt.errIs)
-				// Every PAT authentication failure is an invalid token on the wire.
-				require.ErrorIs(t, err, domain.ErrInvalidToken)
+				// Every PAT authentication failure is an invalid credential on the wire.
+				require.ErrorIs(t, err, domain.ErrInvalidCredential)
 
 				return
 			}

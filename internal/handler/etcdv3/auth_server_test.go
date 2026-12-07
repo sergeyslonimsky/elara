@@ -70,7 +70,7 @@ func TestAuthServer_Authenticate(t *testing.T) {
 				tokens := etcdv3_mock.NewMocktokenAuthenticator(ctrl)
 				tokens.EXPECT().
 					Authenticate(gomock.Any(), username, "elara_wrong").
-					Return(nil, fmt.Errorf("token t1: secret mismatch: %w", domain.ErrInvalidToken))
+					Return(nil, fmt.Errorf("token t1: secret mismatch: %w", domain.ErrInvalidCredential))
 
 				return etcdv3.NewAuthServer(tokens, true)
 			},
