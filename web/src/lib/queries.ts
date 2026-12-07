@@ -14,6 +14,10 @@ import {
 	listGroups,
 } from "@/gen/elara/group/v1/group_service-GroupService_connectquery";
 import { listNamespaces } from "@/gen/elara/namespace/v1/namespace_service-NamespaceService_connectquery";
+import {
+	listMyPATs,
+	listUserPATs,
+} from "@/gen/elara/pat/v1/pat_service-PATService_connectquery";
 import { listTokens } from "@/gen/elara/token/v1/token_service-TokenService_connectquery";
 import {
 	getUser,
@@ -48,6 +52,10 @@ const queryKeys = {
 		createConnectQueryKey({ schema: getUser, cardinality: undefined }),
 	tokens: () =>
 		createConnectQueryKey({ schema: listTokens, cardinality: undefined }),
+	myPats: () =>
+		createConnectQueryKey({ schema: listMyPATs, cardinality: undefined }),
+	userPats: () =>
+		createConnectQueryKey({ schema: listUserPATs, cardinality: undefined }),
 } as const;
 
 type QueryKey = keyof typeof queryKeys;

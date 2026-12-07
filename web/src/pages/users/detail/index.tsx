@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getUser } from "@/gen/elara/user/v1/user_service-UserService_connectquery";
 import { UserDetailHeader } from "./user-detail-header";
 import { UserDetailTabs } from "./user-detail-tabs";
+import { UserPATsSection } from "./user-pats-section";
 
 export function UserDetailPage() {
 	const { userId = "" } = useParams();
@@ -55,6 +56,7 @@ export function UserDetailPage() {
 				visibleGroupIds={data.visibleGroupIds}
 				membershipVersion={data.membershipVersion}
 			/>
+			<UserPATsSection userId={data.user.id} />
 		</PageShell>
 	);
 }
