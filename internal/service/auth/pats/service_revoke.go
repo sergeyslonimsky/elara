@@ -47,6 +47,12 @@ func (s *Service) revoke(ctx context.Context, pat *domain.PAT, params RevokePara
 	}
 
 	now := s.clock.Now()
+
+	event, err := newEvent(pat, params.Type, params.ActorID, params.Reason, "", now)
+	if err != nil {
+		return err
+	}
+
 	pat.RevokedAt = &now
 	pat.RevokedBy = params.ActorID
 
@@ -54,5 +60,5 @@ func (s *Service) revoke(ctx context.Context, pat *domain.PAT, params RevokePara
 		return fmt.Errorf("update pat %s: %w", pat.ID, err)
 	}
 
-	return s.appendEvent(ctx, pat, params.Type, params.ActorID, params.Reason, "", now)
+	return s.appendEvent(ctx, event)
 }

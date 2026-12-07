@@ -31,11 +31,16 @@ func (s *Service) MarkUsed(ctx context.Context, id, ip string) error {
 	pat.LastUsedAt = &now
 	pat.LastUsedIP = ip
 
+	event, err := newEvent(pat, domain.PATEventUsed, pat.UserID, "", ip, now)
+	if err != nil {
+		return fmt.Errorf("pats: mark used: %w", err)
+	}
+
 	if err := s.repo.Update(ctx, pat); err != nil {
 		return fmt.Errorf("pats: mark used: %w", err)
 	}
 
-	if err := s.appendEvent(ctx, pat, domain.PATEventUsed, pat.UserID, "", ip, now); err != nil {
+	if err := s.appendEvent(ctx, event); err != nil {
 		return fmt.Errorf("pats: mark used: %w", err)
 	}
 
