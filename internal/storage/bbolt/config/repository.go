@@ -729,11 +729,10 @@ func writeChangelog(
 ) error {
 	entry := internal.ChangelogEntry{
 		Type:      int(eventType),
-		Path:      path,
-		Namespace: namespace,
 		Version:   version,
 		Timestamp: time.Now(),
 	}
+	entry.SetKey(domain.KeyRef{Namespace: namespace, Path: path})
 
 	if err := bbolt.Put(q, bucketChangelog, changelogKey(rev), entry); err != nil {
 		return fmt.Errorf("put changelog: %w", err)

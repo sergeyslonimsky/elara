@@ -206,7 +206,8 @@ func scanLegacyChanges(q bbolt.Querier, marker int64) (legacyChanges, error) {
 		out.count++
 
 		if domain.EventType(e.Type) == domain.EventTypeDeleted {
-			out.deletes[string(configKey(e.Namespace, e.Path))] = parseRevision(k)
+			ref := e.Key()
+			out.deletes[string(configKey(ref.Namespace, ref.Path))] = parseRevision(k)
 		}
 	}
 
