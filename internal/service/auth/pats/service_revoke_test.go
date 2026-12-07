@@ -80,6 +80,15 @@ func TestService_Revoke(t *testing.T) {
 			},
 		},
 		{
+			name:   "invalid event fails before the pat is written",
+			params: pats.RevokeParams{ActorID: "owner"},
+			mockFunc: func(m mocks) {
+				m.repo.EXPECT().Get(gomock.Any(), "p1").Return(active(), nil)
+				m.clock.EXPECT().Now().Return(now)
+			},
+			wantErr: "pats: revoke: build pat event: validation: type: type is required",
+		},
+		{
 			name:   "unknown pat",
 			params: pats.RevokeParams{ActorID: "owner", Type: domain.PATEventRevokedByUser},
 			mockFunc: func(m mocks) {

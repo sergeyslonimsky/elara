@@ -50,11 +50,16 @@ func (s *Service) Issue(ctx context.Context, params IssueParams) (*domain.PAT, s
 		ExpiresAt:  expiresAt,
 	}
 
+	event, err := newEvent(pat, domain.PATEventCreated, params.UserID, "", params.IP, now)
+	if err != nil {
+		return nil, "", fmt.Errorf("pats: issue: %w", err)
+	}
+
 	if err := s.repo.Create(ctx, pat); err != nil {
 		return nil, "", fmt.Errorf("pats: issue: %w", err)
 	}
 
-	if err := s.appendEvent(ctx, pat, domain.PATEventCreated, params.UserID, "", params.IP, now); err != nil {
+	if err := s.appendEvent(ctx, event); err != nil {
 		return nil, "", fmt.Errorf("pats: issue: %w", err)
 	}
 
