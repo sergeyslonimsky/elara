@@ -1979,7 +1979,7 @@ underlying domain fields this maps to.</p>
 <tr>
 <td><code>Range</code></td>
 <td>✅ Full</td>
-<td>Prefix ranges (<code>range_end</code>) and full-keyspace scans work — <code>etcdctl get / --prefix</code>, <code>get "" --prefix</code> and <code>get --from-key ""</code> all read every key; historical reads by revision are supported. A range spanning namespaces holds exactly the keys etcd's byte order puts between its bounds — <code>/ns-x/…</code> sorts before <code>/ns/…</code> — and returns them in that order. A range that is not confined to one namespace, including a full-keyspace scan, needs a token scoped to <code>*</code> (and the writer role for <code>DeleteRange</code>); anything narrower gets <code>PermissionDenied</code>, never a partial result. The same rule applies to <code>DeleteRange</code>, ranges inside <code>Txn</code>, and <code>Watch</code>.</td>
+<td>Prefix ranges (<code>range_end</code>) and full-keyspace scans work — <code>etcdctl get / --prefix</code>, <code>get "" --prefix</code> and <code>get --from-key ""</code> all read every key; historical reads by revision are supported. A range spanning namespaces holds exactly the keys etcd's byte order puts between its bounds — <code>/ns-x/…</code> sorts before <code>/ns/…</code> — and returns them in that order. A range that is not confined to one namespace, including a full-keyspace scan, needs a token scoped to <code>*</code> (and the writer role for <code>DeleteRange</code>) — or a personal access token whose owner holds the action on every namespace (<code>*</code>) and whose scope does not narrow namespaces; anything narrower gets <code>PermissionDenied</code>, never a partial result. The same rule applies to <code>DeleteRange</code>, ranges inside <code>Txn</code>, and <code>Watch</code>.</td>
 </tr>
 <tr>
 <td><code>Put</code></td>
@@ -2087,7 +2087,7 @@ underlying domain fields this maps to.</p>
 <tr>
 <td><strong>Auth <code>Authenticate</code></strong></td>
 <td>✅ Supported</td>
-<td>Log in with a token's username as the user name and the raw token as the password (<code>etcdctl --user</code>, <code>clientv3.Config{Username, Password}</code>). The returned auth token is sent as <code>token</code> metadata — see <a href="../../auth/sessions-tokens/#using-a-token-against-the-etcd-grpc-api">Sessions &amp; Tokens</a>.</td>
+<td>Log in with a service token (its username as the user name, the raw <code>elara_…</code> token as the password) or a <a href="../../auth/personal-access-tokens/">personal access token</a> (the owner's email as the user name, the <code>elp_…</code> secret as the password) — <code>etcdctl --user</code>, <code>clientv3.Config{Username, Password}</code>. The password's prefix alone decides which; the user name never does. The returned auth token is sent as <code>token</code> metadata — see <a href="../../auth/sessions-tokens/#using-a-token-against-the-etcd-grpc-api">Sessions &amp; Tokens</a>.</td>
 </tr>
 <tr>
 <td><strong>Auth management</strong> (etcd's own <code>AuthEnable</code>/<code>UserAdd</code>/<code>RoleGrantPermission</code>/…)</td>
@@ -2161,11 +2161,17 @@ through the ConnectRPC <code>ConfigService</code>:</p>
 <p>Schema validation is the one management-path rule that <em>does</em> apply — see the
 <code>Put</code> row above.</p>
 <h2 id="authentication-and-error-mapping">Authentication and error mapping</h2>
-<p>Requests are authenticated with a service token — either through etcd's own
-login (<code>Auth.Authenticate</code> with the token's username and the raw token, then
-<code>token</code> metadata), or as <code>authorization: Bearer</code> metadata (or unauthenticated
-if <code>client.auth.enabled=false</code>) — see
+<p>Requests are authenticated with a service token or a user's personal access
+token — either through etcd's own login (<code>Auth.Authenticate</code>, then <code>token</code>
+metadata), or as <code>authorization: Bearer</code> metadata (or unauthenticated if
+<code>client.auth.enabled=false</code>). A service token acts with its own role and
+namespaces — see
 <a href="../../auth/sessions-tokens/#tokens-service-credentials-for-etcd-clients">Sessions &amp; Tokens → Tokens</a>.
+A personal access token acts with its owner's current group permissions,
+narrowed by its scope, and is re-checked on every call and stream start — see
+<a href="../../auth/personal-access-tokens/">Personal Access Tokens</a>. A stream already
+open keeps running after the PAT is revoked or its owner deactivated; the next
+call or stream is refused.
 Every error that has an etcd equivalent is returned as etcd's own canonical
 value (<code>go.etcd.io/etcd/api/v3/v3rpc/rpctypes</code>), byte for byte. <code>clientv3</code>
 recognises server errors by their exact message, so this is what makes
@@ -2182,12 +2188,12 @@ namespace or lease ID are written to the server log, not sent to the client.</p>
 </thead>
 <tbody>
 <tr>
-<td>Login with a wrong user name or token</td>
+<td>Login with a wrong user name or token (for a PAT also: revoked, expired, deactivated owner)</td>
 <td><code>InvalidArgument</code></td>
 <td><code>etcdserver: authentication failed, invalid user ID or password</code></td>
 </tr>
 <tr>
-<td>Invalid or expired token on a call</td>
+<td>Invalid, revoked or expired token or PAT on a call, or a PAT whose owner is deactivated</td>
 <td><code>Unauthenticated</code></td>
 <td><code>etcdserver: invalid auth token</code> — <code>clientv3</code> logs in again on its own</td>
 </tr>
@@ -2197,7 +2203,7 @@ namespace or lease ID are written to the server log, not sent to the client.</p>
 <td><code>etcdserver: user name is empty</code> — <code>clientv3</code> logs in again if it holds credentials</td>
 </tr>
 <tr>
-<td>Namespace outside the token's scope, a range spanning namespaces with a scoped token, a write with a reader token</td>
+<td>Namespace outside the token's scope, a range spanning namespaces with a scoped token, a write with a reader token; for a PAT, anything its owner's permissions or its scope do not allow</td>
 <td><code>PermissionDenied</code></td>
 <td><code>etcdserver: permission denied</code></td>
 </tr>

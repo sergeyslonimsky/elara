@@ -1957,6 +1957,14 @@ password</code>; the reason is only in the server log.</p>
 <code>etcdserver: permission denied</code>. A range that is not confined to one
 namespace — for example <code>etcdctl get "" --prefix</code> — needs rights on every
 namespace (<code>*</code>) and a PAT whose scope does not narrow namespaces.</p>
+<p>Leases carry no key, so granting, renewing and revoking one — and <code>compact</code>,
+which is a write in etcd — needs a PAT that is not read-only and an owner who
+can write to at least one namespace the PAT reaches. Lease and cluster queries
+(<code>lease timetolive</code>, <code>lease list</code>, <code>endpoint status</code>, <code>alarm list</code>,
+<code>member list</code>) are open to any PAT. <code>Snapshot</code> is not available to a PAT.</p>
+<p>A revoked PAT or a deactivated owner is refused on the next call or stream.
+A <code>watch</code> or lease keep-alive stream that is already open keeps running until
+it ends.</p>
 <p>PATs work on the etcd port only. The ConnectRPC API and the UI on <code>:8080</code>
 use sessions and reject a PAT.</p>
 <h2 id="managing-pats">Managing PATs</h2>
