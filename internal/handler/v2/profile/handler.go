@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"strings"
 
 	"connectrpc.com/connect"
 
@@ -87,13 +85,11 @@ func (h *Handler) ChangePassword(
 		)
 	}
 
-	ip, ua := extractClientInfo(req.Header())
-
 	sess, err := h.uc.ChangePassword(ctx, profileuc.ChangePasswordParams{
 		CurrentPassword: req.Msg.GetCurrentPassword(),
 		NewPassword:     req.Msg.GetNewPassword(),
-		IP:              ip,
-		UserAgent:       ua,
+		IP:              v2.ClientIP(req.Header(), req.Peer().Addr),
+		UserAgent:       req.Header().Get("User-Agent"),
 	})
 	if err != nil {
 		return nil, v2.ToConnectError(err)
@@ -133,17 +129,4 @@ func (h *Handler) Logout(
 	sessions_handler.ClearSessionCookie(resp.Header(), h.secureCookie)
 
 	return resp, nil
-}
-
-// extractClientInfo extracts IP and User-Agent from HTTP headers.
-// IP is the first value from X-Forwarded-For; User-Agent is taken as-is.
-func extractClientInfo(header http.Header) (string, string) {
-	var ip string
-
-	if xff := header.Get("X-Forwarded-For"); xff != "" {
-		first, _, _ := strings.Cut(xff, ",")
-		ip = strings.TrimSpace(first)
-	}
-
-	return ip, header.Get("User-Agent")
 }
