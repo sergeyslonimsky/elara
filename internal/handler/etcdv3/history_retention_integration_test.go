@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.etcd.io/etcd/api/v3/mvccpb"
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	clientv3 "go.etcd.io/etcd/client/v3"
 
@@ -59,12 +60,23 @@ func TestIntegration_HistoryRetention_PrunesBelowWindow(t *testing.T) {
 	awaitCompacted(t, s, compact)
 
 	// Pruning finishes after the boundary moves: the hot key keeps its record
-	// at the compacted revision plus the ones above it.
+	// at the compacted revision plus the ones above it, and also the record at
+	// compact-1. That one is superseded only by the change at the compacted
+	// revision, which pruning leaves unprocessed until the boundary moves past
+	// it, so a watch from the compacted revision can still replay that change.
 	require.Eventually(t, func() bool {
 		records, err := s.Adapters.ConfigRepo.ListKeyRevisions(ctx, "prod", "/hr-hot.json")
 
-		return err == nil && len(records) == retain+1
+		return err == nil && len(records) == retain+2
 	}, 10*time.Second, 10*time.Millisecond, "the hot key's superseded records are pruned")
+
+	// The suite prunes in small batches, so the count passes through every
+	// value on its way down; it must also stay there.
+	require.Never(t, func() bool {
+		records, err := s.Adapters.ConfigRepo.ListKeyRevisions(ctx, "prod", "/hr-hot.json")
+
+		return err != nil || len(records) != retain+2
+	}, 300*time.Millisecond, 20*time.Millisecond, "pruning keeps the record the compacted change supersedes")
 
 	_, err = cli.Get(ctx, hot, clientv3.WithRev(compact-1))
 	require.ErrorIs(t, err, rpctypes.ErrCompacted)
@@ -104,6 +116,78 @@ func TestIntegration_HistoryRetention_PrunesBelowWindow(t *testing.T) {
 		require.ErrorIs(t, resp.Err(), rpctypes.ErrCompacted)
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for the compacted watch to be cancelled")
+	}
+}
+
+// A delete at exactly the compacted revision is still in the history a watch
+// from that revision replays: pruning must not drop it with the key's earlier
+// records while the boundary sits on it.
+func TestIntegration_HistoryRetention_WatchReplaysDeleteAtCompactedRevision(t *testing.T) {
+	t.Parallel()
+
+	const retain = 5
+
+	s := newRetentionSuite(t, retain)
+	cli := s.StartEtcd(t)
+	ctx := t.Context()
+
+	const (
+		other  = "/prod/hrd-other.json"
+		key    = "/prod/hrd-key.json"
+		filler = "/prod/hrd-filler.json"
+	)
+
+	// other's first record is superseded below the boundary, so its removal
+	// shows that a pruning pass up to the boundary has run.
+	_, err := cli.Put(ctx, other, "o1")
+	require.NoError(t, err)
+	_, err = cli.Put(ctx, key, "k1")
+	require.NoError(t, err)
+	_, err = cli.Put(ctx, other, "o2")
+	require.NoError(t, err)
+
+	d, err := cli.Delete(ctx, key)
+	require.NoError(t, err)
+
+	deletedAt := d.Header.GetRevision()
+
+	// Exactly retain more revisions put the boundary on the delete.
+	for i := 1; i <= retain; i++ {
+		_, err := cli.Put(ctx, filler, fmt.Sprintf("f%d", i))
+		require.NoError(t, err)
+	}
+
+	awaitCompacted(t, s, deletedAt)
+
+	require.Eventually(t, func() bool {
+		records, err := s.Adapters.ConfigRepo.ListKeyRevisions(ctx, "prod", "/hrd-other.json")
+
+		return err == nil && len(records) == 1
+	}, 10*time.Second, 10*time.Millisecond, "the superseded records below the boundary are pruned")
+
+	// The suite prunes in small batches every few milliseconds: give it many
+	// passes over the boundary before the watch reads what is left. The key's
+	// put and its delete both stay while the boundary sits on the delete.
+	require.Never(t, func() bool {
+		records, err := s.Adapters.ConfigRepo.ListKeyRevisions(ctx, "prod", "/hrd-key.json")
+
+		return err != nil || len(records) != 2
+	}, 300*time.Millisecond, 20*time.Millisecond, "the change at the compacted revision is not pruned")
+
+	watch := cli.Watch(ctx, key, clientv3.WithRev(deletedAt))
+
+	select {
+	case resp, ok := <-watch:
+		require.True(t, ok, "the watch must deliver the delete at the compacted revision")
+		require.NoError(t, resp.Err())
+		require.NotEmpty(t, resp.Events)
+
+		ev := resp.Events[0]
+		assert.Equal(t, mvccpb.DELETE, ev.GetType())
+		assert.Equal(t, key, string(ev.GetKv().GetKey()))
+		assert.Equal(t, deletedAt, ev.GetKv().GetModRevision())
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the delete at the compacted revision")
 	}
 }
 

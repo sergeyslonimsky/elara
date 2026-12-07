@@ -10,13 +10,15 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
+	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
 // TestRepository_PruneHistory_MigratedStore prunes a store that started in the
 // pre-record format: legacy changelog entries without records, 8-byte
-// changelog keys, seeded records and value-only `history` rows all go when
-// they fall at or below the boundary, and reads at the boundary still answer.
+// changelog keys and seeded records go when superseded below the boundary,
+// value-only `history` rows at or below it go, and reads at the boundary still
+// answer.
 func TestRepository_PruneHistory_MigratedStore(t *testing.T) {
 	t.Parallel()
 
@@ -79,7 +81,9 @@ func TestRepository_PruneHistory_MigratedStore(t *testing.T) {
 		}
 	}
 
-	wantRecords := map[string][]int64{"/a": {8}, "/b": nil, "/c": {9, 11}, "/gone": nil}
+	// /b's delete is at the boundary itself, so its tombstone and the seeded
+	// record it superseded stay until the boundary moves past it.
+	wantRecords := map[string][]int64{"/a": {8}, "/b": {3, 10}, "/c": {9, 11}, "/gone": nil}
 	for path, want := range wantRecords {
 		records, err := repo.ListKeyRevisions(ctx, "ns", path)
 		require.NoError(t, err)
@@ -106,7 +110,7 @@ func TestRepository_PruneHistory_MigratedStore(t *testing.T) {
 		changed = append(changed, rec.Rev.Main)
 	}
 
-	assert.Equal(t, []int64{8, 9, 11}, changed)
+	assert.Equal(t, []int64{3, 8, 9, 10, 11}, changed)
 
 	var (
 		rawChangelog  int
@@ -132,7 +136,7 @@ func TestRepository_PruneHistory_MigratedStore(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	assert.Equal(t, 3, rawChangelog, "no legacy 8-byte or wide changelog key is left behind")
+	assert.Equal(t, 5, rawChangelog, "no legacy 8-byte or wide changelog key is left behind")
 	assert.Empty(t, staleHistory, "value-only history rows at or below the boundary are gone")
 	assert.Nil(t, historyCursor, "a finished history scan clears its cursor")
 
@@ -366,6 +370,111 @@ func TestRepository_PruneHistory_LegacyScanKeepsStartingBound(t *testing.T) {
 	assert.Equal(t, [][]byte{historyKey("ns", "/a", 6)}, legacyHistoryKeys(t, repo))
 }
 
+// TestRepository_PruneHistory_LegacyScanRestartsAtLowerBound is the regression
+// for a scan in progress finishing at its starting bound after the caller
+// lowered upTo: the rest of that scan would delete rows above what the caller
+// allows, so it restarts at the lower bound instead.
+func TestRepository_PruneHistory_LegacyScanRestartsAtLowerBound(t *testing.T) {
+	t.Parallel()
+
+	repo := newPreRecordRepo(t)
+	ctx := t.Context()
+
+	_, err := repo.MigrateRevisionRecords(ctx)
+	require.NoError(t, err)
+
+	// Drive upTo=5 with single-entry batches until the history scan is under
+	// way but not finished.
+	for calls := 0; sysRaw(t, repo, sysPruneHistoryCursorName) == nil; calls++ {
+		require.Less(t, calls, 100, "history scan never started")
+
+		done, err := repo.PruneHistory(ctx, 5, 1)
+		require.NoError(t, err)
+		require.False(t, done, "the scan must span calls for this test")
+	}
+
+	require.Equal(t, int64(5), sysRevision(t, repo, sysPruneHistoryBoundName), "fixture sanity: scan started at 5")
+
+	var (
+		above []int64 // revisions of rows in 3..5 the interrupted scan had not reached
+		want  [][]byte
+	)
+
+	for _, k := range legacyHistoryKeys(t, repo) {
+		rev := parseRevision(k[len(k)-revisionSize:])
+		if rev > 2 {
+			want = append(want, k)
+		}
+
+		if rev > 2 && rev <= 5 {
+			above = append(above, rev)
+		}
+	}
+
+	require.NotEmpty(t, above, "fixture sanity: rows between the two bounds are still there")
+
+	legacyPruneUntilDone(t, repo, 2, 1)
+
+	assert.ElementsMatch(t, want, legacyHistoryKeys(t, repo), "rows above the lowered bound survive")
+	assert.Equal(t, int64(2), sysRevision(t, repo, sysPruneHistoryBoundName), "the scan restarted at the lower bound")
+	assert.Nil(t, sysRaw(t, repo, sysPruneHistoryCursorName), "a finished scan clears its cursor")
+}
+
+// TestRepository_PruneHistory_LossyLegacyChangelogEntry covers a changelog
+// entry written before entries kept a key's exact bytes: the change to "/\xff"
+// is named "/�", which is another key. Pruning that entry must not take
+// the other key's records, because no record of "/�" is at its revision.
+func TestRepository_PruneHistory_LossyLegacyChangelogEntry(t *testing.T) {
+	t.Parallel()
+
+	const (
+		valid   = "/�"
+		invalid = "/\xff"
+	)
+
+	repo, mgr := newReconcileRepo(t, false)
+	ctx := t.Context()
+
+	validRev := putKey(t, repo, valid, "valid")
+	invalidRev := putKey(t, repo, invalid, "invalid")
+	putKey(t, repo, "/z", "z1")
+	compacted := putKey(t, repo, "/z", "z2")
+
+	// Rewrite the "/\xff" entry as an older binary stored it: strings only.
+	err := mgr.WithTx(ctx, func(ctx context.Context) error {
+		q := mgr.GetQuerier(ctx)
+		key := changelogKey(domain.Revision{Main: invalidRev})
+
+		e, err := bbolt.Get[internal.ChangelogEntry](q, bucketChangelog, key)
+		if err != nil {
+			return err
+		}
+
+		require.Equal(t, []byte(invalid), e.RawPath, "fixture sanity: the entry kept the exact bytes")
+
+		e.RawPath = nil
+
+		return bbolt.Put(q, bucketChangelog, key, e)
+	})
+	require.NoError(t, err)
+
+	_, err = repo.AdvanceCompactRevision(ctx, compacted)
+	require.NoError(t, err)
+	legacyPruneUntilDone(t, repo, compacted, 1000)
+
+	for _, tt := range []struct {
+		path string
+		want []int64
+	}{
+		{path: valid, want: []int64{validRev}},
+		{path: invalid, want: []int64{invalidRev}},
+	} {
+		records, err := repo.ListKeyRevisions(ctx, "ns", tt.path)
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, recordMainsOf(records), "records of %q", tt.path)
+	}
+}
+
 func legacyPruneUntilDone(t *testing.T, repo *Repository, upTo int64, limit int) {
 	t.Helper()
 
@@ -427,4 +536,13 @@ func sysRevision(t *testing.T, repo *Repository, name string) int64 {
 	t.Helper()
 
 	return parseRevision(sysRaw(t, repo, name))
+}
+
+func recordMainsOf(records []*domain.RevisionRecord) []int64 {
+	mains := make([]int64, 0, len(records))
+	for _, rec := range records {
+		mains = append(mains, rec.Rev.Main)
+	}
+
+	return mains
 }

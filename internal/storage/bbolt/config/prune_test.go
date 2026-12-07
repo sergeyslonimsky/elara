@@ -26,9 +26,11 @@ type pruneRevs struct {
 func (r pruneRevs) upTo() int64 { return r.hot3 }
 
 // kept is every revision whose change survives pruning to upTo: the newest
-// change at or below upTo of each live key, and everything above upTo.
+// change below upTo of each live key, every change at upTo together with the
+// change it superseded (a watch may start at the compacted revision), and
+// everything above upTo.
 func (r pruneRevs) kept() []int64 {
-	return []int64{r.cold, r.late, r.hot3, r.lateDel, r.hot4, r.hot5}
+	return []int64{r.cold, r.late, r.hot2, r.hot3, r.lateDel, r.hot4, r.hot5}
 }
 
 // pruneView is everything pruning may change, or must leave as it was.
@@ -224,7 +226,9 @@ func TestRepository_PruneHistory_PrunedState(t *testing.T) {
 		path string
 		want []int64
 	}{
-		{path: "/hot", want: []int64{revs.hot3, revs.hot4, revs.hot5}},
+		// hot3 is at the boundary, so hot2, which it superseded, stays until
+		// the boundary passes it.
+		{path: "/hot", want: []int64{revs.hot2, revs.hot3, revs.hot4, revs.hot5}},
 		{path: "/cold", want: []int64{revs.cold}},
 		{path: "/late", want: []int64{revs.late, revs.lateDel}},
 		{path: "/gone", want: nil},
@@ -250,7 +254,7 @@ func TestRepository_PruneHistory_PrunedState(t *testing.T) {
 
 	hist, err := repo.GetConfigHistory(ctx, "/hot", "ns", 100)
 	require.NoError(t, err)
-	require.Len(t, hist, 3)
+	require.Len(t, hist, 4)
 
 	for _, h := range hist {
 		assert.Equal(t, domain.EventTypeUpdated, h.EventType, "revision %d", h.Revision)
@@ -281,11 +285,26 @@ func TestRepository_PruneHistory_KeyChangedTwiceInOneTransaction(t *testing.T) {
 	require.NoError(t, err)
 
 	after := mustPutAt(t, repo, "/a", "a3", domain.LeaseAssignment{})
+	later := mustPutAt(t, repo, "/a", "a4", domain.LeaseAssignment{})
 
+	// At the boundary, the transaction's changes all stay: a watch starting at
+	// the compacted revision receives each of them.
 	advance(t, repo, main)
 	pruneUntilDone(t, repo, main, 1000)
 
 	records, err := repo.ListKeyRevisions(ctx, "ns", "/a")
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Revision{
+		{Main: main},
+		{Main: main, Sub: 1},
+		{Main: after},
+		{Main: later},
+	}, recordRevs(records), "changes at the boundary are kept whole")
+
+	advance(t, repo, after)
+	pruneUntilDone(t, repo, after, 1000)
+
+	records, err = repo.ListKeyRevisions(ctx, "ns", "/a")
 	require.NoError(t, err)
 	assert.Equal(t, []*domain.RevisionRecord{
 		{
@@ -304,15 +323,88 @@ func TestRepository_PruneHistory_KeyChangedTwiceInOneTransaction(t *testing.T) {
 			CreateRev: main,
 			PrevRev:   domain.Revision{Main: main, Sub: 1},
 		},
-	}, records, "only the later change of the transaction survives")
+		{
+			Key:       domain.KeyRef{Namespace: "ns", Path: "/a"},
+			Rev:       domain.Revision{Main: later},
+			Value:     []byte("a4"),
+			Version:   4,
+			CreateRev: main,
+			PrevRev:   domain.Revision{Main: after},
+		},
+	}, records, "only the later change of the transaction survives, kept by the change at the boundary")
 
 	all, err := repo.ListRevisionRecords(ctx, 0, 1000, false)
 	require.NoError(t, err)
 	assert.Equal(t, records, all.Records, "the earlier change's changelog entry goes with its record")
 
-	atBoundary, _, err := repo.RangeQuery(ctx, nsKey("/a"), 0, main, false)
+	atBoundary, _, err := repo.RangeQuery(ctx, nsKey("/a"), 0, after, false)
 	require.NoError(t, err)
-	assert.Equal(t, []*domain.KVPair{nsKV("/a", "a2", main, main, 2, 0)}, atBoundary)
+	assert.Equal(t, []*domain.KVPair{nsKV("/a", "a3", main, after, 3, 0)}, atBoundary)
+}
+
+// TestRepository_PruneHistory_CompactRevisionStaysReplayable is the regression
+// for pruning the changes at the compacted revision itself: a watch may start
+// there, so a delete at the boundary must still replay until the boundary
+// moves past it.
+func TestRepository_PruneHistory_CompactRevisionStaysReplayable(t *testing.T) {
+	t.Parallel()
+
+	repo, nsr, _ := newRepo(t)
+	seedNamespace(t, nsr, "ns")
+	ctx := t.Context()
+
+	created := mustPutAt(t, repo, "/a", "a1", domain.LeaseAssignment{})
+	deleted := mustDeleteAt(t, repo, nsKey("/a"))
+	next := mustPutAt(t, repo, "/b", "b1", domain.LeaseAssignment{})
+
+	tombstone := &domain.RevisionRecord{
+		Key:     domain.KeyRef{Namespace: "ns", Path: "/a"},
+		Rev:     domain.Revision{Main: deleted},
+		Deleted: true,
+		PrevRev: domain.Revision{Main: created},
+	}
+
+	tests := []struct {
+		name       string
+		boundary   int64
+		wantReplay []*domain.RevisionRecord
+		wantRevs   []int64
+	}{
+		{
+			name:       "delete at the compacted revision still replays",
+			boundary:   deleted,
+			wantReplay: []*domain.RevisionRecord{tombstone},
+			wantRevs:   []int64{created, deleted},
+		},
+		{
+			name:     "boundary past the delete discards it",
+			boundary: next,
+			wantRevs: nil,
+		},
+	}
+
+	// The cases run in order on one store: the boundary only rises.
+	for _, tt := range tests {
+		advance(t, repo, tt.boundary)
+		pruneUntilDone(t, repo, tt.boundary, 1000)
+
+		page, err := repo.ListRevisionRecords(ctx, deleted-1, 1000, false)
+		require.NoError(t, err, tt.name)
+
+		var replayed []*domain.RevisionRecord
+
+		for _, rec := range page.Records {
+			if rec.Key.Path == "/a" {
+				replayed = append(replayed, rec)
+			}
+		}
+
+		assert.Equal(t, tt.wantReplay, replayed, tt.name)
+
+		records, err := repo.ListKeyRevisions(ctx, "ns", "/a")
+		require.NoError(t, err, tt.name)
+		assert.Equal(t, tt.wantRevs, recordMains(records), tt.name)
+	}
 }
 
 func TestRepository_PruneHistory_NothingToDo(t *testing.T) {
@@ -353,6 +445,82 @@ func TestRepository_PruneHistory_NothingToDo(t *testing.T) {
 			assert.Equal(t, before, takePruneView(t, repo, 1, 3), "nothing is discarded")
 		})
 	}
+}
+
+// TestRepository_PruneHistory_KeysDistinctOnlyInInvalidUTF8 is the regression
+// for changelog entries naming a key by a JSON string: "/\xff" is stored as
+// "/�", the name of another key, so pruning the change to "/\xff" removed
+// the other key's record and a watch replayed it under the wrong key.
+func TestRepository_PruneHistory_KeysDistinctOnlyInInvalidUTF8(t *testing.T) {
+	t.Parallel()
+
+	const (
+		valid   = "/�"
+		invalid = "/\xff"
+	)
+
+	repo, nsr, _ := newRepo(t)
+	seedNamespace(t, nsr, "ns")
+	ctx := t.Context()
+
+	validRev := mustPutAt(t, repo, valid, "valid", domain.LeaseAssignment{})
+	invalidRev := mustPutAt(t, repo, invalid, "invalid", domain.LeaseAssignment{})
+	mustPutAt(t, repo, "/z", "z1", domain.LeaseAssignment{})
+	compacted := mustPutAt(t, repo, "/z", "z2", domain.LeaseAssignment{})
+	mustPutAt(t, repo, "/z", "z3", domain.LeaseAssignment{})
+
+	wantReplay := []*domain.RevisionRecord{
+		{
+			Key:       domain.KeyRef{Namespace: "ns", Path: valid},
+			Rev:       domain.Revision{Main: validRev},
+			Value:     []byte("valid"),
+			Version:   1,
+			CreateRev: validRev,
+		},
+		{
+			Key:       domain.KeyRef{Namespace: "ns", Path: invalid},
+			Rev:       domain.Revision{Main: invalidRev},
+			Value:     []byte("invalid"),
+			Version:   1,
+			CreateRev: invalidRev,
+		},
+	}
+
+	replay := func(t *testing.T) []*domain.RevisionRecord {
+		t.Helper()
+
+		page, err := repo.ListRevisionRecords(ctx, validRev-1, 2, false)
+		require.NoError(t, err)
+
+		return page.Records
+	}
+
+	assert.Equal(t, wantReplay, replay(t), "a watch replays each change under its exact key")
+
+	advance(t, repo, compacted)
+	pruneUntilDone(t, repo, compacted, 1000)
+
+	assert.Equal(t, wantReplay, replay(t), "both changes are each key's newest, so pruning keeps them")
+
+	for _, tt := range []struct {
+		path string
+		want []int64
+	}{
+		{path: valid, want: []int64{validRev}},
+		{path: invalid, want: []int64{invalidRev}},
+	} {
+		records, err := repo.ListKeyRevisions(ctx, "ns", tt.path)
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, recordMains(records), "records of %q", tt.path)
+	}
+
+	kvs, _, err := repo.RangeQuery(ctx, domaintest.NamespaceKeyRange("ns"), 0, compacted, false)
+	require.NoError(t, err)
+	assert.Equal(t, []*domain.KVPair{
+		nsKV("/z", "z2", compacted-1, compacted, 2, 0),
+		nsKV(valid, "valid", validRev, validRev, 1, 0),
+		nsKV(invalid, "invalid", invalidRev, invalidRev, 1, 0),
+	}, kvs, "a read at the compacted revision still sees both keys")
 }
 
 // seedPruneScenario writes the prune scenario to namespace "ns":
@@ -504,6 +672,15 @@ func recordMains(records []*domain.RevisionRecord) []int64 {
 	}
 
 	return mains
+}
+
+func recordRevs(records []*domain.RevisionRecord) []domain.Revision {
+	revs := make([]domain.Revision, 0, len(records))
+	for _, rec := range records {
+		revs = append(revs, rec.Rev)
+	}
+
+	return revs
 }
 
 func revRange(from, to int64) []int64 {
