@@ -36,8 +36,9 @@ type RevisionRecord struct {
 	PrevRev Revision
 }
 
-// RevisionBounds is the range of main revisions the store can answer: up to
-// Current, and only above Compacted, whose history has been discarded.
+// RevisionBounds is the range of main revisions the store can answer: from
+// Compacted up to Current, both included. History below Compacted has been
+// discarded; Compacted itself stays readable, and a watch may start there.
 // Compacted is 0 while nothing has been discarded.
 type RevisionBounds struct {
 	Current   int64

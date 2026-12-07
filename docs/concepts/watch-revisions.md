@@ -3,9 +3,12 @@
 ## Global Revision
 
 Elara maintains a single **monotonic revision counter** that increments once per
-write transaction across all namespaces — the etcd `mod_revision` model. A
-single Put, a DeleteRange, a lease revoke, a UI create/update/delete and a whole
-etcd `Txn` each advance it by exactly one, however many keys they touch: every
+write transaction that changes at least one key, across all namespaces — the
+etcd `mod_revision` model. A single Put, a DeleteRange, a lease revoke, a UI
+create/update/delete and a whole etcd `Txn` each advance it by exactly one,
+however many keys they touch; one that changes no key — a DeleteRange that
+matches nothing, a revoke of a lease without keys, a `Txn` whose chosen branch
+only reads — leaves it unchanged, as in etcd. Every
 key the transaction writes is stamped with that revision as its `Revision` (and,
 on create, `CreateRevision`), and a revision record — a tombstone for a delete
 — is recorded at it for each key.
@@ -47,7 +50,12 @@ messages, each identified by a client-chosen `WatchId`.
   resuming from a revision older than the window gets this cancellation and
   must re-read the current state before watching again — as with etcd's
   auto-compaction. The Web UI config history shares the same window. With no
-  window (the default) the compaction revision never moves.
+  window (the default) retention never moves the compaction revision; the one
+  exception is startup after a downgrade, whose repair compacts at the current
+  revision (see [Configuration](../deployment/configuration.md#history-retention)).
+  Every change at the compaction revision itself is kept until the boundary
+  moves past it, so a watch starting there receives all of them, deletes
+  included.
 - **`PrevKv`** — set the flag on `WatchCreateRequest` (`clientv3.WithPrevKV()`)
   and a PUT over an existing key and every DELETE carry `PrevKv`: the key as it
   was just before the event's revision — value, create and mod revision,
