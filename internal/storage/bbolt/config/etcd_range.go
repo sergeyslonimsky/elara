@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -27,12 +28,20 @@ import (
 // the namespace listing cannot step past.
 var errCorruptMetaKey = errors.New("meta key without namespace separator")
 
+// keyCursor is the part of a cursor walkRange moves with. Over the meta bucket
+// it is a plain bbolt.Cursor; over kv_revisions it is a recordKeyCursor.
+type keyCursor interface {
+	First() (key, value []byte)
+	Next() (key, value []byte)
+	Seek(prefix []byte) (key, value []byte)
+}
+
 // rangeVisitor is called for each key walkRange visits, with the raw storage
 // key and meta value. Returning stop ends the walk.
 type rangeVisitor func(key, value []byte, ref domain.KeyRef) (stop bool, err error)
 
 // walkRange visits the keys of kr in etcd key order. kr must be valid.
-func walkRange(c bbolt.Cursor, kr domain.KeyRange, visit rangeVisitor) error {
+func walkRange(c keyCursor, kr domain.KeyRange, visit rangeVisitor) error {
 	if kr.IsSingle() {
 		ref := kr.Start()
 
@@ -78,7 +87,7 @@ func walkRange(c bbolt.Cursor, kr domain.KeyRange, visit rangeVisitor) error {
 // all keys after it, in this namespace and in every later one. The walk then
 // stops altogether (stop == true): reading on would cost a scan of the rest of
 // the namespace for nothing.
-func walkNamespace(c bbolt.Cursor, kr domain.KeyRange, ns string, visit rangeVisitor) (bool, error) {
+func walkNamespace(c keyCursor, kr domain.KeyRange, ns string, visit rangeVisitor) (bool, error) {
 	fromPath := ""
 	if start := kr.Start(); start.Namespace == ns {
 		fromPath = start.Path
@@ -107,7 +116,7 @@ func walkNamespace(c bbolt.Cursor, kr domain.KeyRange, ns string, visit rangeVis
 // keys sort in etcd: by "/{ns}/". It jumps the cursor from one namespace to
 // the next instead of reading every key: ns + 0x01 sorts after every key of ns
 // and before the keys of any longer namespace.
-func namespacesInEtcdOrder(c bbolt.Cursor) ([]string, error) {
+func namespacesInEtcdOrder(c keyCursor) ([]string, error) {
 	var namespaces []string
 
 	for k, _ := c.First(); k != nil; {
@@ -139,4 +148,119 @@ func namespacesInEtcdOrder(c bbolt.Cursor) ([]string, error) {
 // anyway.
 func namespaceMayIntersect(kr domain.KeyRange, ns string) bool {
 	return kr.Contains(domain.KeyRef{Namespace: ns, Path: "/"}) || kr.Start().Namespace == ns
+}
+
+// walkRangeAtRevision calls emit with the pairs of kr as they were at main
+// revision rev, in etcd key order, until emit returns true. Each key is
+// answered by its last revision record at or before rev; a key whose record is
+// a tombstone, or that has none yet, did not exist then and is skipped.
+//
+// It walks kv_revisions rather than meta, so keys deleted since rev are still
+// found. Per key it costs two seeks — one to reach the key, one to land on its
+// record at rev — whatever the length of the key's history.
+func walkRangeAtRevision(
+	q bbolt.Querier,
+	kr domain.KeyRange,
+	rev int64,
+	keysOnly bool,
+	emit func(kv *domain.KVPair) bool,
+) error {
+	bkt := q.Bucket(bucketKVRevisions)
+	records := bkt.Cursor()
+	upper := domain.Revision{Main: rev, Sub: math.MaxInt64}
+
+	return walkRange(&recordKeyCursor{c: bkt.Cursor()}, kr, func(_, _ []byte, ref domain.KeyRef) (bool, error) {
+		rec, err := recordAtRevision(records, ref, upper)
+		if err != nil {
+			return true, err
+		}
+
+		if rec == nil || rec.Deleted {
+			return false, nil
+		}
+
+		kv := &domain.KVPair{
+			Namespace:      ref.Namespace,
+			Path:           ref.Path,
+			CreateRevision: rec.CreateRev,
+			ModRevision:    rec.Rev.Main,
+			Version:        rec.Version,
+			Lease:          rec.Lease,
+		}
+
+		if !keysOnly {
+			kv.Value = rec.Value
+		}
+
+		return emit(kv), nil
+	})
+}
+
+// recordAtRevision returns ref's last record at or before upper, or nil when
+// the key has none that old.
+func recordAtRevision(c bbolt.Cursor, ref domain.KeyRef, upper domain.Revision) (*domain.RevisionRecord, error) {
+	prefix := historyPrefix(ref.Namespace, ref.Path)
+
+	var rec *domain.RevisionRecord
+
+	err := walkRecordsBackward(c, prefix, upper, func(k, v []byte) (bool, error) {
+		decoded, err := decodeRevisionRecord(k, v, prefix, ref.Namespace, ref.Path)
+		if err != nil {
+			return true, err
+		}
+
+		rec = decoded
+
+		return true, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return rec, nil
+}
+
+// recordKeyCursor presents the kv_revisions bucket the way walkRange reads
+// meta: one "<ns>\x00<path>" key per config that has records, in storage
+// order, with no value. Next jumps past the current key's records with a single
+// seek instead of stepping through them, so a long history is never read.
+//
+// The keys it returns are fresh copies, never slices of the database page:
+// Next builds its seek key from the current one.
+type recordKeyCursor struct {
+	c   bbolt.Cursor
+	cur []byte
+}
+
+func (rc *recordKeyCursor) First() ([]byte, []byte) { return rc.land(rc.c.First()) }
+
+func (rc *recordKeyCursor) Seek(prefix []byte) ([]byte, []byte) { return rc.land(rc.c.Seek(prefix)) }
+
+func (rc *recordKeyCursor) Next() ([]byte, []byte) {
+	if rc.cur == nil {
+		return nil, nil
+	}
+
+	// No record can carry this revision, so the seek lands on the first key
+	// after the current key's newest record.
+	past := make([]byte, 0, len(rc.cur)+1+changelogKeySize)
+	past = append(past, rc.cur...)
+	past = append(past, keySep)
+	past = append(past, changelogKey(domain.Revision{Main: math.MaxInt64, Sub: math.MaxInt64})...)
+
+	return rc.land(rc.c.Seek(past))
+}
+
+// land turns the record key the cursor stopped at into its config key. A key
+// too short to be a record ends the walk.
+func (rc *recordKeyCursor) land(k, _ []byte) ([]byte, []byte) {
+	if len(k) <= changelogKeySize {
+		rc.cur = nil
+
+		return nil, nil
+	}
+
+	rc.cur = bytes.Clone(k[:len(k)-changelogKeySize-1])
+
+	return rc.cur, nil
 }
