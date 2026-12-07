@@ -12,12 +12,21 @@ type txScopeKey struct{}
 // and bbolt permits a single writer.
 type txScope struct {
 	values map[any]any
+	// closed is set once the transaction has committed or rolled back. A
+	// context kept past that point still carries the scope, and must neither
+	// read what the dead transaction cached nor cache anything new in it.
+	closed bool
+}
+
+func (s *txScope) close() {
+	s.closed = true
+	s.values = nil
 }
 
 // TxValue returns the value kept under key for the transaction carried by ctx,
 // creating it with create on first use within that transaction. ok is false
-// when ctx carries no transaction; the caller then has no scope to share and
-// must treat the call as its own unit of work.
+// when ctx carries no transaction, or one that has already ended; the caller
+// then has no scope to share and must treat the call as its own unit of work.
 //
 // Nested WithTx / WithReadTx flatten, so every caller inside the outermost
 // boundary sees the same value. The value is discarded with the transaction,
@@ -28,7 +37,7 @@ type txScope struct {
 // calling package, so no two packages share an entry by accident.
 func TxValue[T any](ctx context.Context, key any, create func() T) (T, bool) {
 	scope, ok := ctx.Value(txScopeKey{}).(*txScope)
-	if !ok {
+	if !ok || scope.closed {
 		var zero T
 
 		return zero, false

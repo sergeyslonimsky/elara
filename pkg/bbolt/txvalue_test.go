@@ -150,6 +150,95 @@ func TestTxValue_DiscardedWithRolledBackTransaction(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestTxValue_EndedTransaction(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		run  func(mgr *bbolt.DBManager, ctx context.Context, fn func(context.Context) error) error
+		// callbackErr is what the callback returns: non-nil rolls the
+		// transaction back.
+		callbackErr error
+		// panics makes the callback panic, which rolls back and re-raises.
+		panics bool
+	}{
+		{
+			name: "write committed",
+			run:  (*bbolt.DBManager).WithTx,
+		},
+		{
+			name: "read finished",
+			run:  (*bbolt.DBManager).WithReadTx,
+		},
+		{
+			name:        "write rolled back on error",
+			run:         (*bbolt.DBManager).WithTx,
+			callbackErr: assert.AnError,
+		},
+		{
+			name:        "read finished with error",
+			run:         (*bbolt.DBManager).WithReadTx,
+			callbackErr: assert.AnError,
+		},
+		{
+			name:   "write rolled back on panic",
+			run:    (*bbolt.DBManager).WithTx,
+			panics: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mgr := bbolt.NewManager(newTestDB(t, "items"))
+
+			var kept context.Context
+
+			callback := func(ctx context.Context) error {
+				v, ok := bbolt.TxValue(ctx, counterKey{}, newCounter)
+				require.True(t, ok)
+
+				v.n = 42
+				kept = ctx //nolint:fatcontext // the ctx is kept past its transaction on purpose.
+
+				if tt.panics {
+					panic("boom")
+				}
+
+				return tt.callbackErr
+			}
+
+			if tt.panics {
+				assert.PanicsWithValue(t, "boom", func() {
+					_ = tt.run(mgr, t.Context(), callback)
+				})
+			} else {
+				err := tt.run(mgr, t.Context(), callback)
+				if tt.callbackErr != nil {
+					require.ErrorIs(t, err, tt.callbackErr)
+				} else {
+					require.NoError(t, err)
+				}
+			}
+
+			require.NotNil(t, kept)
+
+			created := false
+
+			got, ok := bbolt.TxValue(kept, counterKey{}, func() *counter {
+				created = true
+
+				return newCounter()
+			})
+
+			assert.False(t, ok, "a ctx whose transaction has ended has no scope")
+			assert.Nil(t, got, "the value cached by the ended transaction must not be returned")
+			assert.False(t, created, "create must not cache into an ended transaction")
+		})
+	}
+}
+
 func TestTxValue_KeysAreIndependent(t *testing.T) {
 	t.Parallel()
 
