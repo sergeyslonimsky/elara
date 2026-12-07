@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -160,4 +161,270 @@ func countKeys(b bbolt.Bucket) int {
 	}
 
 	return n
+}
+
+// TestRepository_PruneHistory_LegacyHistoryEmptied prunes a migrated store at
+// or past the migration marker: the value-only `history` bucket ends empty, the
+// completed scan records the marker as its bound, and the history of revisions
+// above the boundary still answers.
+func TestRepository_PruneHistory_LegacyHistoryEmptied(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		upTo     int64
+		wantRevs []int64
+	}{
+		{name: "upTo at the marker", upTo: 6, wantRevs: []int64{7, 8, 9}},
+		{name: "upTo past the marker", upTo: 8, wantRevs: []int64{8, 9}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo := newPreRecordRepo(t)
+			ctx := t.Context()
+
+			_, err := repo.MigrateRevisionRecords(ctx)
+			require.NoError(t, err)
+
+			values := map[int64]string{}
+			for _, v := range []string{"a7", "a8", "a9"} {
+				values[putKey(t, repo, "/a", v)] = v
+			}
+
+			require.Equal(t, map[int64]string{7: "a7", 8: "a8", 9: "a9"}, values, "fixture sanity")
+
+			_, err = repo.AdvanceCompactRevision(ctx, tt.upTo)
+			require.NoError(t, err)
+
+			legacyPruneUntilDone(t, repo, tt.upTo, 2)
+
+			assert.Empty(t, legacyHistoryKeys(t, repo), "value-only history rows are all gone")
+			assert.Equal(t, int64(6), sysRevision(t, repo, sysPruneHistoryBoundName), "bound is capped at the marker")
+			assert.Nil(t, sysRaw(t, repo, sysPruneHistoryCursorName), "a finished scan clears its cursor")
+
+			entries, err := repo.GetConfigHistory(ctx, "/a", "ns", 100)
+			require.NoError(t, err)
+
+			listed := make([]int64, 0, len(entries))
+			for _, e := range entries {
+				listed = append(listed, e.Revision)
+			}
+
+			assert.Subset(t, listed, tt.wantRevs)
+
+			for _, rev := range tt.wantRevs {
+				entry, err := repo.GetAtRevision(ctx, "/a", "ns", rev)
+				require.NoError(t, err, "revision %d", rev)
+				assert.Equal(t, rev, entry.Revision)
+				assert.Equal(t, values[rev], entry.Content, "revision %d", rev)
+			}
+		})
+	}
+}
+
+// TestRepository_PruneHistory_SkipsCompletedLegacyScan is the regression for
+// rescanning the whole `history` bucket on every pass: once a scan completed
+// at the marker, a later pass at the same or a larger boundary must not touch
+// the bucket. A planted row below the boundary proves it: a scan would delete
+// it.
+func TestRepository_PruneHistory_SkipsCompletedLegacyScan(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		laterUpTo int64
+	}{
+		{name: "same upTo", laterUpTo: 7},
+		{name: "larger upTo", laterUpTo: 9},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo := newPreRecordRepo(t)
+			ctx := t.Context()
+
+			_, err := repo.MigrateRevisionRecords(ctx)
+			require.NoError(t, err)
+
+			putKey(t, repo, "/a", "a7")
+			putKey(t, repo, "/a", "a8")
+			putKey(t, repo, "/c", "c9")
+
+			_, err = repo.AdvanceCompactRevision(ctx, 7)
+			require.NoError(t, err)
+
+			legacyPruneUntilDone(t, repo, 7, 100)
+			require.Empty(t, legacyHistoryKeys(t, repo))
+
+			planted := historyKey("ns", "/x", 1)
+			putHistoryRow(t, repo, planted)
+
+			_, err = repo.AdvanceCompactRevision(ctx, tt.laterUpTo)
+			require.NoError(t, err)
+
+			done, err := repo.PruneHistory(ctx, tt.laterUpTo, 100)
+			require.NoError(t, err)
+
+			assert.True(t, done)
+			assert.Equal(t, [][]byte{planted}, legacyHistoryKeys(t, repo), "the bucket was not scanned again")
+			assert.Equal(t, int64(6), sysRevision(t, repo, sysPruneHistoryBoundName))
+		})
+	}
+}
+
+// TestRepository_PruneHistory_LegacyScanBelowMarker covers boundaries below the
+// migration marker: each advance of the boundary scans once, and a repeated
+// pass at the same boundary skips the bucket.
+func TestRepository_PruneHistory_LegacyScanBelowMarker(t *testing.T) {
+	t.Parallel()
+
+	repo := newPreRecordRepo(t)
+	ctx := t.Context()
+
+	_, err := repo.MigrateRevisionRecords(ctx)
+	require.NoError(t, err)
+
+	require.ElementsMatch(t, [][]byte{
+		historyKey("ns", "/gone", 1),
+		historyKey("ns", "/a", 2),
+		historyKey("ns", "/b", 3),
+		historyKey("ns", "/a", 4),
+		historyKey("ns", "/a", 6),
+	}, legacyHistoryKeys(t, repo), "fixture sanity")
+
+	// First advance: rows at or below 2 go.
+	legacyPruneUntilDone(t, repo, 2, 100)
+
+	assert.ElementsMatch(t, [][]byte{
+		historyKey("ns", "/b", 3),
+		historyKey("ns", "/a", 4),
+		historyKey("ns", "/a", 6),
+	}, legacyHistoryKeys(t, repo))
+	assert.Equal(t, int64(2), sysRevision(t, repo, sysPruneHistoryBoundName))
+
+	// Same boundary again: no scan, so the planted row survives.
+	planted := historyKey("ns", "/x", 1)
+	putHistoryRow(t, repo, planted)
+
+	done, err := repo.PruneHistory(ctx, 2, 100)
+	require.NoError(t, err)
+	assert.True(t, done)
+	assert.Contains(t, legacyHistoryKeys(t, repo), planted, "a repeated boundary skips the scan")
+
+	// Second advance, still below the marker: scans again.
+	legacyPruneUntilDone(t, repo, 4, 100)
+
+	assert.Equal(t, [][]byte{historyKey("ns", "/a", 6)}, legacyHistoryKeys(t, repo))
+	assert.Equal(t, int64(4), sysRevision(t, repo, sysPruneHistoryBoundName))
+}
+
+// TestRepository_PruneHistory_LegacyScanKeepsStartingBound spreads one scan
+// over several calls and raises upTo mid-scan: the scan finishes at the bound
+// it started with and records that bound, so rows between the two boundaries
+// wait for the next scan.
+func TestRepository_PruneHistory_LegacyScanKeepsStartingBound(t *testing.T) {
+	t.Parallel()
+
+	repo := newPreRecordRepo(t)
+	ctx := t.Context()
+
+	_, err := repo.MigrateRevisionRecords(ctx)
+	require.NoError(t, err)
+
+	// Drive upTo=2 with single-entry batches until the history scan is under
+	// way but not finished.
+	for calls := 0; sysRaw(t, repo, sysPruneHistoryCursorName) == nil; calls++ {
+		require.Less(t, calls, 100, "history scan never started")
+
+		done, err := repo.PruneHistory(ctx, 2, 1)
+		require.NoError(t, err)
+		require.False(t, done, "the scan must span calls for this test")
+	}
+
+	assert.Equal(t, int64(2), sysRevision(t, repo, sysPruneHistoryBoundName), "a started scan records its bound")
+
+	// Raise the boundary mid-scan and finish.
+	legacyPruneUntilDone(t, repo, 5, 1)
+
+	assert.Equal(t, int64(2), sysRevision(t, repo, sysPruneHistoryBoundName), "the scan keeps its starting bound")
+	assert.ElementsMatch(t, [][]byte{
+		historyKey("ns", "/b", 3),
+		historyKey("ns", "/a", 4),
+		historyKey("ns", "/a", 6),
+	}, legacyHistoryKeys(t, repo), "rows above the starting bound survive the scan")
+
+	// The raised boundary is now past the recorded bound, so the next pass
+	// scans up to it.
+	legacyPruneUntilDone(t, repo, 5, 1)
+
+	assert.Equal(t, int64(5), sysRevision(t, repo, sysPruneHistoryBoundName))
+	assert.Equal(t, [][]byte{historyKey("ns", "/a", 6)}, legacyHistoryKeys(t, repo))
+}
+
+func legacyPruneUntilDone(t *testing.T, repo *Repository, upTo int64, limit int) {
+	t.Helper()
+
+	for calls := 0; ; calls++ {
+		require.Less(t, calls, 1000, "PruneHistory never reported done")
+
+		done, err := repo.PruneHistory(t.Context(), upTo, limit)
+		require.NoError(t, err)
+
+		if done {
+			return
+		}
+	}
+}
+
+func legacyHistoryKeys(t *testing.T, repo *Repository) [][]byte {
+	t.Helper()
+
+	var keys [][]byte
+
+	err := repo.dbm.WithReadTx(t.Context(), func(ctx context.Context) error {
+		c := repo.dbm.GetQuerier(ctx).Bucket(bucketHistory).Cursor()
+		for k, _ := c.First(); k != nil; k, _ = c.Next() {
+			keys = append(keys, bytes.Clone(k))
+		}
+
+		return nil
+	})
+	require.NoError(t, err)
+
+	return keys
+}
+
+func putHistoryRow(t *testing.T, repo *Repository, key []byte) {
+	t.Helper()
+
+	err := repo.dbm.WithTx(t.Context(), func(ctx context.Context) error {
+		return repo.dbm.GetQuerier(ctx).Bucket(bucketHistory).Put(key, []byte("planted"))
+	})
+	require.NoError(t, err)
+}
+
+func sysRaw(t *testing.T, repo *Repository, name string) []byte {
+	t.Helper()
+
+	var v []byte
+
+	err := repo.dbm.WithReadTx(t.Context(), func(ctx context.Context) error {
+		v = bytes.Clone(repo.dbm.GetQuerier(ctx).Bucket(bucketSys).Get([]byte(name)))
+
+		return nil
+	})
+	require.NoError(t, err)
+
+	return v
+}
+
+func sysRevision(t *testing.T, repo *Repository, name string) int64 {
+	t.Helper()
+
+	return parseRevision(sysRaw(t, repo, name))
 }

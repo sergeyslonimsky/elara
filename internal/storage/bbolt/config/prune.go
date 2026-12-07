@@ -18,6 +18,9 @@ const (
 	// sysPruneHistoryCursorName holds the `history` key the scan of value-only
 	// rows last reached, while a scan is in progress.
 	sysPruneHistoryCursorName = "prune_history_cursor"
+	// sysPruneHistoryBoundName holds the revision the scan of value-only rows
+	// in progress prunes up to, or the last completed one pruned up to.
+	sysPruneHistoryBoundName = "prune_history_bound"
 )
 
 // AdvanceCompactRevision raises the compacted revision to rev and returns the
@@ -227,10 +230,26 @@ func pruneRecordsBefore(q bbolt.Querier, ref domain.KeyRef, rev domain.Revision)
 }
 
 // pruneLegacyHistory removes the value-only `history` rows at or below upTo,
-// examining at most limit rows, and reports whether the scan reached the end
-// of the bucket. The bucket is keyed by config rather than by revision, so the
-// scan resumes from a stored key and starts over on the next run.
+// examining at most limit rows, and reports whether nothing is left to remove
+// there. The bucket is keyed by config rather than by revision, so a scan
+// resumes from a stored key and covers the whole bucket.
+//
+// A whole scan is paid only when it can remove something: nothing writes the
+// bucket since the migration, so its rows end at the migration marker, and a
+// completed scan up to a bound leaves nothing at or below it. Once the window
+// passes the marker, one last scan empties the bucket and later passes skip it.
 func pruneLegacyHistory(q bbolt.Querier, upTo int64, limit int) (bool, error) {
+	upTo, scan, err := legacyScanBound(q.Bucket(bucketSys), upTo)
+	if err != nil || !scan {
+		return !scan, err
+	}
+
+	return scanLegacyHistory(q, upTo, limit)
+}
+
+// scanLegacyHistory continues the scan of value-only rows, removing those at
+// or below upTo, and reports whether it reached the end of the bucket.
+func scanLegacyHistory(q bbolt.Querier, upTo int64, limit int) (bool, error) {
 	sys := q.Bucket(bucketSys)
 	history := q.Bucket(bucketHistory)
 
@@ -269,6 +288,38 @@ func pruneLegacyHistory(q bbolt.Querier, upTo int64, limit int) (bool, error) {
 	}
 
 	return false, nil
+}
+
+// legacyScanBound returns the revision the scan of value-only rows prunes up
+// to on this pass, and false when no scan is needed: the last completed one
+// already reached every row at or below upTo. A scan in progress keeps the
+// bound it started with, so the bound recorded on completion holds for every
+// row it passed.
+func legacyScanBound(sys bbolt.Bucket, upTo int64) (int64, bool, error) {
+	if marker := sys.Get([]byte(sysKVRevisionsMigratedName)); marker != nil {
+		upTo = min(upTo, parseRevision(marker))
+	}
+
+	bound := parseRevision(sys.Get([]byte(sysPruneHistoryBoundName)))
+
+	if sys.Get([]byte(sysPruneHistoryCursorName)) != nil {
+		// A scan from before the bound was recorded finishes at upTo.
+		if bound > 0 {
+			upTo = bound
+		}
+
+		return upTo, true, nil
+	}
+
+	if bound >= upTo {
+		return upTo, false, nil
+	}
+
+	if err := sys.Put([]byte(sysPruneHistoryBoundName), revisionBytes(upTo)); err != nil {
+		return 0, false, fmt.Errorf("put history bound: %w", err)
+	}
+
+	return upTo, true, nil
 }
 
 // resumeAfter positions c on the first key after last, or on the first key
