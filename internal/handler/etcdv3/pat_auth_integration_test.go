@@ -11,8 +11,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	clientv3 "go.etcd.io/etcd/client/v3"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/usecase/token"
@@ -71,6 +75,22 @@ func mustLogin(t *testing.T, addr string, cred etcdCredential) *clientv3.Client 
 	require.NoError(t, err)
 
 	return cli
+}
+
+// rawRange reads key over a bare gRPC connection that sends secret as the
+// etcd `token` metadata on the call itself. Unlike clientv3 it never logs in
+// again, so the error is exactly what the server answers that one call.
+func rawRange(t *testing.T, addr, secret, key string) error {
+	t.Helper()
+
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	ctx := metadata.AppendToOutgoingContext(t.Context(), rpctypes.TokenFieldNameGRPC, secret)
+	_, err = etcdserverpb.NewKVClient(conn).Range(ctx, &etcdserverpb.RangeRequest{Key: []byte(key)})
+
+	return err
 }
 
 // watchErr opens a watch on key and returns the error of its first response:
@@ -392,6 +412,10 @@ func TestIntegration_EtcdPAT_Lifecycle(t *testing.T) {
 		change func(t *testing.T, s *itest.Suite, pat itest.IssuedPAT)
 		// errIs is what the logged-in PAT client gets on its next request.
 		errIs error
+		// rawErrIs is what one call carrying the PAT as its token gets. It
+		// pins the per-call answer: clientv3 logs in again after an invalid
+		// token, so errIs shows the re-login's result instead.
+		rawErrIs error
 		// loginErrIs is what a fresh PAT login gets; nil means it logs in.
 		loginErrIs error
 	}{
@@ -402,7 +426,8 @@ func TestIntegration_EtcdPAT_Lifecycle(t *testing.T) {
 
 				s.RemoveFromGroup(t, patOwnerEmail, patOwnerGroup)
 			},
-			errIs: rpctypes.ErrPermissionDenied,
+			errIs:    rpctypes.ErrPermissionDenied,
+			rawErrIs: rpctypes.ErrGRPCPermissionDenied,
 		},
 		{
 			name: "pat revoked by its owner",
@@ -412,6 +437,7 @@ func TestIntegration_EtcdPAT_Lifecycle(t *testing.T) {
 				require.NoError(t, s.Services.PAT.RevokeMine(t.Context(), s.UserInfo(t, patOwnerEmail), pat.ID))
 			},
 			errIs:      rpctypes.ErrAuthFailed,
+			rawErrIs:   rpctypes.ErrGRPCInvalidAuthToken,
 			loginErrIs: rpctypes.ErrAuthFailed,
 		},
 		{
@@ -428,6 +454,7 @@ func TestIntegration_EtcdPAT_Lifecycle(t *testing.T) {
 				require.NoError(t, err)
 			},
 			errIs:      rpctypes.ErrAuthFailed,
+			rawErrIs:   rpctypes.ErrGRPCInvalidAuthToken,
 			loginErrIs: rpctypes.ErrAuthFailed,
 		},
 		{
@@ -445,6 +472,7 @@ func TestIntegration_EtcdPAT_Lifecycle(t *testing.T) {
 				require.NoError(t, s.Adapters.AuthUsers.Update(t.Context(), owner))
 			},
 			errIs:      rpctypes.ErrAuthFailed,
+			rawErrIs:   rpctypes.ErrGRPCInvalidAuthToken,
 			loginErrIs: rpctypes.ErrAuthFailed,
 		},
 	}
@@ -464,8 +492,11 @@ func TestIntegration_EtcdPAT_Lifecycle(t *testing.T) {
 
 			_, err := patCli.Get(t.Context(), "/prod/api.json")
 			require.NoError(t, err)
+			require.NoError(t, rawRange(t, addr, pat.Secret, "/prod/api.json"))
 
 			tt.change(t, s, pat)
+
+			require.ErrorIs(t, rawRange(t, addr, pat.Secret, "/prod/api.json"), tt.rawErrIs)
 
 			_, err = patCli.Get(t.Context(), "/prod/api.json")
 			require.ErrorIs(t, err, tt.errIs)
@@ -575,6 +606,45 @@ func TestIntegration_EtcdPAT_Login(t *testing.T) {
 			require.NoError(t, err)
 
 			_, err = cli.Put(t.Context(), "/prod/login.json", `{"ok":true}`)
+			require.NoError(t, err)
+		})
+	}
+}
+
+// TestIntegration_EtcdPAT_DisabledByConfig boots the etcd port from a
+// configuration in which users cannot issue PATs although client auth is on.
+// A PAT issued earlier is then refused at Login and on every call, while a
+// service token keeps working.
+func TestIntegration_EtcdPAT_DisabledByConfig(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		uiEnabled bool
+		uiType    domain.AuthType
+	}{
+		{name: "ui auth type none", uiEnabled: true, uiType: domain.AuthTypeNone},
+		{name: "ui auth disabled", uiEnabled: false, uiType: domain.AuthTypeBasicAuth},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := itest.New(t)
+			seedPATOwner(t, s, itest.NamespacePerms(patOwnerGroup, readWrite, "prod"))
+			secret := s.IssuePAT(t, patOwnerEmail, domain.PATScope{}).Secret
+			tokenUser, tokenRaw := seedIssuedToken(t, s, patOwnerEmail)
+
+			addr := s.StartEtcdWithUIAuth(t, tt.uiEnabled, tt.uiType)
+
+			_, err := loginClient(t, addr, etcdCredential{user: patOwnerEmail, password: secret})
+			require.ErrorIs(t, err, rpctypes.ErrAuthFailed)
+
+			require.ErrorIs(t, rawRange(t, addr, secret, "/prod/api.json"), rpctypes.ErrGRPCInvalidAuthToken)
+
+			tokenCli := mustLogin(t, addr, etcdCredential{user: tokenUser, password: tokenRaw})
+			_, err = tokenCli.Get(t.Context(), "/prod/api.json")
 			require.NoError(t, err)
 		})
 	}
