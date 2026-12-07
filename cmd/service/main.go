@@ -264,14 +264,16 @@ func bootstrap(ctx context.Context, svc *service.Managers, cfg config.Config) er
 // them, and repairs them after a rollback to a release without them wrote to
 // the store. Both are idempotent, and cheap when there is nothing to do.
 func upgradeRevisionRecords(ctx context.Context, svc *service.Managers) error {
-	seeded, err := svc.Adapters.ConfigRepo.MigrateRevisionRecords(ctx)
+	migration, err := svc.Adapters.ConfigRepo.MigrateRevisionRecords(ctx)
 	if err != nil {
 		return fmt.Errorf("migrate revision records: %w", err)
 	}
 
-	if seeded > 0 {
-		slog.InfoContext(ctx, "seeded revision records from current state", "keys", seeded)
+	if migration.Seeded > 0 {
+		slog.InfoContext(ctx, "seeded revision records from current state", "keys", migration.Seeded)
 	}
+
+	unrecorded := migration.Unrecorded
 
 	repair, err := svc.Adapters.ConfigRepo.ReconcileRevisionRecords(ctx)
 	if err != nil {
@@ -279,12 +281,21 @@ func upgradeRevisionRecords(ctx context.Context, svc *service.Managers) error {
 	}
 
 	if repair.LegacyChanges > 0 {
+		unrecorded = repair.Unrecorded
+
 		slog.WarnContext(ctx, "repaired revision records after an older release wrote to the store; "+
 			"history before the compacted revision is gone",
 			"changes", repair.LegacyChanges,
 			"reseeded", repair.Reseeded,
 			"tombstoned", repair.Tombstoned,
 			"compacted_revision", repair.Compacted,
+		)
+	}
+
+	if unrecorded > 0 {
+		slog.WarnContext(ctx, "some keys are too long to keep revision records: "+
+			"reads at past revisions answer them from a snapshot, and puts to them are refused until they are deleted",
+			"keys", unrecorded,
 		)
 	}
 
