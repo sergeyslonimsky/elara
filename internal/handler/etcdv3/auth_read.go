@@ -27,16 +27,15 @@ type authView interface {
 }
 
 // WithAuthView serves the read-only user and role RPCs from view, each
-// authorized by authz first. Without it — or with a nil view or authz — they
-// stay Unimplemented, never served unauthorized.
-func WithAuthView(view authView, authz Authorizer) AuthServerOption {
+// authorized by the server's Authorizer first. Without it — or with a nil
+// view — they stay Unimplemented.
+func WithAuthView(view authView) AuthServerOption {
 	return func(s *AuthServer) {
-		if view == nil || authz == nil {
+		if view == nil {
 			return
 		}
 
 		s.view = view
-		s.authz = authz
 	}
 }
 

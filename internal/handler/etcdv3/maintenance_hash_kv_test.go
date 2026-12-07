@@ -20,18 +20,6 @@ import (
 	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
 )
 
-func TestMaintenanceServer_HashKVWithoutHasher(t *testing.T) {
-	t.Parallel()
-
-	authz := &recordingAuthz{}
-	s := etcdv3.NewMaintenanceServer(fakeRevisionRepo{rev: 1}, authz)
-
-	_, err := s.HashKV(seamCtx(t), &etcdserverpb.HashKVRequest{})
-
-	assert.Equal(t, codes.Unimplemented, status.Code(err))
-	assert.Empty(t, authz.snapshot(), "an unserved RPC asks nothing")
-}
-
 func TestMaintenanceServer_HashKV(t *testing.T) {
 	t.Parallel()
 
@@ -107,7 +95,7 @@ func TestMaintenanceServer_HashKV(t *testing.T) {
 			tt.mockFunc(hasher)
 
 			authz := &recordingAuthz{err: tt.authzErr}
-			s := etcdv3.NewMaintenanceServer(fakeRevisionRepo{rev: 1}, authz, etcdv3.WithHashKV(hasher))
+			s := etcdv3.NewMaintenanceServer(fakeRevisionRepo{rev: 1}, hasher, authz)
 
 			got, err := s.HashKV(seamCtx(t), &etcdserverpb.HashKVRequest{Revision: tt.revision})
 

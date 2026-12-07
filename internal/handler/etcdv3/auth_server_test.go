@@ -43,7 +43,7 @@ func TestAuthServer_Authenticate(t *testing.T) {
 					Authenticate(gomock.Any(), username, password).
 					Return(&domain.Token{ID: "t1", Username: username}, nil)
 
-				return etcdv3.NewAuthServer(tokens, true)
+				return etcdv3.NewAuthServer(tokens, nil, true)
 			},
 			want: password,
 		},
@@ -51,7 +51,7 @@ func TestAuthServer_Authenticate(t *testing.T) {
 			name: "auth disabled",
 			req:  &etcdserverpb.AuthenticateRequest{Name: username, Password: password},
 			mockFunc: func(_ *gomock.Controller) *etcdv3.AuthServer {
-				return etcdv3.NewAuthServer(nil, false)
+				return etcdv3.NewAuthServer(nil, nil, false)
 			},
 			errIs: rpctypes.ErrGRPCAuthNotEnabled,
 		},
@@ -59,7 +59,7 @@ func TestAuthServer_Authenticate(t *testing.T) {
 			name: "empty user name",
 			req:  &etcdserverpb.AuthenticateRequest{Password: password},
 			mockFunc: func(_ *gomock.Controller) *etcdv3.AuthServer {
-				return etcdv3.NewAuthServer(nil, true)
+				return etcdv3.NewAuthServer(nil, nil, true)
 			},
 			errIs: rpctypes.ErrGRPCUserEmpty,
 		},
@@ -72,7 +72,7 @@ func TestAuthServer_Authenticate(t *testing.T) {
 					Authenticate(gomock.Any(), username, "elara_wrong").
 					Return(nil, fmt.Errorf("token t1: secret mismatch: %w", domain.ErrInvalidCredential))
 
-				return etcdv3.NewAuthServer(tokens, true)
+				return etcdv3.NewAuthServer(tokens, nil, true)
 			},
 			errIs: rpctypes.ErrGRPCAuthFailed,
 		},
@@ -85,7 +85,7 @@ func TestAuthServer_Authenticate(t *testing.T) {
 					Authenticate(gomock.Any(), username, password).
 					Return(nil, errors.New("db down"))
 
-				return etcdv3.NewAuthServer(tokens, true)
+				return etcdv3.NewAuthServer(tokens, nil, true)
 			},
 			wantCode: codes.Internal,
 		},

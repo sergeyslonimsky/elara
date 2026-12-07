@@ -58,35 +58,17 @@ func TestAuthServer_ReadRPCsWithoutView(t *testing.T) {
 		{name: "RoleGet", call: roleGet("devs")},
 	}
 
-	// A view the RPCs must never reach: it has no expectations, so any call
-	// fails the test.
-	view := func(t *testing.T) *etcdv3_mock.MockauthView {
-		t.Helper()
-
-		return etcdv3_mock.NewMockauthView(gomock.NewController(t))
-	}
-
 	options := []struct {
 		name string
-		opts func(t *testing.T) []etcdv3.AuthServerOption
+		opts []etcdv3.AuthServerOption
 	}{
 		{
 			name: "no auth view",
-			opts: func(*testing.T) []etcdv3.AuthServerOption { return nil },
+			opts: nil,
 		},
 		{
 			name: "nil view",
-			opts: func(*testing.T) []etcdv3.AuthServerOption {
-				return []etcdv3.AuthServerOption{etcdv3.WithAuthView(nil, &recordingAuthz{})}
-			},
-		},
-		{
-			name: "nil authorizer",
-			opts: func(t *testing.T) []etcdv3.AuthServerOption {
-				t.Helper()
-
-				return []etcdv3.AuthServerOption{etcdv3.WithAuthView(view(t), nil)}
-			},
+			opts: []etcdv3.AuthServerOption{etcdv3.WithAuthView(nil)},
 		},
 	}
 
@@ -95,11 +77,13 @@ func TestAuthServer_ReadRPCsWithoutView(t *testing.T) {
 			t.Run(opt.name+"/"+rpc.name, func(t *testing.T) {
 				t.Parallel()
 
-				s := etcdv3.NewAuthServer(nil, true, opt.opts(t)...)
+				authz := &recordingAuthz{}
+				s := etcdv3.NewAuthServer(nil, authz, true, opt.opts...)
 
 				_, err := rpc.call(seamCtx(t), s)
 
 				assert.Equal(t, codes.Unimplemented, status.Code(err))
+				assert.Empty(t, authz.snapshot(), "an unserved RPC asks nothing")
 			})
 		}
 	}
@@ -301,7 +285,7 @@ func TestAuthServer_ReadRPCs(t *testing.T) {
 			tt.mockFunc(view)
 
 			authz := &recordingAuthz{err: tt.authzErr}
-			s := etcdv3.NewAuthServer(nil, true, etcdv3.WithAuthView(view, authz))
+			s := etcdv3.NewAuthServer(nil, authz, true, etcdv3.WithAuthView(view))
 
 			got, err := tt.call(seamCtx(t), s)
 

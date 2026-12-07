@@ -57,7 +57,7 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 				ctx = withPeer(ctx)
 				d.pats.EXPECT().Login(ctx, email, patSecret, "10.0.0.5").Return(nil)
 
-				return etcdv3.NewAuthServer(d.tokens, true, etcdv3.WithPATLogin(d.pats)), ctx
+				return etcdv3.NewAuthServer(d.tokens, nil, true, etcdv3.WithPATLogin(d.pats)), ctx
 			},
 			want: patSecret,
 		},
@@ -67,7 +67,7 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 			mockFunc: func(ctx context.Context, d deps) (*etcdv3.AuthServer, context.Context) {
 				d.pats.EXPECT().Login(ctx, email, patSecret, "").Return(nil)
 
-				return etcdv3.NewAuthServer(d.tokens, true, etcdv3.WithPATLogin(d.pats)), ctx
+				return etcdv3.NewAuthServer(d.tokens, nil, true, etcdv3.WithPATLogin(d.pats)), ctx
 			},
 			want: patSecret,
 		},
@@ -79,7 +79,7 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 					Authenticate(ctx, email, "elara_secret").
 					Return(&domain.Token{ID: "t1", Username: email}, nil)
 
-				return etcdv3.NewAuthServer(d.tokens, true, etcdv3.WithPATLogin(d.pats)), ctx
+				return etcdv3.NewAuthServer(d.tokens, nil, true, etcdv3.WithPATLogin(d.pats)), ctx
 			},
 			want: "elara_secret",
 		},
@@ -87,7 +87,7 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 			name: "pat secret without pat login fails without asking the tokens",
 			req:  &etcdserverpb.AuthenticateRequest{Name: email, Password: patSecret},
 			mockFunc: func(ctx context.Context, d deps) (*etcdv3.AuthServer, context.Context) {
-				return etcdv3.NewAuthServer(d.tokens, true), ctx
+				return etcdv3.NewAuthServer(d.tokens, nil, true), ctx
 			},
 			errIs: rpctypes.ErrGRPCAuthFailed,
 		},
@@ -99,7 +99,7 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 					Login(ctx, "bob@example.com", patSecret, "").
 					Return(fmt.Errorf("login: pat p1: user name is not the owner's email: %w", domain.ErrInvalidCredential))
 
-				return etcdv3.NewAuthServer(d.tokens, true, etcdv3.WithPATLogin(d.pats)), ctx
+				return etcdv3.NewAuthServer(d.tokens, nil, true, etcdv3.WithPATLogin(d.pats)), ctx
 			},
 			errIs: rpctypes.ErrGRPCAuthFailed,
 		},
@@ -109,7 +109,7 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 			mockFunc: func(ctx context.Context, d deps) (*etcdv3.AuthServer, context.Context) {
 				d.pats.EXPECT().Login(ctx, email, patSecret, "").Return(errors.New("db down"))
 
-				return etcdv3.NewAuthServer(d.tokens, true, etcdv3.WithPATLogin(d.pats)), ctx
+				return etcdv3.NewAuthServer(d.tokens, nil, true, etcdv3.WithPATLogin(d.pats)), ctx
 			},
 			wantCode: codes.Internal,
 		},
@@ -117,7 +117,7 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 			name: "pat secret with auth disabled is not enabled",
 			req:  &etcdserverpb.AuthenticateRequest{Name: email, Password: patSecret},
 			mockFunc: func(ctx context.Context, d deps) (*etcdv3.AuthServer, context.Context) {
-				return etcdv3.NewAuthServer(d.tokens, false, etcdv3.WithPATLogin(d.pats)), ctx
+				return etcdv3.NewAuthServer(d.tokens, nil, false, etcdv3.WithPATLogin(d.pats)), ctx
 			},
 			errIs: rpctypes.ErrGRPCAuthNotEnabled,
 		},

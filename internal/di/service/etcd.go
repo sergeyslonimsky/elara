@@ -62,7 +62,7 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth) *Etc
 		authz = etcdauthz.New(tokenscope.New(), patscope.New(services.PATPermissions))
 	}
 
-	authOpts := []etcdv3.AuthServerOption{etcdv3.WithAuthView(services.EtcdAuth, authz)}
+	authOpts := []etcdv3.AuthServerOption{etcdv3.WithAuthView(services.EtcdAuth)}
 	if auth.PATs {
 		authOpts = append(authOpts, etcdv3.WithPATLogin(services.PAT))
 	}
@@ -74,10 +74,10 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth) *Etc
 		WithTracker(adapters.ClientRegistry, grpctransport.ConnIDFromContext)
 
 	return &EtcdHandlers{
-		Auth:        etcdv3.NewAuthServer(services.Token, auth.Enabled, authOpts...),
+		Auth:        etcdv3.NewAuthServer(services.Token, authz, auth.Enabled, authOpts...),
 		KV:          etcdv3.NewKVServer(services.Config, authz),
 		Watch:       watchServer,
-		Maintenance: etcdv3.NewMaintenanceServer(adapters.ConfigRepo, authz, etcdv3.WithHashKV(services.Config)),
+		Maintenance: etcdv3.NewMaintenanceServer(adapters.ConfigRepo, services.Config, authz),
 		Cluster:     etcdv3.NewClusterServer(adapters.ConfigRepo, authz),
 		Lease:       etcdv3.NewLeaseServer(services.Lease, adapters.ConfigRepo, authz),
 	}

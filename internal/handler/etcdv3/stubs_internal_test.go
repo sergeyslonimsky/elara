@@ -23,7 +23,7 @@ func TestMaintenance_Status(t *testing.T) {
 	t.Parallel()
 
 	r := &stubRepo{rev: 42}
-	m := NewMaintenanceServer(r, prodAuthz())
+	m := NewMaintenanceServer(r, nil, prodAuthz())
 
 	resp, err := m.Status(authDisabledCtx(t), &etcdserverpb.StatusRequest{})
 	require.NoError(t, err)
@@ -39,7 +39,7 @@ func TestMaintenance_Status(t *testing.T) {
 func TestMaintenance_Alarm_ReturnsEmpty(t *testing.T) {
 	t.Parallel()
 
-	m := NewMaintenanceServer(&stubRepo{rev: 7}, prodAuthz())
+	m := NewMaintenanceServer(&stubRepo{rev: 7}, nil, prodAuthz())
 
 	resp, err := m.Alarm(authDisabledCtx(t), &etcdserverpb.AlarmRequest{})
 	require.NoError(t, err)
