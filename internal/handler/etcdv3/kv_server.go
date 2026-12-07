@@ -80,6 +80,10 @@ func (s *KVServer) Range(
 
 	kvs, currentRev, more, err := s.usecase.RangeQuery(ctx, kr, rangeOpts(req))
 	if err != nil {
+		if revErr := revisionError(err); revErr != nil {
+			return nil, revErr
+		}
+
 		return nil, status.Errorf(codes.Internal, "range query: %v", err)
 	}
 
@@ -396,6 +400,12 @@ func newHeader(rev int64) *etcdserverpb.ResponseHeader {
 // domain error introduced on this path needs its own case here; the two
 // classifiers are not unified.
 func toKVStatus(err error, op, path string) error {
+	// A Txn fails as a whole when one of its ranges asks for a revision the
+	// store cannot answer.
+	if revErr := revisionError(err); revErr != nil {
+		return revErr
+	}
+
 	if errors.Is(err, domain.ErrLocked) {
 		return status.Errorf(codes.FailedPrecondition, "%s: config %q is locked", op, path)
 	}

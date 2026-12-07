@@ -2,11 +2,14 @@ package etcdv3
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
 // clientv3 turns a server error into its typed error (rpctypes.ErrPermissionDenied,
@@ -32,4 +35,17 @@ func invalidKey(key []byte) error {
 	}
 
 	return status.Errorf(codes.InvalidArgument, "invalid key encoding: %q", string(key))
+}
+
+// revisionError returns etcd's canonical error for a read at a revision the
+// store cannot answer, or nil when err is not one.
+func revisionError(err error) error {
+	switch {
+	case errors.Is(err, domain.ErrFutureRevision):
+		return rpctypes.ErrGRPCFutureRev
+	case errors.Is(err, domain.ErrRevisionUnavailable):
+		return rpctypes.ErrGRPCCompacted
+	default:
+		return nil
+	}
 }
