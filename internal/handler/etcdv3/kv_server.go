@@ -46,6 +46,9 @@ type KVUsecase interface {
 	// Txn evaluates the guard and runs one branch atomically, publishing watch
 	// events only after the commit.
 	Txn(ctx context.Context, in configuc.KVTxnInput) (configuc.KVTxnResult, error)
+	// Compact validates a compaction request against the revision bounds and
+	// returns the current revision. It never deletes history.
+	Compact(ctx context.Context, revision int64) (int64, error)
 }
 
 // KVServer implements etcdserverpb.KVServer backed by usecase/config.
@@ -203,18 +206,26 @@ func (s *KVServer) DeleteRange(
 	return buildDeleteRangeResponse(newRev, deleted, req.GetPrevKv()), nil
 }
 
+// Compact answers etcd's errors for a revision above the current one or at or
+// below the compacted one, and succeeds otherwise without deleting anything:
+// history is bounded by the server's retention window only (see
+// usecase/config.Service.Compact). Physical changes nothing — there is no
+// deletion to wait for — so it gets the same answer.
 func (s *KVServer) Compact(
 	ctx context.Context,
-	_ *etcdserverpb.CompactionRequest,
+	req *etcdserverpb.CompactionRequest,
 ) (*etcdserverpb.CompactionResponse, error) {
 	if err := authorizeOperation(ctx, s.authz, domain.EtcdOpCompact); err != nil {
 		return nil, err
 	}
 
-	// No-op — we don't truncate history.
-	rev, err := s.usecase.CurrentRevisionValue(ctx)
+	rev, err := s.usecase.Compact(ctx, req.GetRevision())
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "get revision: %v", err)
+		if rerr := revisionError(err); rerr != nil {
+			return nil, rerr
+		}
+
+		return nil, status.Errorf(codes.Internal, "compact: %v", err)
 	}
 
 	return &etcdserverpb.CompactionResponse{Header: newHeader(rev)}, nil

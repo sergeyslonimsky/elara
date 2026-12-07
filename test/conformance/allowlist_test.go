@@ -47,8 +47,8 @@ const (
 	reasonAuthAPI = "etcd's Auth management API is not applicable: Elara has its own auth model " +
 		"(tokens, PATs, groups-only RBAC) and serves only Authenticate and the read-only " +
 		"UserList/UserGet/RoleList/RoleGet; AuthStatus and the rest stay Unimplemented"
-	reasonCompact = "Compact is a no-op: Elara keeps its full revision history, so reads " +
-		"and watches at a 'compacted' revision still succeed"
+	reasonCompact = "after Compact(R) reads below R still succeed until server retention passes R " +
+		"(client Compact never deletes), and compacting at R again succeeds"
 	reasonSynthetic = "Maintenance Status / Cluster MemberList are synthetic: a single-node " +
 		"server without raft reports a fixed version, no db size and no peer URLs"
 	reasonNamespace = "keys must name a namespace (/{ns}/{path}): a key without a leading " +
@@ -112,7 +112,7 @@ var allowlist = func() map[string]expectedDiff {
 	groups := []map[string]expectedDiff{
 		// --- Deliberate differences ----------------------------------------
 		entries(deliberate, reasonAuthAPI, "auth_api/auth_status"),
-		entries(deliberate, reasonCompact,
+		entries(deliberate, reasonCompact, "compact/compact_again",
 			"compact/get_compacted_rev", "compact/get_compacted_rev.count", "compact/get_compacted_rev.revs",
 			"compact/watch_from_compacted_rev_events", "compact/watch_from_compacted_rev_events.revs"),
 		entries(deliberate, reasonSynthetic, "maintenance/status", "maintenance/member_list"),

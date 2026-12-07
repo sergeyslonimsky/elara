@@ -3,6 +3,7 @@ package etcdv3_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -47,10 +48,28 @@ type fakeKVUsecase struct {
 	txnCalls  []configuc.KVTxnInput
 	txnResult configuc.KVTxnResult
 	txnErr    error
+
+	// Compact recorder/replayer: the revisions asked for, and the error to
+	// answer with (nil answers rev).
+	compactCalls []int64
+	compactErr   error
 }
 
 func newFakeKVUsecase() *fakeKVUsecase {
 	return &fakeKVUsecase{pairs: make(map[string]*domain.KVPair)}
+}
+
+func (f *fakeKVUsecase) Compact(_ context.Context, revision int64) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.compactCalls = append(f.compactCalls, revision)
+
+	if f.compactErr != nil {
+		return 0, f.compactErr
+	}
+
+	return f.rev, nil
 }
 
 func (f *fakeKVUsecase) CurrentRevisionValue(_ context.Context) (int64, error) {
@@ -602,28 +621,74 @@ func TestKVServer_Range_CurrentRevError(t *testing.T) {
 	assert.Equal(t, codes.Internal, status.Code(err))
 }
 
-func TestKVServer_Compact_IsNoOp(t *testing.T) {
+func TestKVServer_Compact(t *testing.T) {
 	t.Parallel()
 
-	uc := newFakeKVUsecase()
-	uc.rev = 42
-	s := etcdv3.NewKVServer(uc, testAuthz())
+	tests := []struct {
+		name       string
+		physical   bool
+		compactErr error
+		errIs      error
+		errCode    codes.Code
+		wantErr    string
+		want       int64
+	}{
+		{name: "valid revision answers the current revision", want: 42},
+		{name: "physical gets the same answer", physical: true, want: 42},
+		{
+			name:       "future revision maps to etcd's future-revision error",
+			compactErr: fmt.Errorf("compact at 50, current 42: %w", domain.ErrFutureRevision),
+			errIs:      rpctypes.ErrGRPCFutureRev,
+		},
+		{
+			name:       "compacted revision maps to etcd's compacted error",
+			compactErr: fmt.Errorf("compact at 10, compacted 20: %w", domain.ErrRevisionUnavailable),
+			errIs:      rpctypes.ErrGRPCCompacted,
+		},
+		{
+			name:       "compacted revision with physical maps the same way",
+			physical:   true,
+			compactErr: fmt.Errorf("compact at 10, compacted 20: %w", domain.ErrRevisionUnavailable),
+			errIs:      rpctypes.ErrGRPCCompacted,
+		},
+		{
+			name:       "any other error is internal",
+			compactErr: errors.New("bounds unavailable"),
+			errCode:    codes.Internal,
+			wantErr:    "compact: bounds unavailable",
+		},
+	}
 
-	resp, err := s.Compact(t.Context(), &etcdserverpb.CompactionRequest{Revision: 10})
-	require.NoError(t, err)
-	assert.Equal(t, int64(42), resp.GetHeader().GetRevision())
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-func TestKVServer_Compact_CurrentRevError(t *testing.T) {
-	t.Parallel()
+			uc := newFakeKVUsecase()
+			uc.rev = 42
+			uc.compactErr = tt.compactErr
+			s := etcdv3.NewKVServer(uc, testAuthz())
 
-	uc := newFakeKVUsecase()
-	uc.currentErr = errors.New("boom")
-	s := etcdv3.NewKVServer(uc, testAuthz())
+			resp, err := s.Compact(t.Context(), &etcdserverpb.CompactionRequest{Revision: 10, Physical: tt.physical})
 
-	_, err := s.Compact(t.Context(), &etcdserverpb.CompactionRequest{})
-	require.Error(t, err)
-	assert.Equal(t, codes.Internal, status.Code(err))
+			assert.Equal(t, []int64{10}, uc.compactCalls, "the requested revision reaches the usecase")
+
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
+
+				return
+			}
+
+			if tt.wantErr != "" {
+				assert.Equal(t, tt.errCode, status.Code(err))
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, resp.GetHeader().GetRevision())
+		})
+	}
 }
 
 // -----------------------------------------------------------------------------
