@@ -98,14 +98,31 @@ func initAuthHandlers(handlers *V2Handlers, s *Services, cfg config.Config) {
 		handlers.Tokens = tokenhandler.New(s.Authz, s.Token)
 	}
 
+	var capabilityOpts []capabilitieshandler.Option
+
 	// A PAT belongs to a user and is used on the etcd port, so it needs both
 	// real UI auth (there are users; passthrough has none) and etcd client
-	// auth (it can be presented).
-	if cfg.Client.Auth.Enabled && cfg.UI.Auth.Enabled && cfg.UI.Auth.Type != domain.AuthTypeNone {
+	// auth (it can be presented). Capabilities report the same decision, so
+	// the UI never re-derives it.
+	if patsEnabled(cfg) {
 		handlers.PATs = pathandler.New(s.Authz, s.PAT)
+		capabilityOpts = append(capabilityOpts, capabilitieshandler.WithPATs(capabilitieshandler.PATCapability{
+			DefaultTTL: cfg.Client.Auth.PAT.DefaultTTL,
+			MaxTTL:     cfg.Client.Auth.PAT.MaxTTL,
+		}))
 	}
 
-	handlers.Capabilities = capabilitieshandler.New(cfg.Client.Auth.Enabled, cfg.UI.Auth.Enabled, cfg.Demo.Enabled)
+	handlers.Capabilities = capabilitieshandler.New(
+		cfg.Client.Auth.Enabled,
+		cfg.UI.Auth.Enabled,
+		cfg.Demo.Enabled,
+		capabilityOpts...,
+	)
+}
+
+// patsEnabled reports whether users can issue personal access tokens.
+func patsEnabled(cfg config.Config) bool {
+	return cfg.Client.Auth.Enabled && cfg.UI.Auth.Enabled && cfg.UI.Auth.Type != domain.AuthTypeNone
 }
 
 func initIAMHandlers(handlers *V2Handlers, s *Services, cfg config.Config) {

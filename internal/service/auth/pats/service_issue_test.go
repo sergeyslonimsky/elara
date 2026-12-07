@@ -61,7 +61,9 @@ func TestService_Issue(t *testing.T) {
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	inOneHour := now.Add(time.Hour)
 	atMax := now.Add(testLimits.MaxTTL)
-	overMax := now.Add(testLimits.MaxTTL + time.Nanosecond)
+	// The service tolerates one minute of client clock skew above MaxTTL.
+	atMaxWithSkew := now.Add(testLimits.MaxTTL + time.Minute)
+	overMax := now.Add(testLimits.MaxTTL + time.Minute + time.Nanosecond)
 	past := now.Add(-time.Second)
 
 	errDB := errors.New("db down")
@@ -126,7 +128,17 @@ func TestService_Issue(t *testing.T) {
 			want: domain.PAT{UserID: "u1", Name: "n", CreatedAt: now, ExpiresAt: atMax},
 		},
 		{
-			name:   "expiry beyond the max is a validation error",
+			name:   "expiry at the max plus the clock-skew allowance is allowed",
+			params: pats.IssueParams{UserID: "u1", Name: "n", ExpiresAt: &atMaxWithSkew},
+			mockFunc: func(m mocks) {
+				m.clock.EXPECT().Now().Return(now)
+				m.repo.EXPECT().Create(gomock.Any(), gomock.AssignableToTypeOf(&domain.PAT{})).Return(nil)
+				m.events.EXPECT().Append(gomock.Any(), gomock.AssignableToTypeOf(&domain.PATEvent{})).Return(nil)
+			},
+			want: domain.PAT{UserID: "u1", Name: "n", CreatedAt: now, ExpiresAt: atMaxWithSkew},
+		},
+		{
+			name:   "expiry beyond the max plus the skew allowance is a validation error",
 			params: pats.IssueParams{UserID: "u1", Name: "n", ExpiresAt: &overMax},
 			mockFunc: func(m mocks) {
 				m.clock.EXPECT().Now().Return(now)

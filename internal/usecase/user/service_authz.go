@@ -7,12 +7,12 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
-// authorizeUserWrite is the authorization shared by ResetPassword, Delete
+// authorizeManageUser is the authorization shared by ResetPassword, Delete
 // and the status transitions: authz.Scope.RequireManageUser — scope (User:
 // Write * or Group:Write on one of target's groups) plus anti-escalation, so
 // a password reset cannot enable impersonation that elevates the actor
 // beyond their own boundary.
-func (s *Service) authorizeUserWrite(
+func (s *Service) authorizeManageUser(
 	ctx context.Context,
 	actor domain.AuthInfo,
 	targetID string,

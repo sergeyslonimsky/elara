@@ -53,10 +53,6 @@ type Services struct {
 	// their TTL.
 	LeaseExpirer *leaseuc.Expirer
 
-	// PATs is the personal access token lifecycle service. The etcd port
-	// authenticates PATs through it.
-	PATs *pats.Service
-
 	// Authz is the shared per-RPC authorization gate used by v2 handlers.
 	// It is exposed on Services so V2Handlers wiring can pass it into each
 	// handler that needs Require(...).
@@ -127,8 +123,7 @@ func NewServices(
 		),
 		Group:  groupuc.New(a.StorageManager, a.AuthGroups, pdp, pap, scope),
 		Token:  tokenuc.New(a.StorageManager, pdp, a.AuthTokens),
-		PAT:    patuc.New(a.StorageManager, patSvc, scope),
-		PATs:   patSvc,
+		PAT:    patuc.New(a.StorageManager, patSvc, a.AuthUsers, scope),
 		Filter: filteruc.New(pdp, a.NamespaceRepo, a.AuthGroups, a.AuthUsers),
 
 		Authz:          authzSvc,

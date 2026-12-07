@@ -26,10 +26,10 @@ func TestService_ListMine(t *testing.T) {
 			name:  "lists the caller's own pats",
 			actor: owner,
 			mockFunc: func(m mocks) {
-				m.pats.EXPECT().ListByUser(gomock.Any(), "owner").
-					Return([]*domain.PAT{{ID: "p2", UserID: "owner"}, {ID: "p1", UserID: "owner"}}, nil)
+				m.pats.EXPECT().ListByUser(gomock.Any(), ownerID).
+					Return([]*domain.PAT{{ID: "p2", UserID: ownerID}, {ID: "p1", UserID: ownerID}}, nil)
 			},
-			want: []*domain.PAT{{ID: "p2", UserID: "owner"}, {ID: "p1", UserID: "owner"}},
+			want: []*domain.PAT{{ID: "p2", UserID: ownerID}, {ID: "p1", UserID: ownerID}},
 		},
 		{
 			name:     "unauthenticated",
@@ -41,7 +41,7 @@ func TestService_ListMine(t *testing.T) {
 			name:  "service failure",
 			actor: owner,
 			mockFunc: func(m mocks) {
-				m.pats.EXPECT().ListByUser(gomock.Any(), "owner").Return(nil, errors.New("db down"))
+				m.pats.EXPECT().ListByUser(gomock.Any(), ownerID).Return(nil, errors.New("db down"))
 			},
 			wantErr: "list own pats: db down",
 		},
@@ -89,66 +89,84 @@ func TestService_ListForUser(t *testing.T) {
 		{
 			name:   "owner lists own pats without a scope check",
 			actor:  owner,
-			userID: "owner",
+			userID: ownerID,
 			mockFunc: func(m mocks) {
-				m.pats.EXPECT().ListByUser(gomock.Any(), "owner").Return([]*domain.PAT{{ID: "p1"}}, nil)
+				m.passTx(1)
+				m.pats.EXPECT().ListByUser(gomock.Any(), ownerID).Return([]*domain.PAT{{ID: "p1"}}, nil)
 			},
 			want: []*domain.PAT{{ID: "p1"}},
 		},
 		{
 			name:   "admin with manage-user rights lists another user's pats",
 			actor:  admin,
-			userID: "owner",
+			userID: ownerID,
 			mockFunc: func(m mocks) {
-				m.scope.EXPECT().RequireManageUser(gomock.Any(), "admin", "owner").Return(nil)
-				m.pats.EXPECT().ListByUser(gomock.Any(), "owner").Return([]*domain.PAT{{ID: "p1"}}, nil)
+				m.passTx(1)
+				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).Return(nil)
+				m.pats.EXPECT().ListByUser(gomock.Any(), ownerID).Return([]*domain.PAT{{ID: "p1"}}, nil)
 			},
 			want: []*domain.PAT{{ID: "p1"}},
 		},
 		{
 			name:   "actor without rights is denied",
 			actor:  admin,
-			userID: "owner",
+			userID: ownerID,
 			mockFunc: func(m mocks) {
-				m.scope.EXPECT().RequireManageUser(gomock.Any(), "admin", "owner").Return(domain.ErrForbidden)
+				m.passTx(1)
+				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).Return(domain.ErrForbidden)
 			},
 			errIs:   domain.ErrForbidden,
-			wantErr: "manage user pats: forbidden",
+			wantErr: "list user pats: manage user pats: forbidden",
 		},
 		{
 			name:   "anti-escalation denies",
 			actor:  admin,
-			userID: "owner",
+			userID: ownerID,
 			mockFunc: func(m mocks) {
-				m.scope.EXPECT().RequireManageUser(gomock.Any(), "admin", "owner").
+				m.passTx(1)
+				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).
 					Return(domain.ErrPermissionEscalation)
 			},
 			errIs:   domain.ErrPermissionEscalation,
-			wantErr: "manage user pats: permission escalation",
+			wantErr: "list user pats: manage user pats: permission escalation",
 		},
 		{
-			name:     "unauthenticated",
-			actor:    anon,
-			userID:   "owner",
-			mockFunc: func(mocks) {},
-			errIs:    domain.ErrUnauthorized,
-			wantErr:  "unauthorized",
+			name:   "unauthenticated",
+			actor:  anon,
+			userID: ownerID,
+			mockFunc: func(m mocks) {
+				m.passTx(1)
+			},
+			errIs:   domain.ErrUnauthorized,
+			wantErr: "list user pats: unauthorized",
 		},
 		{
-			name:     "empty user id",
-			actor:    admin,
-			userID:   "",
-			mockFunc: func(mocks) {},
-			wantErr:  "validation: userId: user_id is required",
+			name:   "empty user id",
+			actor:  admin,
+			userID: "",
+			mockFunc: func(m mocks) {
+				m.passTx(1)
+			},
+			wantErr: "list user pats: validation: userId: user_id is required",
 		},
 		{
 			name:   "service failure",
 			actor:  owner,
-			userID: "owner",
+			userID: ownerID,
 			mockFunc: func(m mocks) {
-				m.pats.EXPECT().ListByUser(gomock.Any(), "owner").Return(nil, errors.New("db down"))
+				m.passTx(1)
+				m.pats.EXPECT().ListByUser(gomock.Any(), ownerID).Return(nil, errors.New("db down"))
 			},
 			wantErr: "list user pats: db down",
+		},
+		{
+			name:   "transaction failure",
+			actor:  owner,
+			userID: ownerID,
+			mockFunc: func(m mocks) {
+				m.txm.EXPECT().WithTx(gomock.Any(), gomock.Any()).Return(errors.New("begin failed"))
+			},
+			wantErr: "list user pats: begin failed",
 		},
 	}
 

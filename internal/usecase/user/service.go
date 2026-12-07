@@ -122,7 +122,7 @@ func (s *Service) transitionStatus( //nolint:cyclop //refactor later
 			return domain.NewValidationError("user_id", selfErrMsg)
 		}
 
-		if err := s.authorizeUserWrite(ctx, actor, user.ID.String()); err != nil {
+		if err := s.authorizeManageUser(ctx, actor, user.ID.String()); err != nil {
 			return err
 		}
 

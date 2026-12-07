@@ -1,6 +1,7 @@
 package pat_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -86,10 +87,23 @@ func TestEventRepository_ListByPAT(t *testing.T) {
 	tests := []struct {
 		name    string
 		patID   string
+		inTx    bool // list inside a read transaction instead of auto-tx
 		wantIDs []string
 	}{
 		{name: "events of the pat in id order", patID: "p1", wantIDs: []string{"e1", "e2", "e3"}},
+		{
+			name:    "events of the pat inside a read transaction",
+			patID:   "p1",
+			inTx:    true,
+			wantIDs: []string{"e1", "e2", "e3"},
+		},
 		{name: "pat whose id shares a prefix is not mixed in", patID: "p10", wantIDs: []string{"e4"}},
+		{
+			name:    "pat sorting between others, inside a read transaction",
+			patID:   "p10",
+			inTx:    true,
+			wantIDs: []string{"e4"},
+		},
 		{name: "pat without events", patID: "p2", wantIDs: []string{}},
 	}
 
@@ -97,17 +111,33 @@ func TestEventRepository_ListByPAT(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			repo := patrepo.NewEventRepository(newManager(t))
+			mgr := newManager(t)
+			repo := patrepo.NewEventRepository(mgr)
 			for _, e := range []*domain.PATEvent{
 				newPATEvent("e2", "p1", domain.PATEventUsed, time.Minute),
 				newPATEvent("e1", "p1", domain.PATEventCreated, 0),
 				newPATEvent("e3", "p1", domain.PATEventRevokedByUser, 2*time.Minute),
 				newPATEvent("e4", "p10", domain.PATEventCreated, 0),
+				newPATEvent("e5", "p3", domain.PATEventCreated, 0),
 			} {
 				require.NoError(t, repo.Append(t.Context(), e))
 			}
 
-			got, err := repo.ListByPAT(t.Context(), tt.patID)
+			var (
+				got []*domain.PATEvent
+				err error
+			)
+
+			if tt.inTx {
+				require.NoError(t, mgr.WithReadTx(t.Context(), func(ctx context.Context) error {
+					got, err = repo.ListByPAT(ctx, tt.patID)
+
+					return nil
+				}))
+			} else {
+				got, err = repo.ListByPAT(t.Context(), tt.patID)
+			}
+
 			require.NoError(t, err)
 
 			ids := make([]string, 0, len(got))

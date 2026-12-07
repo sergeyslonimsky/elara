@@ -255,7 +255,7 @@ func (s *Service) Delete(ctx context.Context, actor domain.AuthInfo, userID uuid
 		if actor.UserID == user.ID.String() {
 			return domain.NewValidationError("user_id", "cannot delete your own account")
 		}
-		if err := s.authorizeUserWrite(ctx, actor, user.ID.String()); err != nil {
+		if err := s.authorizeManageUser(ctx, actor, user.ID.String()); err != nil {
 			return err
 		}
 		if err := s.validateLastAdmin(user.ID.String()); err != nil {

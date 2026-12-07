@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package elara.capabilities.v1;
 
+import "google/protobuf/duration.proto";
+
 service CapabilitiesService {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
 }
@@ -20,4 +22,14 @@ message GetCapabilitiesResponse {
   // Whether the server was started in demo mode (demo.mode / DEMO_MODE). When true,
   // the instance was seeded with sample data and the UI shows a first-run welcome modal.
   bool demo_mode = 3;
+
+  // Whether users can issue personal access tokens (PATService is mounted):
+  // etcd client auth is on and UI auth is on with a real login type.
+  bool pats_enabled = 4;
+
+  // Lifetime a PAT gets when issued without an expiry. Set when pats_enabled.
+  google.protobuf.Duration pat_default_ttl = 5;
+
+  // Longest lifetime a PAT can be issued with. Set when pats_enabled.
+  google.protobuf.Duration pat_max_ttl = 6;
 }

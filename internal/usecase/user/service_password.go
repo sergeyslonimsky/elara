@@ -20,9 +20,11 @@ import (
 // caller must hold every permission target currently has, because
 // rewriting the password enables impersonation.
 //
-// Sessions: every active session of the target user is revoked inside the
-// same PAP.Write transaction. The target is force-logged-out across all
-// devices and must re-authenticate with the new password. Revoke runs
+// Credentials: every active session and personal access token of the
+// target user is revoked inside the same PAP.Write transaction. An admin
+// reset usually answers a compromise, and a PAT issued by whoever held the
+// account would otherwise outlive it. The target is force-logged-out across
+// all devices and must re-authenticate with the new password. Revoke runs
 // BEFORE SetPassword so the credential and authority mutations land
 // atomically — if SetPassword fails afterward, the revoke is rolled back
 // with the rest of the tx.
@@ -49,16 +51,11 @@ func (s *Service) ResetPassword(
 
 			return fmt.Errorf("get user: %w", err)
 		}
-		if err := s.authorizeUserWrite(ctx, actor, user.ID.String()); err != nil {
+		if err := s.authorizeManageUser(ctx, actor, user.ID.String()); err != nil {
 			return err
 		}
-		if err := s.sessions.RevokeAllForUser(
-			ctx,
-			user.ID.String(),
-			actor.UserID,
-			"password reset by admin",
-		); err != nil {
-			return fmt.Errorf("revoke sessions: %w", err)
+		if err := s.revokeCredentials(ctx, user.ID.String(), actor.UserID, "password reset by admin"); err != nil {
+			return err
 		}
 		if err := s.store.SetPassword(ctx, user.ID, newHash, true); err != nil {
 			return fmt.Errorf("set password: %w", err)

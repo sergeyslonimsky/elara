@@ -9,6 +9,7 @@ package capabilitiesv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -67,7 +68,14 @@ type GetCapabilitiesResponse struct {
 	UserManagementEnabled bool `protobuf:"varint,2,opt,name=user_management_enabled,json=userManagementEnabled,proto3" json:"user_management_enabled,omitempty"`
 	// Whether the server was started in demo mode (demo.mode / DEMO_MODE). When true,
 	// the instance was seeded with sample data and the UI shows a first-run welcome modal.
-	DemoMode      bool `protobuf:"varint,3,opt,name=demo_mode,json=demoMode,proto3" json:"demo_mode,omitempty"`
+	DemoMode bool `protobuf:"varint,3,opt,name=demo_mode,json=demoMode,proto3" json:"demo_mode,omitempty"`
+	// Whether users can issue personal access tokens (PATService is mounted):
+	// etcd client auth is on and UI auth is on with a real login type.
+	PatsEnabled bool `protobuf:"varint,4,opt,name=pats_enabled,json=patsEnabled,proto3" json:"pats_enabled,omitempty"`
+	// Lifetime a PAT gets when issued without an expiry. Set when pats_enabled.
+	PatDefaultTtl *durationpb.Duration `protobuf:"bytes,5,opt,name=pat_default_ttl,json=patDefaultTtl,proto3" json:"pat_default_ttl,omitempty"`
+	// Longest lifetime a PAT can be issued with. Set when pats_enabled.
+	PatMaxTtl     *durationpb.Duration `protobuf:"bytes,6,opt,name=pat_max_ttl,json=patMaxTtl,proto3" json:"pat_max_ttl,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -123,16 +131,40 @@ func (x *GetCapabilitiesResponse) GetDemoMode() bool {
 	return false
 }
 
+func (x *GetCapabilitiesResponse) GetPatsEnabled() bool {
+	if x != nil {
+		return x.PatsEnabled
+	}
+	return false
+}
+
+func (x *GetCapabilitiesResponse) GetPatDefaultTtl() *durationpb.Duration {
+	if x != nil {
+		return x.PatDefaultTtl
+	}
+	return nil
+}
+
+func (x *GetCapabilitiesResponse) GetPatMaxTtl() *durationpb.Duration {
+	if x != nil {
+		return x.PatMaxTtl
+	}
+	return nil
+}
+
 var File_elara_capabilities_v1_capabilities_service_proto protoreflect.FileDescriptor
 
 const file_elara_capabilities_v1_capabilities_service_proto_rawDesc = "" +
 	"\n" +
-	"0elara/capabilities/v1/capabilities_service.proto\x12\x15elara.capabilities.v1\"\x18\n" +
-	"\x16GetCapabilitiesRequest\"\xa5\x01\n" +
+	"0elara/capabilities/v1/capabilities_service.proto\x12\x15elara.capabilities.v1\x1a\x1egoogle/protobuf/duration.proto\"\x18\n" +
+	"\x16GetCapabilitiesRequest\"\xc6\x02\n" +
 	"\x17GetCapabilitiesResponse\x125\n" +
 	"\x17etcd_token_auth_enabled\x18\x01 \x01(\bR\x14etcdTokenAuthEnabled\x126\n" +
 	"\x17user_management_enabled\x18\x02 \x01(\bR\x15userManagementEnabled\x12\x1b\n" +
-	"\tdemo_mode\x18\x03 \x01(\bR\bdemoMode2\x87\x01\n" +
+	"\tdemo_mode\x18\x03 \x01(\bR\bdemoMode\x12!\n" +
+	"\fpats_enabled\x18\x04 \x01(\bR\vpatsEnabled\x12A\n" +
+	"\x0fpat_default_ttl\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\rpatDefaultTtl\x129\n" +
+	"\vpat_max_ttl\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\tpatMaxTtl2\x87\x01\n" +
 	"\x13CapabilitiesService\x12p\n" +
 	"\x0fGetCapabilities\x12-.elara.capabilities.v1.GetCapabilitiesRequest\x1a..elara.capabilities.v1.GetCapabilitiesResponseB\x81\x02\n" +
 	"\x19com.elara.capabilities.v1B\x18CapabilitiesServiceProtoP\x01ZTgithub.com/sergeyslonimsky/elara/internal/proto/elara/capabilities/v1;capabilitiesv1\xa2\x02\x03ECX\xaa\x02\x15Elara.Capabilities.V1\xca\x02\x15Elara\\Capabilities\\V1\xe2\x02!Elara\\Capabilities\\V1\\GPBMetadata\xea\x02\x17Elara::Capabilities::V1b\x06proto3"
@@ -153,15 +185,18 @@ var file_elara_capabilities_v1_capabilities_service_proto_msgTypes = make([]prot
 var file_elara_capabilities_v1_capabilities_service_proto_goTypes = []any{
 	(*GetCapabilitiesRequest)(nil),  // 0: elara.capabilities.v1.GetCapabilitiesRequest
 	(*GetCapabilitiesResponse)(nil), // 1: elara.capabilities.v1.GetCapabilitiesResponse
+	(*durationpb.Duration)(nil),     // 2: google.protobuf.Duration
 }
 var file_elara_capabilities_v1_capabilities_service_proto_depIdxs = []int32{
-	0, // 0: elara.capabilities.v1.CapabilitiesService.GetCapabilities:input_type -> elara.capabilities.v1.GetCapabilitiesRequest
-	1, // 1: elara.capabilities.v1.CapabilitiesService.GetCapabilities:output_type -> elara.capabilities.v1.GetCapabilitiesResponse
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	2, // 0: elara.capabilities.v1.GetCapabilitiesResponse.pat_default_ttl:type_name -> google.protobuf.Duration
+	2, // 1: elara.capabilities.v1.GetCapabilitiesResponse.pat_max_ttl:type_name -> google.protobuf.Duration
+	0, // 2: elara.capabilities.v1.CapabilitiesService.GetCapabilities:input_type -> elara.capabilities.v1.GetCapabilitiesRequest
+	1, // 3: elara.capabilities.v1.CapabilitiesService.GetCapabilities:output_type -> elara.capabilities.v1.GetCapabilitiesResponse
+	3, // [3:4] is the sub-list for method output_type
+	2, // [2:3] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_elara_capabilities_v1_capabilities_service_proto_init() }
