@@ -74,7 +74,7 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth) *Etc
 		WithTracker(adapters.ClientRegistry, grpctransport.ConnIDFromContext)
 
 	return &EtcdHandlers{
-		Auth:        etcdv3.NewAuthServer(services.Token, authz, auth.Enabled, authOpts...),
+		Auth:        etcdv3.NewAuthServer(services.Token, adapters.ConfigRepo, authz, auth.Enabled, authOpts...),
 		KV:          etcdv3.NewKVServer(services.Config, authz),
 		Watch:       watchServer,
 		Maintenance: etcdv3.NewMaintenanceServer(adapters.ConfigRepo, services.Config, authz),

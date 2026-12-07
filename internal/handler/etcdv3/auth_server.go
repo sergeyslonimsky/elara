@@ -43,11 +43,12 @@ type patLogin interface {
 type AuthServer struct {
 	etcdserverpb.UnimplementedAuthServer
 
-	tokens  tokenAuthenticator
-	authz   Authorizer
-	pats    patLogin
-	view    authView
-	enabled bool
+	tokens   tokenAuthenticator
+	revision MaintenanceRepo
+	authz    Authorizer
+	pats     patLogin
+	view     authView
+	enabled  bool
 }
 
 type AuthServerOption func(*AuthServer)
@@ -63,14 +64,16 @@ func WithPATLogin(pats patLogin) AuthServerOption {
 // NewAuthServer returns an AuthServer. With enabled=false Authenticate
 // answers ErrGRPCAuthNotEnabled, which clientv3 treats as "proceed without a
 // token" — a client configured with credentials still connects. authz
-// authorizes the read RPCs.
+// authorizes the read RPCs; revision stamps their response headers with the
+// current store revision, as etcd does.
 func NewAuthServer(
 	tokens tokenAuthenticator,
+	revision MaintenanceRepo,
 	authz Authorizer,
 	enabled bool,
 	opts ...AuthServerOption,
 ) *AuthServer {
-	s := &AuthServer{tokens: tokens, authz: authz, enabled: enabled}
+	s := &AuthServer{tokens: tokens, revision: revision, authz: authz, enabled: enabled}
 	for _, opt := range opts {
 		opt(s)
 	}

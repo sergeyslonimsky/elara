@@ -78,7 +78,7 @@ func TestAuthServer_ReadRPCsWithoutView(t *testing.T) {
 				t.Parallel()
 
 				authz := &recordingAuthz{}
-				s := etcdv3.NewAuthServer(nil, authz, true, opt.opts...)
+				s := etcdv3.NewAuthServer(nil, nil, authz, true, opt.opts...)
 
 				_, err := rpc.call(seamCtx(t), s)
 
@@ -285,7 +285,7 @@ func TestAuthServer_ReadRPCs(t *testing.T) {
 			tt.mockFunc(view)
 
 			authz := &recordingAuthz{err: tt.authzErr}
-			s := etcdv3.NewAuthServer(nil, authz, true, etcdv3.WithAuthView(view))
+			s := etcdv3.NewAuthServer(nil, fakeRevisionRepo{rev: 42}, authz, true, etcdv3.WithAuthView(view))
 
 			got, err := tt.call(seamCtx(t), s)
 
@@ -304,6 +304,72 @@ func TestAuthServer_ReadRPCs(t *testing.T) {
 
 				return
 			}
+			require.NoError(t, err)
+			assert.True(t, proto.Equal(tt.want, withoutHeader(t, got, 42)), "got %v, want %v", got, tt.want)
+		})
+	}
+}
+
+func TestAuthServer_ReadRPCsRevisionFailure(t *testing.T) {
+	t.Parallel()
+
+	// The header revision is informational: failing to read it still answers
+	// the RPC, with revision 0 in the header.
+	tests := []struct {
+		name     string
+		call     authReadRPC
+		mockFunc func(view *etcdv3_mock.MockauthView)
+		want     proto.Message
+	}{
+		{
+			name: "user list",
+			call: userList,
+			mockFunc: func(view *etcdv3_mock.MockauthView) {
+				view.EXPECT().ListUsers(gomock.Any()).Return([]string{"alice@example.com"}, nil)
+			},
+			want: &etcdserverpb.AuthUserListResponse{Users: []string{"alice@example.com"}},
+		},
+		{
+			name: "user get",
+			call: userGet("alice@example.com"),
+			mockFunc: func(view *etcdv3_mock.MockauthView) {
+				view.EXPECT().UserRoles(gomock.Any(), "alice@example.com").Return([]string{"devs"}, nil)
+			},
+			want: &etcdserverpb.AuthUserGetResponse{Roles: []string{"devs"}},
+		},
+		{
+			name: "role list",
+			call: roleList,
+			mockFunc: func(view *etcdv3_mock.MockauthView) {
+				view.EXPECT().ListRoles(gomock.Any()).Return([]string{"devs"}, nil)
+			},
+			want: &etcdserverpb.AuthRoleListResponse{Roles: []string{"devs"}},
+		},
+		{
+			name: "role get",
+			call: roleGet("devs"),
+			mockFunc: func(view *etcdv3_mock.MockauthView) {
+				view.EXPECT().RolePermissions(gomock.Any(), "devs").Return(nil, nil)
+			},
+			want: &etcdserverpb.AuthRoleGetResponse{Perm: []*authpb.Permission{}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctrl := gomock.NewController(t)
+			view := etcdv3_mock.NewMockauthView(ctrl)
+			tt.mockFunc(view)
+
+			revision := etcdv3_mock.NewMockMaintenanceRepo(ctrl)
+			revision.EXPECT().CurrentRevisionValue(gomock.Any()).Return(int64(0), errors.New("disk"))
+
+			s := etcdv3.NewAuthServer(nil, revision, &recordingAuthz{}, true, etcdv3.WithAuthView(view))
+
+			got, err := tt.call(seamCtx(t), s)
+
 			require.NoError(t, err)
 			assert.True(t, proto.Equal(tt.want, withoutHeader(t, got, 0)), "got %v, want %v", got, tt.want)
 		})

@@ -59,7 +59,7 @@ func (s *AuthServer) UserList(
 		return nil, authReadFailed(ctx, err)
 	}
 
-	return &etcdserverpb.AuthUserListResponse{Header: newHeader(0), Users: users}, nil
+	return &etcdserverpb.AuthUserListResponse{Header: s.readHeader(ctx), Users: users}, nil
 }
 
 // UserGet returns the roles (groups) of the user named by email.
@@ -90,7 +90,7 @@ func (s *AuthServer) UserGet(
 		return nil, authReadFailed(ctx, err)
 	}
 
-	return &etcdserverpb.AuthUserGetResponse{Header: newHeader(0), Roles: roles}, nil
+	return &etcdserverpb.AuthUserGetResponse{Header: s.readHeader(ctx), Roles: roles}, nil
 }
 
 // RoleList lists every role (group) by name.
@@ -113,7 +113,7 @@ func (s *AuthServer) RoleList(
 		return nil, authReadFailed(ctx, err)
 	}
 
-	return &etcdserverpb.AuthRoleListResponse{Header: newHeader(0), Roles: roles}, nil
+	return &etcdserverpb.AuthRoleListResponse{Header: s.readHeader(ctx), Roles: roles}, nil
 }
 
 // RoleGet returns the key permissions of a role (group).
@@ -149,7 +149,7 @@ func (s *AuthServer) RoleGet(
 		out = append(out, permissionToProto(p))
 	}
 
-	return &etcdserverpb.AuthRoleGetResponse{Header: newHeader(0), Perm: out}, nil
+	return &etcdserverpb.AuthRoleGetResponse{Header: s.readHeader(ctx), Perm: out}, nil
 }
 
 // permissionToProto turns a role permission into etcd's key range form: a
@@ -172,6 +172,15 @@ func permissionToProto(p etcdauth.RolePermission) *authpb.Permission {
 	perm.Key, perm.RangeEnd = domain.NamespacePrefix(p.Namespace)
 
 	return perm
+}
+
+// readHeader is a read RPC's response header at the current store revision,
+// as etcd answers it. A failure to read the revision is not worth failing the
+// RPC over: the header's revision is informational here.
+func (s *AuthServer) readHeader(ctx context.Context) *etcdserverpb.ResponseHeader {
+	rev, _ := s.revision.CurrentRevisionValue(ctx)
+
+	return newHeader(rev)
 }
 
 // authReadFailed logs a failure to read the access model and answers a fixed
