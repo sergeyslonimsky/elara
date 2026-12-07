@@ -88,7 +88,10 @@ Leases carry no key, so granting, renewing and revoking one — and `compact`,
 which is a write in etcd — needs a PAT that is not read-only and an owner who
 can write to at least one namespace the PAT reaches. Lease and cluster queries
 (`lease timetolive`, `lease list`, `endpoint status`, `alarm list`,
-`member list`) are open to any PAT. `Snapshot` is not available to a PAT.
+`member list`) are open to any PAT. `endpoint hashkv`, `user list`/`user get`,
+`role list`/`role get` (and `Snapshot`, once served) need a
+[superadmin-capable](../reference/etcd-compatibility.md#superadmin-capable-credentials)
+PAT: its owner is a superadmin and its scope does not narrow namespaces.
 
 A revoked PAT or a deactivated owner is refused on the next call or stream.
 A `watch` or lease keep-alive stream that is already open keeps running until

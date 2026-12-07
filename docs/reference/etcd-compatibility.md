@@ -44,7 +44,8 @@ underlying domain fields this maps to.
 | `Status` | ⚠️ Synthetic | Returns a response shaped like real etcd's (current revision, a static version string, a fixed member/leader id) so clients that check it don't break, but there's no raft cluster behind it — the numbers describe a single-node stand-in. |
 | `Alarm` | ⚠️ Always empty | Accepted; always returns no alarms. Elara has no equivalent of etcd's NOSPACE/CORRUPT alarms. |
 | `Snapshot` | ❌ Unimplemented | No online backup RPC. See [Troubleshooting → Backup & Restore](troubleshooting.md#backup-restore). |
-| `Defragment`, `Hash`, `HashKV`, `MoveLeader`, `Downgrade` | ❌ Unimplemented | Not applicable to a single bbolt-backed instance. |
+| `HashKV` | ⚠️ Current revision only | A CRC-32 over every key with its value, revisions, version and lease, read from one snapshot — stable across calls, changed by any write, and never equal to etcd's hash for the same data. Only the current revision (`0` or its number) can be hashed: an older one answers `etcdserver: mvcc: required revision has been compacted` and a later one `…is a future revision`; `compact_revision` is reported as the hashed revision. Needs a [superadmin-capable credential](#superadmin-capable-credentials). |
+| `Defragment`, `Hash`, `MoveLeader`, `Downgrade` | ❌ Unimplemented | Not applicable to a single bbolt-backed instance. |
 
 ### Cluster (`cluster_server.go`)
 
@@ -58,7 +59,8 @@ underlying domain fields this maps to.
 | API | Status | Why |
 |---|---|---|
 | **Auth `Authenticate`** | ✅ Supported | Log in with a service token (its username as the user name, the raw `elara_…` token as the password) or a [personal access token](../auth/personal-access-tokens.md) (the owner's email as the user name, the `elp_…` secret as the password) — `etcdctl --user`, `clientv3.Config{Username, Password}`. The password's prefix alone decides which; the user name never does. The returned auth token is sent as `token` metadata — see [Sessions & Tokens](../auth/sessions-tokens.md#using-a-token-against-the-etcd-grpc-api). |
-| **Auth management** (etcd's own `AuthEnable`/`UserAdd`/`RoleGrantPermission`/…) | ❌ Not applicable | Elara has its own token-based auth for this port — see [Client Auth (etcd)](../auth/client-auth.md) — not etcd's built-in RBAC. Don't confuse the two. |
+| **Auth `UserList`, `UserGet`, `RoleList`, `RoleGet`** | ✅ Read-only | Describe Elara's access model in etcd's terms — see [Users and roles](#users-and-roles). Need a [superadmin-capable credential](#superadmin-capable-credentials). |
+| **Auth management** (etcd's own `AuthEnable`/`UserAdd`/`RoleGrantPermission`/…) | ❌ Not applicable | Elara has its own token-based auth for this port — see [Client Auth (etcd)](../auth/client-auth.md) — not etcd's built-in RBAC. Users, groups and permissions are managed in the UI and ConnectRPC API. Don't confuse the two. |
 
 ## Lease
 
@@ -85,6 +87,37 @@ lease checkpointing is off. The benefit is measurable — see
 Lock and leader-election recipes from `clientv3/concurrency` work against Elara:
 `Session`, `Mutex`, and `Election` (including a leader's lease expiring and
 leadership moving to a waiting candidate) are covered by the integration suite.
+
+## Users and roles
+
+The read-only Auth RPCs map Elara's access model onto etcd's:
+
+| etcd | Elara |
+|---|---|
+| user | a user, named by email — the name `etcdctl --user` takes for a personal access token. Service tokens are not users. |
+| user's roles | the groups the user belongs to |
+| role | a group |
+| role permission `READ` on prefix `/<ns>/` | the group can read namespace `<ns>` |
+| role permission `READWRITE` on prefix `/<ns>/` | the group can write namespace `<ns>` (write includes read) |
+| role permission on the whole key space (`"\x00"` from-key range) | the group holds the permission on every namespace (`*`) |
+
+Permissions on anything other than namespaces (users, groups, tokens, …) have
+no etcd equivalent and are not listed. `etcdctl user list`, `user get <email>`,
+`role list` and `role get <group>` work; every write RPC stays unsupported.
+
+## Superadmin-capable credentials
+
+`Snapshot` (once served), `HashKV` and the read-only Auth RPCs reach the whole
+store or its access model. With client authentication on they need a
+**superadmin-capable** credential: a [personal access token](../auth/personal-access-tokens.md)
+whose owner holds every permission (`*`, `*`, `*` — the `superadmin` group) at
+the moment of the request, and whose scope does not narrow namespaces. A
+read-only scope qualifies, since these RPCs only read. A service token never
+qualifies, even one scoped to `*` with the writer role. Removing the owner from
+`superadmin` takes effect on the next call.
+
+With client authentication off (`client.auth.enabled=false`) every caller may
+use them, like the rest of the port.
 
 ## Where the write path diverges
 
