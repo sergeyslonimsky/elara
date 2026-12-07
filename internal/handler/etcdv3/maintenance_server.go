@@ -34,22 +34,8 @@ type MaintenanceServer struct {
 	authz  Authorizer
 }
 
-type MaintenanceOption func(*MaintenanceServer)
-
-// WithHashKV serves HashKV with hasher. Without it HashKV is Unimplemented.
-func WithHashKV(hasher kvHasher) MaintenanceOption {
-	return func(s *MaintenanceServer) {
-		s.hasher = hasher
-	}
-}
-
-func NewMaintenanceServer(repo MaintenanceRepo, authz Authorizer, opts ...MaintenanceOption) *MaintenanceServer {
-	s := &MaintenanceServer{repo: repo, authz: authz}
-	for _, opt := range opts {
-		opt(s)
-	}
-
-	return s
+func NewMaintenanceServer(repo MaintenanceRepo, hasher kvHasher, authz Authorizer) *MaintenanceServer {
+	return &MaintenanceServer{repo: repo, hasher: hasher, authz: authz}
 }
 
 func (s *MaintenanceServer) Status(
@@ -97,10 +83,6 @@ func (s *MaintenanceServer) HashKV(
 	ctx context.Context,
 	req *etcdserverpb.HashKVRequest,
 ) (*etcdserverpb.HashKVResponse, error) {
-	if s.hasher == nil {
-		return s.UnimplementedMaintenanceServer.HashKV(ctx, req)
-	}
-
 	if err := authorizeOperation(ctx, s.authz, domain.EtcdOpHashKV); err != nil {
 		return nil, err
 	}

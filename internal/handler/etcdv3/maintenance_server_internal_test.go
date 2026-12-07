@@ -18,7 +18,7 @@ func TestMaintenanceServer_Status(t *testing.T) {
 
 	ctrl := gomock.NewController(t)
 	repo := mocketcd.NewMockMaintenanceRepo(ctrl)
-	s := NewMaintenanceServer(repo, etcdauthz.New(tokenscope.New(), nil))
+	s := NewMaintenanceServer(repo, nil, etcdauthz.New(tokenscope.New(), nil))
 
 	repo.EXPECT().CurrentRevisionValue(gomock.Any()).Return(int64(200), nil)
 
@@ -35,7 +35,7 @@ func TestMaintenanceServer_Alarm(t *testing.T) {
 
 	ctrl := gomock.NewController(t)
 	repo := mocketcd.NewMockMaintenanceRepo(ctrl)
-	s := NewMaintenanceServer(repo, etcdauthz.New(tokenscope.New(), nil))
+	s := NewMaintenanceServer(repo, nil, etcdauthz.New(tokenscope.New(), nil))
 
 	repo.EXPECT().CurrentRevisionValue(gomock.Any()).Return(int64(42), nil)
 

@@ -302,7 +302,7 @@ func TestAuthorizerSeam_MaintenanceAndCluster(t *testing.T) {
 
 	authz := &recordingAuthz{}
 	repo := fakeRevisionRepo{rev: 1}
-	m := etcdv3.NewMaintenanceServer(repo, authz)
+	m := etcdv3.NewMaintenanceServer(repo, nil, authz)
 	c := etcdv3.NewClusterServer(repo, authz)
 	ctx := seamCtx(t)
 
