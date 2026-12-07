@@ -40,6 +40,11 @@ type RevisionRepair struct {
 //
 // Idempotent: a marker in `sys` makes every later run a no-op, and a key that
 // already has records is skipped.
+//
+// A key too long for a record key (see checkRecordableKey) is skipped too, so
+// a store holding one still upgrades: its current state stays readable, it is
+// left out of reads at past revisions, and a put to it is refused until it is
+// deleted.
 func (r *Repository) MigrateRevisionRecords(ctx context.Context) (int, error) {
 	var seeded int
 
@@ -157,6 +162,10 @@ func seedRevisionRecords(q bbolt.Querier) (int, error) {
 	var seeded int
 
 	err := walkMeta(q, func(rec domain.RevisionRecord) error {
+		if !fitsRecordKey(rec.Key) {
+			return nil
+		}
+
 		if _, ok := firstRecordMain(records.Cursor(), historyPrefix(rec.Key.Namespace, rec.Key.Path)); ok {
 			return nil
 		}
@@ -212,6 +221,10 @@ func reseedStaleRecords(q bbolt.Querier) (int, error) {
 	var reseeded int
 
 	err := walkMeta(q, func(want domain.RevisionRecord) error {
+		if !fitsRecordKey(want.Key) {
+			return nil
+		}
+
 		newest, err := newestRecord(records.Cursor(), want.Key)
 		if err != nil {
 			return err
@@ -316,12 +329,14 @@ func walkMeta(q bbolt.Querier, visit func(rec domain.RevisionRecord) error) erro
 // putSeededRecord writes rec as a record with no link to an earlier one: the
 // history before it is compacted.
 func putSeededRecord(records bbolt.Bucket, rec domain.RevisionRecord) error {
-	key := revisionRecordKey(rec.Key.Namespace, rec.Key.Path, rec.Rev)
-	if err := records.Put(key, internal.MarshalRevisionRecord(rec)); err != nil {
-		return fmt.Errorf("put revision record: %w", err)
-	}
+	return putRecord(records, revisionRecordKey(rec.Key.Namespace, rec.Key.Path, rec.Rev), rec)
+}
 
-	return nil
+// fitsRecordKey reports whether ref's record keys fit bbolt's key size limit.
+// Unlike checkRecordableKey it allows a NUL byte in the path: the migration
+// seeds every key written before NUL was refused.
+func fitsRecordKey(ref domain.KeyRef) bool {
+	return recordKeySize(ref) <= maxBoltKeySize
 }
 
 // newestRecord returns ref's newest record, nil when it has none.
