@@ -44,7 +44,7 @@ underlying domain fields this maps to.
 | `Status` | ⚠️ Synthetic | Returns a response shaped like real etcd's (current revision, a static version string, a fixed member/leader id) so clients that check it don't break, but there's no raft cluster behind it — the numbers describe a single-node stand-in. |
 | `Alarm` | ⚠️ Always empty | Accepted; always returns no alarms. Elara has no equivalent of etcd's NOSPACE/CORRUPT alarms. |
 | `Snapshot` | ❌ Unimplemented | No online backup RPC. See [Troubleshooting → Backup & Restore](troubleshooting.md#backup-restore). |
-| `HashKV` | ⚠️ Current revision only | A CRC-32 over every key with its value, revisions, version and lease, read from one snapshot — stable across calls, changed by any write, and never equal to etcd's hash for the same data. Only the current revision (`0` or its number) can be hashed: an older one answers `etcdserver: mvcc: required revision has been compacted` and a later one `…is a future revision`; `compact_revision` is reported as the hashed revision. Needs a [superadmin-capable credential](#superadmin-capable-credentials). |
+| `HashKV` | ⚠️ Current revision only | A CRC-32 over every key with its value, revisions, version and lease, read from one snapshot — stable across calls, changed by any write, and not comparable with etcd's hash for the same data. Only the current revision (`0` or its number) can be hashed: an older one answers `etcdserver: mvcc: required revision has been compacted` and a later one `…is a future revision`; `compact_revision` is reported as the hashed revision. This is deliberate: `Compact` is a no-op and `Range` still reads older revisions, but an older key space cannot be rebuilt exactly enough to hash. Needs a [superadmin-capable credential](#superadmin-capable-credentials). |
 | `Defragment`, `Hash`, `MoveLeader`, `Downgrade` | ❌ Unimplemented | Not applicable to a single bbolt-backed instance. |
 
 ### Cluster (`cluster_server.go`)
@@ -94,7 +94,7 @@ The read-only Auth RPCs map Elara's access model onto etcd's:
 
 | etcd | Elara |
 |---|---|
-| user | a user, named by email — the name `etcdctl --user` takes for a personal access token. Service tokens are not users. |
+| user | a user, named by email — the name `etcdctl --user` takes for a personal access token. Deactivated users are listed too (etcd has no user status). Service tokens are not users. |
 | user's roles | the groups the user belongs to |
 | role | a group |
 | role permission `READ` on prefix `/<ns>/` | the group can read namespace `<ns>` |
@@ -110,14 +110,17 @@ no etcd equivalent and are not listed. `etcdctl user list`, `user get <email>`,
 `Snapshot` (once served), `HashKV` and the read-only Auth RPCs reach the whole
 store or its access model. With client authentication on they need a
 **superadmin-capable** credential: a [personal access token](../auth/personal-access-tokens.md)
-whose owner holds every permission (`*`, `*`, `*` — the `superadmin` group) at
-the moment of the request, and whose scope does not narrow namespaces. A
-read-only scope qualifies, since these RPCs only read. A service token never
-qualifies, even one scoped to `*` with the writer role. Removing the owner from
-`superadmin` takes effect on the next call.
+whose owner holds every permission — `*`, `*`, `*`, through any group; the
+system `superadmin` group has it — at the moment of the request, and whose
+scope does not narrow namespaces. A read-only scope qualifies, since these
+RPCs only read. A service token never qualifies, even one scoped to `*` with
+the writer role. Losing that permission (for example, leaving `superadmin`)
+takes effect on the next call.
 
 With client authentication off (`client.auth.enabled=false`) every caller may
-use them, like the rest of the port.
+use them, like the rest of the port. The same holds under
+`dangerously.skip.permissions`, where a request without usable credentials is
+admitted as an unrestricted caller.
 
 ## Where the write path diverges
 
