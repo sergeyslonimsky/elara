@@ -170,7 +170,7 @@ func walkRangeAtRevision(
 	upper := domain.Revision{Main: rev, Sub: math.MaxInt64}
 
 	return walkRange(&recordKeyCursor{c: bkt.Cursor()}, kr, func(_, _ []byte, ref domain.KeyRef) (bool, error) {
-		rec, err := recordAtRevision(records, ref, upper)
+		rec, err := recordAtRevision(records, ref, upper, !keysOnly)
 		if err != nil {
 			return true, err
 		}
@@ -186,10 +186,7 @@ func walkRangeAtRevision(
 			ModRevision:    rec.Rev.Main,
 			Version:        rec.Version,
 			Lease:          rec.Lease,
-		}
-
-		if !keysOnly {
-			kv.Value = rec.Value
+			Value:          rec.Value,
 		}
 
 		return emit(kv), nil
@@ -197,14 +194,20 @@ func walkRangeAtRevision(
 }
 
 // recordAtRevision returns ref's last record at or before upper, or nil when
-// the key has none that old.
-func recordAtRevision(c bbolt.Cursor, ref domain.KeyRef, upper domain.Revision) (*domain.RevisionRecord, error) {
+// the key has none that old. withValue false leaves the record's Value nil, so
+// a keys-only read copies no value.
+func recordAtRevision(
+	c bbolt.Cursor,
+	ref domain.KeyRef,
+	upper domain.Revision,
+	withValue bool,
+) (*domain.RevisionRecord, error) {
 	prefix := historyPrefix(ref.Namespace, ref.Path)
 
 	var rec *domain.RevisionRecord
 
 	err := walkRecordsBackward(c, prefix, upper, func(k, v []byte) (bool, error) {
-		decoded, err := decodeRevisionRecord(k, v, prefix, ref.Namespace, ref.Path)
+		decoded, err := decodeRecord(k, v, prefix, ref, withValue)
 		if err != nil {
 			return true, err
 		}
