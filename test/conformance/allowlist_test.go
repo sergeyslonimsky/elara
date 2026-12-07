@@ -53,6 +53,9 @@ const (
 		"server without raft reports a fixed version, no db size and no peer URLs"
 	reasonNamespace = "keys must name a namespace (/{ns}/{path}): a key without a leading " +
 		"'/' namespace segment is rejected (Range/Put InvalidArgument, Watch canceled)"
+	reasonNULPath = "a key whose path holds a NUL byte cannot be written (Put/Txn put " +
+		"InvalidArgument): storage files revision records under '<ns>\\x00<path>\\x00', so such " +
+		"a key would sort among another key's records; NUL in a range bound is still accepted"
 	reasonLeaseTTL = "a non-positive lease TTL is rejected with ErrGRPCInvalidLeaseTTL " +
 		"instead of being clamped to the minimum TTL"
 	reasonMinTTL = "the minimum lease TTL is a server setting: etcd derives 2s from its " +
@@ -121,6 +124,10 @@ var allowlist = func() map[string]expectedDiff {
 			"kv_relative_key/get", "kv_relative_key/get.count", "kv_relative_key/get.revs",
 			"watch_invalid_keys/no_leading_slash", "watch_invalid_keys/no_leading_slash.revs",
 			"watch_invalid_keys/empty_key", "watch_invalid_keys/empty_key.revs"),
+		entries(deliberate, reasonNULPath,
+			"kv_nul_path/put", "kv_nul_path/put.revs",
+			"kv_nul_path/txn_put", "kv_nul_path/txn_put.revs",
+			"kv_nul_path/get", "kv_nul_path/get.count", "kv_nul_path/get.revs"),
 		entries(deliberate, reasonLeaseTTL, "lease_errors/grant_zero_ttl", "lease_errors/grant_negative_ttl"),
 		entries(deliberate, reasonMinTTL, "lease_errors/grant_below_min_ttl"),
 

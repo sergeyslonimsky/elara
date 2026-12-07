@@ -56,6 +56,11 @@ func ValidatePath(path string) error {
 		return NewValidationError("path", "path must not end with /")
 	}
 
+	// Stored keys never hold NUL; see DecodeStorableKey.
+	if strings.IndexByte(path, 0) >= 0 {
+		return NewValidationError("path", "path must not contain NUL bytes")
+	}
+
 	return nil
 }
 

@@ -143,7 +143,7 @@ func (s *KVServer) Put(
 	ctx context.Context,
 	req *etcdserverpb.PutRequest,
 ) (*etcdserverpb.PutResponse, error) {
-	ref, ok := domain.DecodeKey(req.GetKey())
+	ref, ok := domain.DecodeStorableKey(req.GetKey())
 	if !ok {
 		return nil, invalidKey(req.GetKey())
 	}

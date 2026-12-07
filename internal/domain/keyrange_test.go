@@ -124,6 +124,60 @@ func TestDecodeKey(t *testing.T) {
 	}
 }
 
+func TestDecodeStorableKey(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		key    []byte
+		want   domain.KeyRef
+		wantOK bool
+	}{
+		{
+			name:   "valid key",
+			key:    []byte("/ns/a/b.json"),
+			want:   domain.KeyRef{Namespace: "ns", Path: "/a/b.json"},
+			wantOK: true,
+		},
+		{
+			name:   "namespace only",
+			key:    []byte("/ns"),
+			want:   domain.KeyRef{Namespace: "ns", Path: "/"},
+			wantOK: true,
+		},
+		{
+			name: "NUL in path would sort among another key's revision records",
+			key:  []byte("/ns/a\x00b"),
+		},
+		{
+			name: "trailing NUL in path (a paging bound, not a storable key)",
+			key:  []byte("/ns/a\x00"),
+		},
+		{
+			name: "NUL in namespace",
+			key:  []byte("/a\x00b/c"),
+		},
+		{
+			name: "no leading slash",
+			key:  []byte("ns/a"),
+		},
+		{
+			name: "empty key",
+			key:  []byte(""),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := domain.DecodeStorableKey(tt.key)
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestEncodeKey(t *testing.T) {
 	t.Parallel()
 

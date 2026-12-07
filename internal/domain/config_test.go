@@ -184,6 +184,16 @@ func TestValidatePath(t *testing.T) {
 			path:    "/",
 			wantErr: "path must not end with /",
 		},
+		{
+			name:    "path with NUL",
+			path:    "/app/a\x00b",
+			wantErr: "path must not contain NUL bytes",
+		},
+		{
+			name:    "path with trailing NUL",
+			path:    "/app/a\x00",
+			wantErr: "path must not contain NUL bytes",
+		},
 	}
 
 	for _, tt := range tests {

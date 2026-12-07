@@ -161,5 +161,15 @@ func kvScenarios() []scenario {
 			e.put("put", "conf/kv/k", "v")
 			e.get("get", "conf/kv/k")
 		}},
+		{name: "kv_nul_path", run: func(e *env) {
+			e.mustPut("/conf/kv/a", "va")
+			e.mustPut("/conf/kv/b", "vb")
+			// Paging bound start = lastKey + "\x00": still accepted by Elara.
+			e.get("page_after", "/conf/kv/a\x00", clientv3.WithRange("/conf/kv/c"))
+			// Writing a key whose path holds NUL: etcd stores it, Elara refuses.
+			e.put("put", "/conf/kv/nul\x00path", "v")
+			e.txn("txn_put", nil, []clientv3.Op{clientv3.OpPut("/conf/kv/nul\x00path", "v")}, nil)
+			e.get("get", "/conf/kv/nul\x00path")
+		}},
 	}
 }
