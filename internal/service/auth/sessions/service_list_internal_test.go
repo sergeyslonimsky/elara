@@ -28,7 +28,7 @@ func TestService_ListMine(t *testing.T) {
 		{
 			name: "delegates to ListActiveByUser and returns sessions",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 
 				sessions := []*domain.Session{
 					{ID: "s1", UserID: userID, ExpiresAt: now.Add(time.Hour)},
@@ -49,7 +49,7 @@ func TestService_ListMine(t *testing.T) {
 		{
 			name: "repo error propagated",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 
 				repo.EXPECT().ListActiveByUser(gomock.Any(), userID).Return(nil, errors.New("db error"))
 
@@ -95,7 +95,7 @@ func TestService_ListByUser(t *testing.T) {
 		{
 			name: "delegates to repo ListByUser (includes revoked) and returns sessions",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 
 				sessions := []*domain.Session{
 					{ID: "s1", UserID: targetID, ExpiresAt: now.Add(time.Hour)},
@@ -118,7 +118,7 @@ func TestService_ListByUser(t *testing.T) {
 		{
 			name: "repo error propagated",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 
 				repo.EXPECT().ListByUser(gomock.Any(), targetID).Return(nil, errors.New("storage error"))
 
@@ -170,7 +170,7 @@ func TestService_ListEvents(t *testing.T) {
 				Offset: 5,
 			},
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 
 				events := []*domain.SessionEvent{
 					{ID: "e1", UserID: userID, Type: domain.SessionEventCreated, Timestamp: now},
@@ -196,7 +196,7 @@ func TestService_ListEvents(t *testing.T) {
 				Offset: 0,
 			},
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 
 				evt.EXPECT().ListByUser(gomock.Any(), userID, 10, 0).Return(nil, errors.New("event store error"))
 

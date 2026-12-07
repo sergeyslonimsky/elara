@@ -19,15 +19,15 @@ import (
 var testLimits = pats.Limits{DefaultTTL: 2 * time.Hour, MaxTTL: 5 * time.Hour}
 
 type mocks struct {
-	repo   *pats_mock.Mockrepository
-	events *pats_mock.MockeventRepository
+	repo   *pats_mock.MockRepository
+	events *pats_mock.MockEventRepository
 	clock  *pats_mock.MockClock
 }
 
 func newMocks(ctrl *gomock.Controller) mocks {
 	return mocks{
-		repo:   pats_mock.NewMockrepository(ctrl),
-		events: pats_mock.NewMockeventRepository(ctrl),
+		repo:   pats_mock.NewMockRepository(ctrl),
+		events: pats_mock.NewMockEventRepository(ctrl),
 		clock:  pats_mock.NewMockClock(ctrl),
 	}
 }

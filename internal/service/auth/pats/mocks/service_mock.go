@@ -18,32 +18,32 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
-// Mockrepository is a mock of repository interface.
-type Mockrepository struct {
+// MockRepository is a mock of Repository interface.
+type MockRepository struct {
 	ctrl     *gomock.Controller
-	recorder *MockrepositoryMockRecorder
+	recorder *MockRepositoryMockRecorder
 	isgomock struct{}
 }
 
-// MockrepositoryMockRecorder is the mock recorder for Mockrepository.
-type MockrepositoryMockRecorder struct {
-	mock *Mockrepository
+// MockRepositoryMockRecorder is the mock recorder for MockRepository.
+type MockRepositoryMockRecorder struct {
+	mock *MockRepository
 }
 
-// NewMockrepository creates a new mock instance.
-func NewMockrepository(ctrl *gomock.Controller) *Mockrepository {
-	mock := &Mockrepository{ctrl: ctrl}
-	mock.recorder = &MockrepositoryMockRecorder{mock}
+// NewMockRepository creates a new mock instance.
+func NewMockRepository(ctrl *gomock.Controller) *MockRepository {
+	mock := &MockRepository{ctrl: ctrl}
+	mock.recorder = &MockRepositoryMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *Mockrepository) EXPECT() *MockrepositoryMockRecorder {
+func (m *MockRepository) EXPECT() *MockRepositoryMockRecorder {
 	return m.recorder
 }
 
 // Create mocks base method.
-func (m *Mockrepository) Create(ctx context.Context, p *domain.PAT) error {
+func (m *MockRepository) Create(ctx context.Context, p *domain.PAT) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Create", ctx, p)
 	ret0, _ := ret[0].(error)
@@ -51,13 +51,13 @@ func (m *Mockrepository) Create(ctx context.Context, p *domain.PAT) error {
 }
 
 // Create indicates an expected call of Create.
-func (mr *MockrepositoryMockRecorder) Create(ctx, p any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) Create(ctx, p any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*Mockrepository)(nil).Create), ctx, p)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockRepository)(nil).Create), ctx, p)
 }
 
 // Get mocks base method.
-func (m *Mockrepository) Get(ctx context.Context, id string) (*domain.PAT, error) {
+func (m *MockRepository) Get(ctx context.Context, id string) (*domain.PAT, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Get", ctx, id)
 	ret0, _ := ret[0].(*domain.PAT)
@@ -66,13 +66,13 @@ func (m *Mockrepository) Get(ctx context.Context, id string) (*domain.PAT, error
 }
 
 // Get indicates an expected call of Get.
-func (mr *MockrepositoryMockRecorder) Get(ctx, id any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) Get(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*Mockrepository)(nil).Get), ctx, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockRepository)(nil).Get), ctx, id)
 }
 
 // GetByHash mocks base method.
-func (m *Mockrepository) GetByHash(ctx context.Context, hash string) (*domain.PAT, error) {
+func (m *MockRepository) GetByHash(ctx context.Context, hash string) (*domain.PAT, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetByHash", ctx, hash)
 	ret0, _ := ret[0].(*domain.PAT)
@@ -81,13 +81,13 @@ func (m *Mockrepository) GetByHash(ctx context.Context, hash string) (*domain.PA
 }
 
 // GetByHash indicates an expected call of GetByHash.
-func (mr *MockrepositoryMockRecorder) GetByHash(ctx, hash any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) GetByHash(ctx, hash any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByHash", reflect.TypeOf((*Mockrepository)(nil).GetByHash), ctx, hash)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByHash", reflect.TypeOf((*MockRepository)(nil).GetByHash), ctx, hash)
 }
 
 // ListByUser mocks base method.
-func (m *Mockrepository) ListByUser(ctx context.Context, userID string) ([]*domain.PAT, error) {
+func (m *MockRepository) ListByUser(ctx context.Context, userID string) ([]*domain.PAT, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ListByUser", ctx, userID)
 	ret0, _ := ret[0].([]*domain.PAT)
@@ -96,13 +96,13 @@ func (m *Mockrepository) ListByUser(ctx context.Context, userID string) ([]*doma
 }
 
 // ListByUser indicates an expected call of ListByUser.
-func (mr *MockrepositoryMockRecorder) ListByUser(ctx, userID any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) ListByUser(ctx, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByUser", reflect.TypeOf((*Mockrepository)(nil).ListByUser), ctx, userID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByUser", reflect.TypeOf((*MockRepository)(nil).ListByUser), ctx, userID)
 }
 
 // Update mocks base method.
-func (m *Mockrepository) Update(ctx context.Context, p *domain.PAT) error {
+func (m *MockRepository) Update(ctx context.Context, p *domain.PAT) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Update", ctx, p)
 	ret0, _ := ret[0].(error)
@@ -110,37 +110,37 @@ func (m *Mockrepository) Update(ctx context.Context, p *domain.PAT) error {
 }
 
 // Update indicates an expected call of Update.
-func (mr *MockrepositoryMockRecorder) Update(ctx, p any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) Update(ctx, p any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*Mockrepository)(nil).Update), ctx, p)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockRepository)(nil).Update), ctx, p)
 }
 
-// MockeventRepository is a mock of eventRepository interface.
-type MockeventRepository struct {
+// MockEventRepository is a mock of EventRepository interface.
+type MockEventRepository struct {
 	ctrl     *gomock.Controller
-	recorder *MockeventRepositoryMockRecorder
+	recorder *MockEventRepositoryMockRecorder
 	isgomock struct{}
 }
 
-// MockeventRepositoryMockRecorder is the mock recorder for MockeventRepository.
-type MockeventRepositoryMockRecorder struct {
-	mock *MockeventRepository
+// MockEventRepositoryMockRecorder is the mock recorder for MockEventRepository.
+type MockEventRepositoryMockRecorder struct {
+	mock *MockEventRepository
 }
 
-// NewMockeventRepository creates a new mock instance.
-func NewMockeventRepository(ctrl *gomock.Controller) *MockeventRepository {
-	mock := &MockeventRepository{ctrl: ctrl}
-	mock.recorder = &MockeventRepositoryMockRecorder{mock}
+// NewMockEventRepository creates a new mock instance.
+func NewMockEventRepository(ctrl *gomock.Controller) *MockEventRepository {
+	mock := &MockEventRepository{ctrl: ctrl}
+	mock.recorder = &MockEventRepositoryMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockeventRepository) EXPECT() *MockeventRepositoryMockRecorder {
+func (m *MockEventRepository) EXPECT() *MockEventRepositoryMockRecorder {
 	return m.recorder
 }
 
 // Append mocks base method.
-func (m *MockeventRepository) Append(ctx context.Context, e *domain.PATEvent) error {
+func (m *MockEventRepository) Append(ctx context.Context, e *domain.PATEvent) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Append", ctx, e)
 	ret0, _ := ret[0].(error)
@@ -148,9 +148,9 @@ func (m *MockeventRepository) Append(ctx context.Context, e *domain.PATEvent) er
 }
 
 // Append indicates an expected call of Append.
-func (mr *MockeventRepositoryMockRecorder) Append(ctx, e any) *gomock.Call {
+func (mr *MockEventRepositoryMockRecorder) Append(ctx, e any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Append", reflect.TypeOf((*MockeventRepository)(nil).Append), ctx, e)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Append", reflect.TypeOf((*MockEventRepository)(nil).Append), ctx, e)
 }
 
 // MockClock is a mock of Clock interface.

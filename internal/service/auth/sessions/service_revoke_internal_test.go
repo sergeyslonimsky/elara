@@ -27,8 +27,8 @@ func TestService_Revoke(t *testing.T) {
 		{
 			name: "happy path: updates session with RevokedAt and appends event",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				sess := &domain.Session{
@@ -72,7 +72,7 @@ func TestService_Revoke(t *testing.T) {
 		{
 			name: "repo Get returns error propagated",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				repo.EXPECT().Get(gomock.Any(), sessionID).Return(nil, domain.ErrSessionNotFound)
@@ -123,8 +123,8 @@ func TestService_Revoke_ErrorPaths(t *testing.T) {
 		{
 			name: "repo Update error propagated",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				sess := &domain.Session{ID: sessionID, UserID: "user-1", ExpiresAt: now.Add(time.Hour)}
@@ -140,8 +140,8 @@ func TestService_Revoke_ErrorPaths(t *testing.T) {
 		{
 			name: "events Append error propagated",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				sess := &domain.Session{ID: sessionID, UserID: "user-1", ExpiresAt: now.Add(time.Hour)}
@@ -193,8 +193,8 @@ func TestService_RevokeAllForUser(t *testing.T) {
 		{
 			name: "3 active sessions: ListActiveByUser then RevokeAllForUser then 3 Cascade events",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				clk.EXPECT().Now().Return(now)
@@ -241,8 +241,8 @@ func TestService_RevokeAllForUser(t *testing.T) {
 		{
 			name: "zero active sessions: RevokeAllForUser called, no events appended",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				clk.EXPECT().Now().Return(now)
@@ -264,8 +264,8 @@ func TestService_RevokeAllForUser(t *testing.T) {
 		{
 			name: "ListActiveByUser error propagated",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				clk.EXPECT().Now().Return(now)
@@ -318,8 +318,8 @@ func TestService_RevokeAllForUser_ErrorPaths(t *testing.T) {
 		{
 			name: "bulk RevokeAllForUser error propagated",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				clk.EXPECT().Now().Return(now)
@@ -336,8 +336,8 @@ func TestService_RevokeAllForUser_ErrorPaths(t *testing.T) {
 		{
 			name: "events Append error propagated mid-loop",
 			mockFunc: func(ctrl *gomock.Controller) *Service {
-				repo := sessions_mock.NewMocksessionRepository(ctrl)
-				evt := sessions_mock.NewMocksessionEventRepository(ctrl)
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
 				clk := sessions_mock.NewMockClock(ctrl)
 
 				clk.EXPECT().Now().Return(now)
