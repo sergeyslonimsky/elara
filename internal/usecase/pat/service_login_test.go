@@ -61,29 +61,29 @@ func TestService_Login(t *testing.T) {
 			},
 		},
 		{
-			name:     "another user's email is invalid token and records no use",
+			name:     "another user's email is invalid credential and records no use",
 			userName: "bob@example.com",
 			mockFunc: func(m mocks) {
 				m.runReadTx()
 				m.pats.EXPECT().Validate(inTx(readTx), patSecret).Return(activePAT(), nil)
 				m.users.EXPECT().GetByID(inTx(readTx), ownerUUID).Return(activeOwner(), nil)
 			},
-			errIs:   domain.ErrInvalidToken,
+			errIs:   domain.ErrInvalidCredential,
 			wantErr: "login: pat p1: user name is not the owner's email",
 		},
 		{
-			name:     "unparsable user name is invalid token",
+			name:     "unparsable user name is invalid credential",
 			userName: "not an email",
 			mockFunc: func(m mocks) {
 				m.runReadTx()
 				m.pats.EXPECT().Validate(inTx(readTx), patSecret).Return(activePAT(), nil)
 				m.users.EXPECT().GetByID(inTx(readTx), ownerUUID).Return(activeOwner(), nil)
 			},
-			errIs:   domain.ErrInvalidToken,
+			errIs:   domain.ErrInvalidCredential,
 			wantErr: "login: pat p1: user name is not the owner's email",
 		},
 		{
-			name:     "deactivated owner is invalid token even with the right email",
+			name:     "deactivated owner is invalid credential even with the right email",
 			userName: "alice@example.com",
 			mockFunc: func(m mocks) {
 				owner := activeOwner()
@@ -92,19 +92,19 @@ func TestService_Login(t *testing.T) {
 				m.pats.EXPECT().Validate(inTx(readTx), patSecret).Return(activePAT(), nil)
 				m.users.EXPECT().GetByID(inTx(readTx), ownerUUID).Return(owner, nil)
 			},
-			errIs:   domain.ErrInvalidToken,
+			errIs:   domain.ErrInvalidCredential,
 			wantErr: "login: authenticate pat: pat p1: owner is deactivated",
 		},
 		{
-			name:     "invalid secret is invalid token and the name is never compared",
+			name:     "invalid secret is invalid credential and the name is never compared",
 			userName: "bob@example.com",
 			mockFunc: func(m mocks) {
 				m.runReadTx()
 				m.pats.EXPECT().
 					Validate(inTx(readTx), patSecret).
-					Return(nil, fmt.Errorf("pats: unknown secret: %w", domain.ErrInvalidToken))
+					Return(nil, fmt.Errorf("pats: unknown secret: %w", domain.ErrInvalidCredential))
 			},
-			errIs:   domain.ErrInvalidToken,
+			errIs:   domain.ErrInvalidCredential,
 			wantErr: "login: authenticate pat: pats: unknown secret",
 		},
 		{
@@ -115,7 +115,7 @@ func TestService_Login(t *testing.T) {
 				m.pats.EXPECT().Validate(inTx(readTx), patSecret).Return(activePAT(), nil)
 				m.users.EXPECT().GetByID(inTx(readTx), ownerUUID).Return(nil, errors.New("db down"))
 			},
-			notErrIs: domain.ErrInvalidToken,
+			notErrIs: domain.ErrInvalidCredential,
 			wantErr:  "login: authenticate pat: pat p1: get owner: db down",
 		},
 	}

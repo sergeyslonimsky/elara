@@ -45,7 +45,7 @@ func TestService_Validate(t *testing.T) {
 			name:     "not a pat secret (service token shape) is refused without lookup",
 			raw:      "elr_secret",
 			mockFunc: func(mocks) {},
-			errIs:    domain.ErrInvalidToken,
+			errIs:    domain.ErrInvalidCredential,
 			wantErr:  "pats: validate: not a pat secret",
 		},
 		{
@@ -55,7 +55,7 @@ func TestService_Validate(t *testing.T) {
 				m.repo.EXPECT().GetByHash(gomock.Any(), hash).
 					Return(nil, storage.ErrResourceNotFound)
 			},
-			errIs:   domain.ErrInvalidToken,
+			errIs:   domain.ErrInvalidCredential,
 			wantErr: "pats: validate: unknown pat",
 		},
 		{
@@ -66,7 +66,7 @@ func TestService_Validate(t *testing.T) {
 					Return(&domain.PAT{ID: "p1", ExpiresAt: now.Add(time.Hour), RevokedAt: &revokedAt}, nil)
 				m.clock.EXPECT().Now().Return(now)
 			},
-			errIs:   domain.ErrInvalidToken,
+			errIs:   domain.ErrInvalidCredential,
 			wantErr: "pats: validate p1: personal access token revoked",
 		},
 		{
@@ -77,11 +77,11 @@ func TestService_Validate(t *testing.T) {
 					Return(&domain.PAT{ID: "p1", ExpiresAt: now}, nil)
 				m.clock.EXPECT().Now().Return(now)
 			},
-			errIs:   domain.ErrInvalidToken,
+			errIs:   domain.ErrInvalidCredential,
 			wantErr: "pats: validate p1: personal access token expired",
 		},
 		{
-			name: "repository failure is not an invalid token",
+			name: "repository failure is not an invalid credential",
 			raw:  raw,
 			mockFunc: func(m mocks) {
 				m.repo.EXPECT().GetByHash(gomock.Any(), hash).Return(nil, errors.New("db down"))
@@ -109,7 +109,7 @@ func TestService_Validate(t *testing.T) {
 
 			if tt.wantErr != "" {
 				require.EqualError(t, err, tt.wantErr)
-				require.NotErrorIs(t, err, domain.ErrInvalidToken)
+				require.NotErrorIs(t, err, domain.ErrInvalidCredential)
 
 				return
 			}

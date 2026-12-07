@@ -11,7 +11,7 @@ import (
 // Authenticate, plus the user name the client sent must be the owner's email,
 // compared as at login (domain.NormalizeEmail). The secret is checked first,
 // so a name is never compared without a valid PAT. A mismatch is a
-// credential failure like any other and wraps domain.ErrInvalidToken.
+// credential failure like any other and wraps domain.ErrInvalidCredential.
 func (s *Service) Login(ctx context.Context, name, secret, ip string) error {
 	pat, owner, err := s.resolve(ctx, secret)
 	if err != nil {
@@ -19,7 +19,7 @@ func (s *Service) Login(ctx context.Context, name, secret, ip string) error {
 	}
 
 	if !sameEmail(name, owner.Email) {
-		return fmt.Errorf("login: pat %s: user name is not the owner's email: %w", pat.ID, domain.ErrInvalidToken)
+		return fmt.Errorf("login: pat %s: user name is not the owner's email: %w", pat.ID, domain.ErrInvalidCredential)
 	}
 
 	s.markUsed(ctx, pat, ip)

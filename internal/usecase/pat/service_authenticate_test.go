@@ -129,38 +129,38 @@ func TestService_Authenticate(t *testing.T) {
 			want: wantPrincipal(),
 		},
 		{
-			name: "invalid secret propagates as invalid token",
+			name: "invalid secret propagates as invalid credential",
 			mockFunc: func(m mocks) {
 				m.runReadTx()
 				m.pats.EXPECT().
 					Validate(inTx(readTx), patSecret).
-					Return(nil, fmt.Errorf("pats: pat p1 revoked: %w", domain.ErrInvalidToken))
+					Return(nil, fmt.Errorf("pats: pat p1 revoked: %w", domain.ErrInvalidCredential))
 			},
-			errIs:   domain.ErrInvalidToken,
+			errIs:   domain.ErrInvalidCredential,
 			wantErr: "authenticate pat: pats: pat p1 revoked",
 		},
 		{
-			name: "owner not found is invalid token",
+			name: "owner not found is invalid credential",
 			mockFunc: func(m mocks) {
 				m.runReadTx()
 				m.pats.EXPECT().Validate(inTx(readTx), patSecret).Return(activePAT(), nil)
 				m.users.EXPECT().GetByID(inTx(readTx), ownerUUID).Return(nil, storage.ErrResourceNotFound)
 			},
-			errIs:   domain.ErrInvalidToken,
+			errIs:   domain.ErrInvalidCredential,
 			wantErr: "authenticate pat: pat p1: owner not found",
 		},
 		{
-			name: "owner not found as a domain error is invalid token",
+			name: "owner not found as a domain error is invalid credential",
 			mockFunc: func(m mocks) {
 				m.runReadTx()
 				m.pats.EXPECT().Validate(inTx(readTx), patSecret).Return(activePAT(), nil)
 				m.users.EXPECT().GetByID(inTx(readTx), ownerUUID).Return(nil, domain.NewNotFoundError("user", ownerID))
 			},
-			errIs:   domain.ErrInvalidToken,
+			errIs:   domain.ErrInvalidCredential,
 			wantErr: "authenticate pat: pat p1: owner not found",
 		},
 		{
-			name: "deactivated owner is invalid token",
+			name: "deactivated owner is invalid credential",
 			mockFunc: func(m mocks) {
 				owner := activeOwner()
 				owner.Status = domain.UserStatusDeactivated
@@ -168,18 +168,18 @@ func TestService_Authenticate(t *testing.T) {
 				m.pats.EXPECT().Validate(inTx(readTx), patSecret).Return(activePAT(), nil)
 				m.users.EXPECT().GetByID(inTx(readTx), ownerUUID).Return(owner, nil)
 			},
-			errIs:   domain.ErrInvalidToken,
+			errIs:   domain.ErrInvalidCredential,
 			wantErr: "authenticate pat: pat p1: owner is deactivated",
 		},
 		{
-			name: "unparsable owner id is invalid token without a lookup",
+			name: "unparsable owner id is invalid credential without a lookup",
 			mockFunc: func(m mocks) {
 				pat := activePAT()
 				pat.UserID = "not-a-uuid"
 				m.runReadTx()
 				m.pats.EXPECT().Validate(inTx(readTx), patSecret).Return(pat, nil)
 			},
-			errIs:   domain.ErrInvalidToken,
+			errIs:   domain.ErrInvalidCredential,
 			wantErr: `authenticate pat: pat p1: owner id "not-a-uuid"`,
 		},
 		{
@@ -189,7 +189,7 @@ func TestService_Authenticate(t *testing.T) {
 				m.pats.EXPECT().Validate(inTx(readTx), patSecret).Return(activePAT(), nil)
 				m.users.EXPECT().GetByID(inTx(readTx), ownerUUID).Return(nil, errors.New("db down"))
 			},
-			notErrIs: domain.ErrInvalidToken,
+			notErrIs: domain.ErrInvalidCredential,
 			wantErr:  "authenticate pat: pat p1: get owner: db down",
 		},
 		{
@@ -198,7 +198,7 @@ func TestService_Authenticate(t *testing.T) {
 				m.runReadTx()
 				m.pats.EXPECT().Validate(inTx(readTx), patSecret).Return(nil, errors.New("db down"))
 			},
-			notErrIs: domain.ErrInvalidToken,
+			notErrIs: domain.ErrInvalidCredential,
 			wantErr:  "authenticate pat: db down",
 		},
 	}

@@ -97,7 +97,7 @@ func TestAuthServer_Authenticate_PersonalAccessToken(t *testing.T) {
 			mockFunc: func(ctx context.Context, d deps) (*etcdv3.AuthServer, context.Context) {
 				d.pats.EXPECT().
 					Login(ctx, "bob@example.com", patSecret, "").
-					Return(fmt.Errorf("login: pat p1: user name is not the owner's email: %w", domain.ErrInvalidToken))
+					Return(fmt.Errorf("login: pat p1: user name is not the owner's email: %w", domain.ErrInvalidCredential))
 
 				return etcdv3.NewAuthServer(d.tokens, true, etcdv3.WithPATLogin(d.pats)), ctx
 			},

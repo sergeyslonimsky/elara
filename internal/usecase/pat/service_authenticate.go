@@ -18,7 +18,7 @@ import (
 // effect on the next one.
 //
 // Every credential failure — not a PAT secret, unknown, revoked or expired
-// PAT, owner gone or not active — wraps domain.ErrInvalidToken, with the
+// PAT, owner gone or not active — wraps domain.ErrInvalidCredential, with the
 // reason in the message for the log. Any other error is infrastructure.
 //
 // The use is recorded (last used, Used event) at most once per throttle
@@ -65,12 +65,12 @@ func (s *Service) resolve(ctx context.Context, secret string) (*domain.PAT, *dom
 func (s *Service) activeOwner(ctx context.Context, pat *domain.PAT) (*domain.User, error) {
 	id, err := uuid.Parse(pat.UserID)
 	if err != nil {
-		return nil, fmt.Errorf("pat %s: owner id %q: %w", pat.ID, pat.UserID, domain.ErrInvalidToken)
+		return nil, fmt.Errorf("pat %s: owner id %q: %w", pat.ID, pat.UserID, domain.ErrInvalidCredential)
 	}
 
 	owner, err := s.users.GetByID(ctx, id)
 	if errors.Is(err, storage.ErrResourceNotFound) || errors.Is(err, domain.ErrNotFound) {
-		return nil, fmt.Errorf("pat %s: owner not found: %w", pat.ID, domain.ErrInvalidToken)
+		return nil, fmt.Errorf("pat %s: owner not found: %w", pat.ID, domain.ErrInvalidCredential)
 	}
 
 	if err != nil {
@@ -78,7 +78,7 @@ func (s *Service) activeOwner(ctx context.Context, pat *domain.PAT) (*domain.Use
 	}
 
 	if owner.Status != domain.UserStatusActive {
-		return nil, fmt.Errorf("pat %s: owner is %s: %w", pat.ID, owner.Status, domain.ErrInvalidToken)
+		return nil, fmt.Errorf("pat %s: owner is %s: %w", pat.ID, owner.Status, domain.ErrInvalidCredential)
 	}
 
 	return owner, nil

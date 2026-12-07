@@ -86,7 +86,7 @@ func (s *AuthServer) Authenticate(
 	}
 
 	if err := s.check(ctx, req.GetName(), req.GetPassword()); err != nil {
-		if errors.Is(err, domain.ErrInvalidToken) {
+		if errors.Is(err, domain.ErrInvalidCredential) {
 			slog.InfoContext(ctx, "etcd authenticate rejected", "user", req.GetName(), "reason", err)
 
 			return nil, rpctypes.ErrGRPCAuthFailed
@@ -104,7 +104,7 @@ func (s *AuthServer) Authenticate(
 }
 
 // check routes the credential by the password's prefix. A credential failure
-// wraps domain.ErrInvalidToken.
+// wraps domain.ErrInvalidCredential.
 func (s *AuthServer) check(ctx context.Context, name, password string) error {
 	if !domain.IsPATSecret(password) {
 		_, err := s.tokens.Authenticate(ctx, name, password)
@@ -113,7 +113,7 @@ func (s *AuthServer) check(ctx context.Context, name, password string) error {
 	}
 
 	if s.pats == nil {
-		return fmt.Errorf("personal access tokens are disabled: %w", domain.ErrInvalidToken)
+		return fmt.Errorf("personal access tokens are disabled: %w", domain.ErrInvalidCredential)
 	}
 
 	return s.pats.Login(ctx, name, password, grpcpeer.Host(ctx))
