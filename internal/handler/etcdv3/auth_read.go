@@ -27,9 +27,14 @@ type authView interface {
 }
 
 // WithAuthView serves the read-only user and role RPCs from view, each
-// authorized by authz first. Without it they stay Unimplemented.
+// authorized by authz first. Without it — or with a nil view or authz — they
+// stay Unimplemented, never served unauthorized.
 func WithAuthView(view authView, authz Authorizer) AuthServerOption {
 	return func(s *AuthServer) {
+		if view == nil || authz == nil {
+			return
+		}
+
 		s.view = view
 		s.authz = authz
 	}
@@ -165,8 +170,7 @@ func permissionToProto(p etcdauth.RolePermission) *authpb.Permission {
 		return perm
 	}
 
-	perm.Key = []byte("/" + p.Namespace + "/")
-	perm.RangeEnd = []byte("/" + p.Namespace + "0")
+	perm.Key, perm.RangeEnd = domain.NamespacePrefix(p.Namespace)
 
 	return perm
 }

@@ -190,11 +190,12 @@ func (a *AdminBootstrap) ensureSuperAdminGroup(ctx context.Context) error {
 // ensureSuperAdminPolicy writes the break-glass wildcard policy rule for the
 // superadmin group if it is missing.
 func (a *AdminBootstrap) ensureSuperAdminPolicy(ctx context.Context) error {
+	perm := domain.SuperAdminPermission()
 	rule := []string{
 		domain.GroupResource(domain.SystemGroupSuperAdmin),
-		domain.DomainAll,
-		string(domain.ObjectAll),
-		string(domain.ActionAll),
+		perm.Domain,
+		string(perm.Object),
+		string(perm.Action),
 	}
 
 	if err := a.policies.AddPolicyCtx(ctx, "p", "p", rule); err != nil {

@@ -230,12 +230,21 @@ func confinedNamespace(start []byte, startNS string, end []byte) (string, bool) 
 		return "", false
 	}
 
-	inside := bytes.HasPrefix(start, []byte("/"+startNS+"/"))
-	endsInside := bytes.Compare(end, []byte("/"+startNS+"0")) <= 0
+	prefix, prefixEnd := NamespacePrefix(startNS)
+	inside := bytes.HasPrefix(start, prefix)
+	endsInside := bytes.Compare(end, prefixEnd) <= 0
 
 	if !inside || !endsInside {
 		return "", false
 	}
 
 	return startNS, true
+}
+
+// NamespacePrefix is the etcd key range holding exactly the keys of namespace
+// ns: the prefix "/{ns}/" (first result) and its range end "/{ns}0" (second),
+// as etcdctl --prefix computes it. A range within it is confined to ns
+// (KeyRange.Namespace).
+func NamespacePrefix(ns string) ([]byte, []byte) {
+	return []byte("/" + ns + "/"), []byte("/" + ns + "0")
 }

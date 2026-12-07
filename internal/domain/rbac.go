@@ -128,6 +128,24 @@ func NamespaceResource(name string) string {
 	return NamespaceResourcePrefix + name
 }
 
+// NamespaceFromResource is the inverse of NamespaceResource for a single
+// namespace: it returns the name in "namespace:<name>", or false for any other
+// domain (DomainAll included) or an empty name.
+func NamespaceFromResource(resource string) (string, bool) {
+	name, ok := strings.CutPrefix(resource, NamespaceResourcePrefix)
+	if !ok || name == "" {
+		return "", false
+	}
+
+	return name, true
+}
+
+// SuperAdminPermission is every action on every object in every domain: the
+// rule the system superadmin group holds, and what makes a user superadmin.
+func SuperAdminPermission() Permission {
+	return Permission{Object: ObjectAll, Action: ActionAll, Domain: DomainAll}
+}
+
 // IsGroupSubject reports whether the given Casbin subject string refers to a
 // group (i.e. starts with the "group:" prefix). Users appear as bare UUIDs
 // so the absence of the prefix is enough to distinguish them.
