@@ -33,8 +33,14 @@ func miscScenarios() []scenario {
 			e.mustPut("/conf/c/k", "v2") // +2
 			e.mustPut("/conf/c/k", "v3") // +3
 
-			_, err := e.cli.Compact(e.ctx, e.rev(2))
+			_, err := e.cli.Compact(e.ctx, e.rev(100))
+			e.record("compact_future", map[string]string{"err": errObs(err)})
+
+			_, err = e.cli.Compact(e.ctx, e.rev(2))
 			e.record("compact", map[string]string{"err": errObs(err)})
+
+			_, err = e.cli.Compact(e.ctx, e.rev(2))
+			e.record("compact_again", map[string]string{"err": errObs(err)})
 
 			e.get("get_compacted_rev", "/conf/c/k", clientv3.WithRev(e.rev(1)))
 			e.get("get_at_compact_rev", "/conf/c/k", clientv3.WithRev(e.rev(2)))

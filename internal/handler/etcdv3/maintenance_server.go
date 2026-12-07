@@ -2,11 +2,9 @@ package etcdv3
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
-	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -88,13 +86,11 @@ func (s *MaintenanceServer) HashKV(
 	}
 
 	sum, err := s.hasher.HashKV(ctx, req.GetRevision())
+	if err != nil {
+		if rerr := revisionError(err); rerr != nil {
+			return nil, rerr
+		}
 
-	switch {
-	case errors.Is(err, domain.ErrFutureRevision):
-		return nil, rpctypes.ErrGRPCFutureRev
-	case errors.Is(err, domain.ErrRevisionUnavailable):
-		return nil, rpctypes.ErrGRPCCompacted
-	case err != nil:
 		slog.ErrorContext(ctx, "etcd hash kv failed", "error", err)
 
 		return nil, status.Error(codes.Internal, "etcdserver: hash kv failed")
