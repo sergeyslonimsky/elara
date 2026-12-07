@@ -146,7 +146,7 @@ func TestService_Deactivate_Rollback(t *testing.T) {
 	scope := authz.NewScope(pdp, pap, groupRepo)
 
 	userSvc := auth.NewUserService(users)
-	svc := user.New(txm, users, userSvc, groupRepo, mockSessions, pdp, pap, scope)
+	svc := user.New(txm, users, userSvc, groupRepo, mockSessions, newPATService(stack.PkgManager), pdp, pap, scope)
 
 	// Add admin policies so authorization passes
 	require.NoError(

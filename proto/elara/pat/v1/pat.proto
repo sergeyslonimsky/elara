@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package elara.pat.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// A user's personal access token. It works on the etcd-compatible port only
+// (etcdctl --user=<owner email> --password=<secret>) and carries no rights of
+// its own: each request gets the owner's current rights, narrowed by scope.
+// It is not a service Token. The secret is returned once, by IssuePAT.
+message PersonalAccessToken {
+  string id = 1;
+  // Free text for the owner's orientation; not unique.
+  string name = 2;
+  Scope scope = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp expires_at = 5;
+  optional google.protobuf.Timestamp last_used_at = 6;
+  string last_used_ip = 7;
+}
+
+// Scope narrows a PAT below its owner's rights; it never grants anything.
+// The empty scope narrows nothing.
+message Scope {
+  // Refuse every write.
+  bool read_only = 1;
+  // When non-empty, confine the PAT to these namespaces.
+  repeated string namespaces = 2;
+}

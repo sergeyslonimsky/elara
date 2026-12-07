@@ -268,11 +268,7 @@ func (s *Service) Delete(ctx context.Context, actor domain.AuthInfo, userID uuid
 			return fmt.Errorf("pap delete user: %w", err)
 		}
 
-		if err := s.sessions.RevokeAllForUser(ctx, user.ID.String(), actor.UserID, "user deleted"); err != nil {
-			return fmt.Errorf("revoke sessions: %w", err)
-		}
-
-		return nil
+		return s.revokeCredentials(ctx, user.ID.String(), actor.UserID, "user deleted")
 	})
 	if err != nil {
 		return fmt.Errorf("delete user transaction: %w", err)

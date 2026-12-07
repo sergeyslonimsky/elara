@@ -156,6 +156,10 @@ func NewConfig(ctx context.Context) (Config, error) {
 		return Config{}, err
 	}
 
+	if err := c.Client.Auth.PAT.validate(); err != nil {
+		return Config{}, err
+	}
+
 	return c, nil
 }
 

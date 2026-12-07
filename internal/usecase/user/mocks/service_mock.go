@@ -235,3 +235,41 @@ func (mr *MocksessionsServiceMockRecorder) RevokeAllForUser(ctx, userID, revoked
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevokeAllForUser", reflect.TypeOf((*MocksessionsService)(nil).RevokeAllForUser), ctx, userID, revokedBy, reason)
 }
+
+// MockpatsService is a mock of patsService interface.
+type MockpatsService struct {
+	ctrl     *gomock.Controller
+	recorder *MockpatsServiceMockRecorder
+	isgomock struct{}
+}
+
+// MockpatsServiceMockRecorder is the mock recorder for MockpatsService.
+type MockpatsServiceMockRecorder struct {
+	mock *MockpatsService
+}
+
+// NewMockpatsService creates a new mock instance.
+func NewMockpatsService(ctrl *gomock.Controller) *MockpatsService {
+	mock := &MockpatsService{ctrl: ctrl}
+	mock.recorder = &MockpatsServiceMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockpatsService) EXPECT() *MockpatsServiceMockRecorder {
+	return m.recorder
+}
+
+// RevokeAllForUser mocks base method.
+func (m *MockpatsService) RevokeAllForUser(ctx context.Context, userID, actorID, reason string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RevokeAllForUser", ctx, userID, actorID, reason)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RevokeAllForUser indicates an expected call of RevokeAllForUser.
+func (mr *MockpatsServiceMockRecorder) RevokeAllForUser(ctx, userID, actorID, reason any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevokeAllForUser", reflect.TypeOf((*MockpatsService)(nil).RevokeAllForUser), ctx, userID, actorID, reason)
+}

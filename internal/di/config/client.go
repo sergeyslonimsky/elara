@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/sergeyslonimsky/core/di"
@@ -25,6 +27,33 @@ type ClientRecentEvents struct {
 
 type ClientAuth struct {
 	Enabled bool
+	PAT     PATConfig
+}
+
+const (
+	defaultPATTTL    = 30 * 24 * time.Hour  // one month
+	defaultPATMaxTTL = 365 * 24 * time.Hour // one year
+)
+
+// PATConfig bounds the lifetime of users' personal access tokens. Expiry is
+// mandatory: a PAT issued without one gets DefaultTTL, and none may outlive
+// MaxTTL. The same limits apply to every owner, superadmins included.
+type PATConfig struct {
+	DefaultTTL time.Duration
+	MaxTTL     time.Duration
+}
+
+// ErrPATDefaultTTLAboveMax is returned at startup when the default PAT
+// lifetime exceeds the maximum, which would make every PAT issued without an
+// explicit expiry invalid.
+var ErrPATDefaultTTLAboveMax = errors.New("client.auth.pat.default_ttl exceeds client.auth.pat.max_ttl")
+
+func (c PATConfig) validate() error {
+	if c.DefaultTTL > c.MaxTTL {
+		return fmt.Errorf("%w (%s > %s)", ErrPATDefaultTTLAboveMax, c.DefaultTTL, c.MaxTTL)
+	}
+
+	return nil
 }
 
 func newClientConfig(cfg *di.Config) Client {
@@ -34,6 +63,10 @@ func newClientConfig(cfg *di.Config) Client {
 		},
 		Auth: ClientAuth{
 			Enabled: di.Get[bool](cfg, "client.auth.enabled"),
+			PAT: PATConfig{
+				DefaultTTL: durOrDefault(di.Get[time.Duration](cfg, "client.auth.pat.default_ttl"), defaultPATTTL),
+				MaxTTL:     durOrDefault(di.Get[time.Duration](cfg, "client.auth.pat.max_ttl"), defaultPATMaxTTL),
+			},
 		},
 		History: ClientHistory{
 			MaxRecords: intOrDefault(

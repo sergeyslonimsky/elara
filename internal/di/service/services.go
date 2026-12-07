@@ -8,6 +8,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/service/auth"
 	"github.com/sergeyslonimsky/elara/internal/service/auth/casbin"
+	"github.com/sergeyslonimsky/elara/internal/service/auth/pats"
 	"github.com/sergeyslonimsky/elara/internal/service/auth/sessions"
 	"github.com/sergeyslonimsky/elara/internal/service/authz"
 	"github.com/sergeyslonimsky/elara/internal/service/schemavalidator"
@@ -19,6 +20,7 @@ import (
 	groupuc "github.com/sergeyslonimsky/elara/internal/usecase/group"
 	leaseuc "github.com/sergeyslonimsky/elara/internal/usecase/lease"
 	nsuc "github.com/sergeyslonimsky/elara/internal/usecase/namespace"
+	patuc "github.com/sergeyslonimsky/elara/internal/usecase/pat"
 	profileuc "github.com/sergeyslonimsky/elara/internal/usecase/profile"
 	schemauc "github.com/sergeyslonimsky/elara/internal/usecase/schema"
 	tokenuc "github.com/sergeyslonimsky/elara/internal/usecase/token"
@@ -41,6 +43,7 @@ type Services struct {
 	User      *useruc.Service
 	Group     *groupuc.Service
 	Token     *tokenuc.Service
+	PAT       *patuc.Service
 	Auth      *authuc.Service
 	Filter    *filteruc.Service
 	Lease     *leaseuc.Service
@@ -49,6 +52,10 @@ type Services struct {
 	// granted and renewed but never expire, so keys attached to one outlive
 	// their TTL.
 	LeaseExpirer *leaseuc.Expirer
+
+	// PATs is the personal access token lifecycle service. The etcd port
+	// authenticates PATs through it.
+	PATs *pats.Service
 
 	// Authz is the shared per-RPC authorization gate used by v2 handlers.
 	// It is exposed on Services so V2Handlers wiring can pass it into each
@@ -79,6 +86,10 @@ func NewServices(
 	authzSvc := authz.NewAuthz(pdp)
 	userSvc := auth.NewUserService(a.AuthUsers)
 	adminBootstrap := auth.NewAdminBootstrap(a.StorageManager, userSvc, a.AuthGroups, a.AuthPolicy)
+	patSvc := pats.New(a.PATRepo, a.PATEventRepo, pats.RealClock{}, pats.Limits{
+		DefaultTTL: cfg.Client.Auth.PAT.DefaultTTL,
+		MaxTTL:     cfg.Client.Auth.PAT.MaxTTL,
+	})
 
 	services := &Services{
 		Config: configuc.New(
@@ -109,12 +120,15 @@ func NewServices(
 			userSvc,
 			a.AuthGroups,
 			sessionSvc,
+			patSvc,
 			pdp,
 			pap,
 			scope,
 		),
 		Group:  groupuc.New(a.StorageManager, a.AuthGroups, pdp, pap, scope),
 		Token:  tokenuc.New(a.StorageManager, pdp, a.AuthTokens),
+		PAT:    patuc.New(a.StorageManager, patSvc, scope),
+		PATs:   patSvc,
 		Filter: filteruc.New(pdp, a.NamespaceRepo, a.AuthGroups, a.AuthUsers),
 
 		Authz:          authzSvc,

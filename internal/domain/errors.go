@@ -25,8 +25,12 @@ var (
 	ErrSessionNotFound        = errors.New("session not found")
 	ErrSessionExpired         = errors.New("session expired")
 	ErrSessionRevoked         = errors.New("session revoked")
-	ErrUserDeactivated        = errors.New("user is deactivated")
-	ErrIdentityTaken          = errors.New("identity already taken")
+	// ErrPATRevoked and ErrPATExpired wrap ErrInvalidToken: on the wire every
+	// PAT authentication failure looks the same; the reason is for logs.
+	ErrPATRevoked      = fmt.Errorf("personal access token revoked: %w", ErrInvalidToken)
+	ErrPATExpired      = fmt.Errorf("personal access token expired: %w", ErrInvalidToken)
+	ErrUserDeactivated = errors.New("user is deactivated")
+	ErrIdentityTaken   = errors.New("identity already taken")
 	// ErrInvalidIdentityProvider is returned by NewIdentity when the provider
 	// tag is neither ProviderBasic nor an OIDC variant ("oidc" / "oidc:<id>").
 	// This is a programming error (typo in code), not user input.
