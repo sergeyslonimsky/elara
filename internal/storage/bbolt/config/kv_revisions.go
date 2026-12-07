@@ -278,6 +278,11 @@ func listRevisionRecords(q bbolt.Querier, sinceRevision int64, limit int) ([]*do
 	c := q.Bucket(bucketChangelog).Cursor()
 	for k, v := c.Seek(revisionBytes(sinceRevision + 1)); k != nil; k, v = c.Next() {
 		rev := parseChangelogKey(k)
+		// A page never splits a revision, so limit bounds the page only up
+		// to the last revision it reaches: a Txn or DeleteRange that changed
+		// a million keys at one revision comes back whole, held in memory at
+		// once. Splitting it would make a caller paging by main revision skip
+		// or repeat changes.
 		if len(out) >= limit && (len(out) == 0 || rev.Main != out[len(out)-1].Rev.Main) {
 			break
 		}
