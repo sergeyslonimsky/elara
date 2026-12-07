@@ -283,9 +283,12 @@ func TestRepository_ListByUser(t *testing.T) {
 
 	revokedAt := testNow.Add(time.Hour)
 
+	// Index keys sort as user-0, user-1, user-10, user-3: user-1 and user-10
+	// share a prefix and user-10 sits between two other owners.
 	tests := []struct {
 		name    string
 		userID  string
+		inTx    bool // list inside a read transaction instead of auto-tx
 		wantIDs []string
 	}{
 		{
@@ -293,25 +296,57 @@ func TestRepository_ListByUser(t *testing.T) {
 			userID:  "user-1",
 			wantIDs: []string{"a", "b", "c"},
 		},
+		{
+			name:    "all pats of the user inside a read transaction",
+			userID:  "user-1",
+			inTx:    true,
+			wantIDs: []string{"a", "b", "c"},
+		},
 		{name: "user whose id shares a prefix is not mixed in", userID: "user-10", wantIDs: []string{"d"}},
-		{name: "user without pats", userID: "user-2", wantIDs: []string{}},
+		{
+			name:    "owner sorting between other owners, inside a read transaction",
+			userID:  "user-10",
+			inTx:    true,
+			wantIDs: []string{"d"},
+		},
+		{name: "first owner in key order", userID: "user-0", inTx: true, wantIDs: []string{"e"}},
+		{name: "last owner in key order", userID: "user-3", inTx: true, wantIDs: []string{"f"}},
+		{name: "user without pats sorting between owners", userID: "user-2", wantIDs: []string{}},
+		{name: "user without pats sorting after every owner", userID: "user-9", inTx: true, wantIDs: []string{}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			repo := patrepo.NewRepository(newManager(t))
+			mgr := newManager(t)
+			repo := patrepo.NewRepository(mgr)
 			for _, p := range []*domain.PAT{
 				newPAT(t, "c", "user-1"),
 				newPAT(t, "a", "user-1"),
 				newPAT(t, "b", "user-1", func(p *domain.PAT) { p.RevokedAt = &revokedAt }),
 				newPAT(t, "d", "user-10"),
+				newPAT(t, "e", "user-0"),
+				newPAT(t, "f", "user-3"),
 			} {
 				require.NoError(t, repo.Create(t.Context(), p))
 			}
 
-			got, err := repo.ListByUser(t.Context(), tt.userID)
+			var (
+				got []*domain.PAT
+				err error
+			)
+
+			if tt.inTx {
+				require.NoError(t, mgr.WithReadTx(t.Context(), func(ctx context.Context) error {
+					got, err = repo.ListByUser(ctx, tt.userID)
+
+					return nil
+				}))
+			} else {
+				got, err = repo.ListByUser(t.Context(), tt.userID)
+			}
+
 			require.NoError(t, err)
 
 			ids := make([]string, 0, len(got))

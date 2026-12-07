@@ -14,6 +14,8 @@ package pat
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/service/auth/pats"
 	"github.com/sergeyslonimsky/elara/internal/storage"
@@ -30,18 +32,26 @@ type (
 	userScope interface {
 		RequireManageUser(ctx context.Context, actor, target string) error
 	}
+
+	// userReader loads a PAT's owner so that issue can refuse an owner who is
+	// no longer active, inside the issuing transaction.
+	userReader interface {
+		GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error)
+	}
 )
 
 type Service struct {
 	txm   storage.Manager
 	pats  patService
+	users userReader
 	scope userScope
 }
 
-func New(txm storage.Manager, patSvc patService, scope userScope) *Service {
+func New(txm storage.Manager, patSvc patService, users userReader, scope userScope) *Service {
 	return &Service{
 		txm:   txm,
 		pats:  patSvc,
+		users: users,
 		scope: scope,
 	}
 }

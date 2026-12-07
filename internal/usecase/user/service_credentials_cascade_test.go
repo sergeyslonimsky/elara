@@ -2,6 +2,7 @@ package user_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -115,23 +116,31 @@ func seedCredentials(
 	return creds
 }
 
-func patEventTypes(t *testing.T, pkgManager pkgbbolt.Manager, patID string) []domain.PATEventType {
+// patEvent is the part of a PATEvent the cascade tests assert on.
+type patEvent struct {
+	Type    domain.PATEventType
+	ActorID string
+	Reason  string
+}
+
+func patEvents(t *testing.T, pkgManager pkgbbolt.Manager, patID string) []patEvent {
 	t.Helper()
 
 	evs, err := patrepo.NewEventRepository(pkgManager).ListByPAT(t.Context(), patID)
 	require.NoError(t, err)
 
-	out := make([]domain.PATEventType, 0, len(evs))
+	out := make([]patEvent, 0, len(evs))
 	for _, e := range evs {
-		out = append(out, e.Type)
+		out = append(out, patEvent{Type: e.Type, ActorID: e.ActorID, Reason: e.Reason})
 	}
 
 	return out
 }
 
-// TestService_CredentialCascade: deactivating or deleting a user revokes the
-// user's sessions and PATs (cascade events, actor = admin), leaves other
-// users' PATs working and never touches the service Tokens the user issued.
+// TestService_CredentialCascade: deactivating, deleting or an admin password
+// reset revokes the user's sessions and PATs (cascade events, actor = admin),
+// leaves other users' PATs working and never touches the service Tokens the
+// user issued.
 func TestService_CredentialCascade(t *testing.T) {
 	t.Parallel()
 
@@ -141,6 +150,8 @@ func TestService_CredentialCascade(t *testing.T) {
 		act func(t *testing.T, svc *user.Service, target uuid.UUID)
 		// wantUser asserts the target's account state after act.
 		wantUser func(t *testing.T, users *userrepo.Repository, target uuid.UUID)
+		// wantReason is the reason recorded on each cascade event.
+		wantReason string
 	}{
 		{
 			name: "deactivate",
@@ -157,6 +168,7 @@ func TestService_CredentialCascade(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, domain.UserStatusDeactivated, u.Status)
 			},
+			wantReason: "account deactivated",
 		},
 		{
 			name: "deactivate then reactivate does not restore the pats",
@@ -176,6 +188,7 @@ func TestService_CredentialCascade(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, domain.UserStatusActive, u.Status)
 			},
+			wantReason: "account deactivated",
 		},
 		{
 			name: "delete",
@@ -190,6 +203,23 @@ func TestService_CredentialCascade(t *testing.T) {
 				_, err := users.GetByID(t.Context(), target)
 				require.ErrorIs(t, err, storage.ErrResourceNotFound)
 			},
+			wantReason: "user deleted",
+		},
+		{
+			name: "admin password reset",
+			act: func(t *testing.T, svc *user.Service, target uuid.UUID) {
+				t.Helper()
+
+				require.NoError(t, svc.ResetPassword(t.Context(), adminActor(), target, resetPassword))
+			},
+			wantUser: func(t *testing.T, users *userrepo.Repository, target uuid.UUID) {
+				t.Helper()
+
+				u, err := users.GetByID(t.Context(), target)
+				require.NoError(t, err)
+				assert.Equal(t, domain.UserStatusActive, u.Status)
+			},
+			wantReason: "password reset by admin",
 		},
 	}
 
@@ -224,8 +254,11 @@ func TestService_CredentialCascade(t *testing.T) {
 				assert.Equal(t, adminID, p.RevokedBy)
 
 				assert.ElementsMatch(t,
-					[]domain.PATEventType{domain.PATEventCreated, domain.PATEventRevokedCascade},
-					patEventTypes(t, st.pkgManager, creds.patIDs[i]))
+					[]patEvent{
+						{Type: domain.PATEventCreated, ActorID: target.String()},
+						{Type: domain.PATEventRevokedCascade, ActorID: adminID, Reason: tt.wantReason},
+					},
+					patEvents(t, st.pkgManager, creds.patIDs[i]))
 			}
 
 			list, err := patSvc.ListByUser(t.Context(), target.String())
@@ -273,6 +306,16 @@ func TestService_CredentialCascade_Atomic(t *testing.T) {
 				t.Helper()
 
 				return svc.Delete(t.Context(), adminActor(), target)
+			},
+			wantErr:  "revoke personal access tokens: " + assert.AnError.Error(),
+			wantUser: domain.UserStatusActive,
+		},
+		{
+			name: "admin password reset",
+			act: func(t *testing.T, svc *user.Service, target uuid.UUID) error {
+				t.Helper()
+
+				return svc.ResetPassword(t.Context(), adminActor(), target, resetPassword)
 			},
 			wantErr:  "revoke personal access tokens: " + assert.AnError.Error(),
 			wantUser: domain.UserStatusActive,
@@ -330,6 +373,92 @@ func TestService_CredentialCascade_Atomic(t *testing.T) {
 			for _, raw := range creds.patSecrets {
 				_, err := patSvc.Validate(t.Context(), raw)
 				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+// TestService_ResetPassword_RollbackKeepsPATs: a reset that fails after the
+// credential revocation started rolls the PAT revocation back with it, so
+// the target's PATs keep working and record no cascade event.
+func TestService_ResetPassword_RollbackKeepsPATs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		mockFunc func(m mockStack)
+		wantErr  string
+	}{
+		{
+			name: "set password fails after sessions and pats were revoked",
+			mockFunc: func(m mockStack) {
+				m.store.EXPECT().
+					GetByID(gomock.Any(), targetUUID).
+					Return(&domain.User{ID: targetUUID, Email: targetEmail}, nil)
+				m.sessions.EXPECT().
+					RevokeAllForUser(gomock.Any(), targetID, adminID, "password reset by admin").
+					Return(nil)
+				m.store.EXPECT().
+					SetPassword(gomock.Any(), targetUUID, gomock.Any(), true).
+					Return(errors.New("disk failure"))
+			},
+			wantErr: "set password: disk failure",
+		},
+		{
+			name: "session revocation fails before the pats are reached",
+			mockFunc: func(m mockStack) {
+				m.store.EXPECT().
+					GetByID(gomock.Any(), targetUUID).
+					Return(&domain.User{ID: targetUUID, Email: targetEmail}, nil)
+				m.sessions.EXPECT().
+					RevokeAllForUser(gomock.Any(), targetID, adminID, "password reset by admin").
+					Return(errors.New("session store down"))
+			},
+			wantErr: "revoke sessions: session store down",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			m := setupServiceWithMockStore(t)
+			seedAdminAllOnMockStack(t, m)
+
+			patSvc := newPATService(m.pkgManager)
+
+			var (
+				ids     []string
+				secrets []string
+			)
+
+			require.NoError(t, m.txm.WithTx(t.Context(), func(ctx context.Context) error {
+				for _, name := range []string{"laptop", "ci"} {
+					p, raw, err := patSvc.Issue(ctx, pats.IssueParams{UserID: targetID, Name: name})
+					if err != nil {
+						return err
+					}
+
+					ids = append(ids, p.ID)
+					secrets = append(secrets, raw)
+				}
+
+				return nil
+			}))
+
+			tt.mockFunc(m)
+
+			err := m.svc.ResetPassword(t.Context(), adminActor(), targetUUID, resetPassword)
+			require.ErrorContains(t, err, "reset password transaction: ")
+			require.ErrorContains(t, err, tt.wantErr)
+
+			for i, raw := range secrets {
+				_, err := patSvc.Validate(t.Context(), raw)
+				require.NoError(t, err, "pat %d must survive the rolled-back reset", i)
+
+				assert.Equal(t,
+					[]patEvent{{Type: domain.PATEventCreated, ActorID: targetID}},
+					patEvents(t, m.pkgManager, ids[i]))
 			}
 		})
 	}

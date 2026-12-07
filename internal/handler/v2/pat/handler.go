@@ -6,6 +6,7 @@ package pat
 
 import (
 	"context"
+	"net"
 	"time"
 
 	"connectrpc.com/connect"
@@ -65,7 +66,7 @@ func (h *Handler) IssuePAT(
 			Namespaces: req.Msg.GetScope().GetNamespaces(),
 		},
 		ExpiresAt: expiresAt,
-		IP:        req.Peer().Addr,
+		IP:        peerHost(req.Peer().Addr),
 	}
 
 	pat, secret, err := h.uc.Issue(ctx, actor, in)
@@ -186,4 +187,15 @@ func toProto(p *domain.PAT) *patv1.PersonalAccessToken {
 	}
 
 	return out
+}
+
+// peerHost strips the port from a peer address; an address without one is
+// returned as is.
+func peerHost(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+
+	return host
 }

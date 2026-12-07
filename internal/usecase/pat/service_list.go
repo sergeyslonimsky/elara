@@ -28,11 +28,19 @@ func (s *Service) ListForUser(
 	actor domain.AuthInfo,
 	userID string,
 ) ([]*domain.PAT, error) {
-	if err := s.authorizeTarget(ctx, actor, userID); err != nil {
-		return nil, err
-	}
+	var list []*domain.PAT
 
-	list, err := s.pats.ListByUser(ctx, userID)
+	err := s.txm.WithTx(ctx, func(ctx context.Context) error {
+		if err := s.authorizeTarget(ctx, actor, userID); err != nil {
+			return err
+		}
+
+		var err error
+
+		list, err = s.pats.ListByUser(ctx, userID)
+
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list user pats: %w", err)
 	}

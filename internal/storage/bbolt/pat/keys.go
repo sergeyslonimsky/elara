@@ -26,7 +26,9 @@ func byOwnerPrefix(ownerID string) []byte {
 }
 
 // childIDs returns the child IDs stored under ownerID in an index bucket, in
-// key order.
+// key order. It walks the bucket with ForEach rather than seeking a cursor:
+// outside a transaction the querier's bucket has no cursor support, and
+// lists are read both inside and outside one.
 func childIDs(idx bbolt.Bucket, ownerID string) ([]string, error) {
 	prefix := byOwnerPrefix(ownerID)
 

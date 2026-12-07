@@ -13,6 +13,7 @@ import (
 	context "context"
 	reflect "reflect"
 
+	uuid "github.com/google/uuid"
 	domain "github.com/sergeyslonimsky/elara/internal/domain"
 	pats "github.com/sergeyslonimsky/elara/internal/service/auth/pats"
 	gomock "go.uber.org/mock/gomock"
@@ -138,4 +139,43 @@ func (m *MockuserScope) RequireManageUser(ctx context.Context, actor, target str
 func (mr *MockuserScopeMockRecorder) RequireManageUser(ctx, actor, target any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RequireManageUser", reflect.TypeOf((*MockuserScope)(nil).RequireManageUser), ctx, actor, target)
+}
+
+// MockuserReader is a mock of userReader interface.
+type MockuserReader struct {
+	ctrl     *gomock.Controller
+	recorder *MockuserReaderMockRecorder
+	isgomock struct{}
+}
+
+// MockuserReaderMockRecorder is the mock recorder for MockuserReader.
+type MockuserReaderMockRecorder struct {
+	mock *MockuserReader
+}
+
+// NewMockuserReader creates a new mock instance.
+func NewMockuserReader(ctrl *gomock.Controller) *MockuserReader {
+	mock := &MockuserReader{ctrl: ctrl}
+	mock.recorder = &MockuserReaderMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockuserReader) EXPECT() *MockuserReaderMockRecorder {
+	return m.recorder
+}
+
+// GetByID mocks base method.
+func (m *MockuserReader) GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetByID", ctx, id)
+	ret0, _ := ret[0].(*domain.User)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetByID indicates an expected call of GetByID.
+func (mr *MockuserReaderMockRecorder) GetByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByID", reflect.TypeOf((*MockuserReader)(nil).GetByID), ctx, id)
 }

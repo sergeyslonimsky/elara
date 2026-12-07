@@ -15,7 +15,7 @@ import (
 func TestService_RevokeMine(t *testing.T) {
 	t.Parallel()
 
-	byOwner := pats.RevokeParams{ActorID: "owner", Reason: "revoked by owner", Type: domain.PATEventRevokedByUser}
+	byOwner := pats.RevokeParams{ActorID: ownerID, Reason: "revoked by owner", Type: domain.PATEventRevokedByUser}
 
 	tests := []struct {
 		name     string
@@ -29,7 +29,7 @@ func TestService_RevokeMine(t *testing.T) {
 			actor: owner,
 			mockFunc: func(m mocks) {
 				m.passTx(1)
-				m.pats.EXPECT().Get(gomock.Any(), "p1").Return(&domain.PAT{ID: "p1", UserID: "owner"}, nil)
+				m.pats.EXPECT().Get(gomock.Any(), "p1").Return(&domain.PAT{ID: "p1", UserID: ownerID}, nil)
 				m.pats.EXPECT().Revoke(gomock.Any(), "p1", byOwner).Return(nil)
 			},
 		},
@@ -38,7 +38,7 @@ func TestService_RevokeMine(t *testing.T) {
 			actor: owner,
 			mockFunc: func(m mocks) {
 				m.passTx(1)
-				m.pats.EXPECT().Get(gomock.Any(), "p1").Return(&domain.PAT{ID: "p1", UserID: "someone-else"}, nil)
+				m.pats.EXPECT().Get(gomock.Any(), "p1").Return(&domain.PAT{ID: "p1", UserID: otherID}, nil)
 			},
 			errIs:   domain.ErrNotFound,
 			wantErr: "revoke own pat: not found",
@@ -74,7 +74,7 @@ func TestService_RevokeMine(t *testing.T) {
 			actor: owner,
 			mockFunc: func(m mocks) {
 				m.passTx(1)
-				m.pats.EXPECT().Get(gomock.Any(), "p1").Return(&domain.PAT{ID: "p1", UserID: "owner"}, nil)
+				m.pats.EXPECT().Get(gomock.Any(), "p1").Return(&domain.PAT{ID: "p1", UserID: ownerID}, nil)
 				m.pats.EXPECT().Revoke(gomock.Any(), "p1", byOwner).Return(errors.New("db down"))
 			},
 			wantErr: "revoke own pat: revoke pat: db down",
@@ -111,8 +111,8 @@ func TestService_RevokeMine(t *testing.T) {
 func TestService_RevokeForUser(t *testing.T) {
 	t.Parallel()
 
-	byAdmin := pats.RevokeParams{ActorID: "admin", Reason: "revoked by admin", Type: domain.PATEventRevokedByAdmin}
-	byOwner := pats.RevokeParams{ActorID: "owner", Reason: "revoked by owner", Type: domain.PATEventRevokedByUser}
+	byAdmin := pats.RevokeParams{ActorID: adminID, Reason: "revoked by admin", Type: domain.PATEventRevokedByAdmin}
+	byOwner := pats.RevokeParams{ActorID: ownerID, Reason: "revoked by owner", Type: domain.PATEventRevokedByUser}
 
 	tests := []struct {
 		name     string
@@ -125,31 +125,31 @@ func TestService_RevokeForUser(t *testing.T) {
 		{
 			name:   "admin with manage-user rights revokes as revoked_by_admin",
 			actor:  admin,
-			userID: "owner",
+			userID: ownerID,
 			mockFunc: func(m mocks) {
 				m.passTx(2)
-				m.scope.EXPECT().RequireManageUser(gomock.Any(), "admin", "owner").Return(nil)
-				m.pats.EXPECT().Get(gomock.Any(), "p1").Return(&domain.PAT{ID: "p1", UserID: "owner"}, nil)
+				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).Return(nil)
+				m.pats.EXPECT().Get(gomock.Any(), "p1").Return(&domain.PAT{ID: "p1", UserID: ownerID}, nil)
 				m.pats.EXPECT().Revoke(gomock.Any(), "p1", byAdmin).Return(nil)
 			},
 		},
 		{
 			name:   "owner through the admin path revokes as revoked_by_user without a scope check",
 			actor:  owner,
-			userID: "owner",
+			userID: ownerID,
 			mockFunc: func(m mocks) {
 				m.passTx(2)
-				m.pats.EXPECT().Get(gomock.Any(), "p1").Return(&domain.PAT{ID: "p1", UserID: "owner"}, nil)
+				m.pats.EXPECT().Get(gomock.Any(), "p1").Return(&domain.PAT{ID: "p1", UserID: ownerID}, nil)
 				m.pats.EXPECT().Revoke(gomock.Any(), "p1", byOwner).Return(nil)
 			},
 		},
 		{
 			name:   "actor without rights is denied before any lookup",
 			actor:  admin,
-			userID: "owner",
+			userID: ownerID,
 			mockFunc: func(m mocks) {
 				m.passTx(1)
-				m.scope.EXPECT().RequireManageUser(gomock.Any(), "admin", "owner").Return(domain.ErrForbidden)
+				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).Return(domain.ErrForbidden)
 			},
 			errIs:   domain.ErrForbidden,
 			wantErr: "revoke user pat: manage user pats: forbidden",
@@ -157,10 +157,10 @@ func TestService_RevokeForUser(t *testing.T) {
 		{
 			name:   "anti-escalation denies",
 			actor:  admin,
-			userID: "owner",
+			userID: ownerID,
 			mockFunc: func(m mocks) {
 				m.passTx(1)
-				m.scope.EXPECT().RequireManageUser(gomock.Any(), "admin", "owner").
+				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).
 					Return(domain.ErrPermissionEscalation)
 			},
 			errIs:   domain.ErrPermissionEscalation,
@@ -169,11 +169,11 @@ func TestService_RevokeForUser(t *testing.T) {
 		{
 			name:   "pat of a different user than userID answers not found",
 			actor:  admin,
-			userID: "owner",
+			userID: ownerID,
 			mockFunc: func(m mocks) {
 				m.passTx(2)
-				m.scope.EXPECT().RequireManageUser(gomock.Any(), "admin", "owner").Return(nil)
-				m.pats.EXPECT().Get(gomock.Any(), "p1").Return(&domain.PAT{ID: "p1", UserID: "victim"}, nil)
+				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).Return(nil)
+				m.pats.EXPECT().Get(gomock.Any(), "p1").Return(&domain.PAT{ID: "p1", UserID: otherID}, nil)
 			},
 			errIs:   domain.ErrNotFound,
 			wantErr: "revoke user pat: not found",
@@ -181,7 +181,7 @@ func TestService_RevokeForUser(t *testing.T) {
 		{
 			name:   "unauthenticated",
 			actor:  anon,
-			userID: "owner",
+			userID: ownerID,
 			mockFunc: func(m mocks) {
 				m.passTx(1)
 			},

@@ -221,6 +221,8 @@ type mockStack struct {
 	bolt     *bbolt.Store
 	enforcer *casbin.Enforcer
 	txm      *bbolt.Manager
+	// pkgManager backs the real PAT service wired into svc.
+	pkgManager pkgbbolt.Manager
 }
 
 func setupServiceWithMockStore(t *testing.T) mockStack {
@@ -243,12 +245,13 @@ func setupServiceWithMockStore(t *testing.T) mockStack {
 		svc: user.New(
 			txm, mockStore, mockUsers, groupRepo, sessionSvc, newPATService(stack.PkgManager), pdp, pap, scope,
 		),
-		store:    mockStore,
-		users:    mockUsers,
-		sessions: sessionSvc,
-		bolt:     stack.Store,
-		enforcer: stack.Enforcer,
-		txm:      txm,
+		store:      mockStore,
+		users:      mockUsers,
+		sessions:   sessionSvc,
+		bolt:       stack.Store,
+		enforcer:   stack.Enforcer,
+		txm:        txm,
+		pkgManager: stack.PkgManager,
 	}
 }
 

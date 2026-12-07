@@ -72,7 +72,7 @@ func (s *Service) resolveExpiry(params IssueParams, now time.Time) (time.Time, e
 		return time.Time{}, domain.NewValidationError("expiresAt", "expires_at must be in the future")
 	}
 
-	if expiresAt.After(now.Add(s.limits.MaxTTL)) {
+	if expiresAt.After(now.Add(s.limits.MaxTTL + maxExpirySkew)) {
 		return time.Time{}, domain.NewValidationError(
 			"expiresAt",
 			fmt.Sprintf("expires_at must be at most %s from now", s.limits.MaxTTL),
