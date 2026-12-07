@@ -14,8 +14,7 @@ import (
 	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
 )
 
-//go:generate mockgen -destination=mocks/mock_maintenance.go -package=etcdv3_mock . MaintenanceRepo
-//go:generate mockgen -destination=mocks/maintenance_server_mock.go -package=etcdv3_mock -source=maintenance_server.go -exclude_interfaces=MaintenanceRepo
+//go:generate mockgen -destination=mocks/maintenance_server_mock.go -package=etcdv3_mock -source=maintenance_server.go
 
 // MaintenanceRepo exposes the minimum needed for Status responses.
 type MaintenanceRepo interface {
