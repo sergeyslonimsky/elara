@@ -17,6 +17,7 @@ import (
 	grouprepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/group"
 	leaserepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/lease"
 	namespacerepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/namespace"
+	patrepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/pat"
 	policyrepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/policy"
 	schemarepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/schema"
 	sessionrepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/session"
@@ -41,6 +42,8 @@ type Adapters struct {
 	AuthPolicy        *policyrepo.Repository
 	SessionRepo       *sessionrepo.Repository
 	SessionEventRepo  *sessionrepo.EventRepository
+	PATRepo           *patrepo.Repository
+	PATEventRepo      *patrepo.EventRepository
 	LeaseRepo         *leaserepo.Repository
 	Watch             *watchadapter.Publisher
 	WebhookDispatcher *webhookadapter.Dispatcher
@@ -97,6 +100,8 @@ func NewAdapters(ctx context.Context, cfg config.Config) (*Adapters, error) {
 		AuthPolicy:        policyrepo.NewRepository(pkgManager),
 		SessionRepo:       sessionrepo.NewRepository(pkgManager),
 		SessionEventRepo:  sessionrepo.NewEventRepository(pkgManager),
+		PATRepo:           patrepo.NewRepository(pkgManager),
+		PATEventRepo:      patrepo.NewEventRepository(pkgManager),
 		LeaseRepo:         leaserepo.NewRepository(pkgManager),
 		Watch:             watchPublisher,
 		WebhookDispatcher: webhookDispatcher,

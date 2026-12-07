@@ -46,6 +46,13 @@ type (
 	sessionsService interface {
 		RevokeAllForUser(ctx context.Context, userID, revokedBy, reason string) error
 	}
+
+	// patsService revokes a user's personal access tokens when the user is
+	// deactivated or deleted. Service Tokens are never touched by user
+	// lifecycle events.
+	patsService interface {
+		RevokeAllForUser(ctx context.Context, userID, actorID, reason string) error
+	}
 )
 
 type Service struct {
@@ -54,6 +61,7 @@ type Service struct {
 	users    UserManager
 	groups   domain.GroupReader
 	sessions sessionsService
+	pats     patsService
 	pdp      *authz.PDP
 	pap      *authz.PAP
 	scope    *authz.Scope
@@ -65,6 +73,7 @@ func New(
 	users UserManager,
 	groups domain.GroupReader,
 	sessions sessionsService,
+	pats patsService,
 	pdp *authz.PDP,
 	pap *authz.PAP,
 	scope *authz.Scope,
@@ -75,6 +84,7 @@ func New(
 		users:    users,
 		groups:   groups,
 		sessions: sessions,
+		pats:     pats,
 		pdp:      pdp,
 		pap:      pap,
 		scope:    scope,

@@ -3,6 +3,7 @@ package user_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -12,10 +13,12 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/service/auth"
 	"github.com/sergeyslonimsky/elara/internal/service/auth/casbin"
+	"github.com/sergeyslonimsky/elara/internal/service/auth/pats"
 	"github.com/sergeyslonimsky/elara/internal/service/auth/sessions"
 	"github.com/sergeyslonimsky/elara/internal/service/authz"
 	"github.com/sergeyslonimsky/elara/internal/storage/bbolt"
 	grouprepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/group"
+	patrepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/pat"
 	sessionrepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/session"
 	userrepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/user"
 	"github.com/sergeyslonimsky/elara/internal/usecase/user"
@@ -83,6 +86,7 @@ func setupServiceReal(t *testing.T) realStack {
 	sessionRepo := sessionrepo.NewRepository(stack.PkgManager)
 	sessionEventRepo := sessionrepo.NewEventRepository(stack.PkgManager)
 	sessionSvc := sessions.New(sessionRepo, sessionEventRepo, sessions.RealClock{})
+	patSvc := newPATService(stack.PkgManager)
 
 	pdp := authz.NewPDP(stack.Enforcer)
 	pap := authz.NewPAP(stack.Enforcer, txm)
@@ -91,7 +95,7 @@ func setupServiceReal(t *testing.T) realStack {
 	userSvc := auth.NewUserService(users)
 
 	return realStack{
-		svc:         user.New(txm, users, userSvc, groupRepo, sessionSvc, pdp, pap, scope),
+		svc:         user.New(txm, users, userSvc, groupRepo, sessionSvc, patSvc, pdp, pap, scope),
 		store:       stack.Store,
 		enforcer:    stack.Enforcer,
 		users:       users,
@@ -236,7 +240,9 @@ func setupServiceWithMockStore(t *testing.T) mockStack {
 	mockUsers := usermock.NewMockUserManager(ctrl)
 
 	return mockStack{
-		svc:      user.New(txm, mockStore, mockUsers, groupRepo, sessionSvc, pdp, pap, scope),
+		svc: user.New(
+			txm, mockStore, mockUsers, groupRepo, sessionSvc, newPATService(stack.PkgManager), pdp, pap, scope,
+		),
 		store:    mockStore,
 		users:    mockUsers,
 		sessions: sessionSvc,
@@ -378,4 +384,15 @@ func TestService_List_StoreErrorWrapped(t *testing.T) {
 
 	_, err := m.svc.List(t.Context(), adminActor(), user.ListParams{})
 	require.ErrorContains(t, err, "list users")
+}
+
+// newPATService returns a real PAT service over the test store, so the
+// deactivate/delete cascade runs against storage like sessions do.
+func newPATService(pkgManager pkgbbolt.Manager) *pats.Service {
+	return pats.New(
+		patrepo.NewRepository(pkgManager),
+		patrepo.NewEventRepository(pkgManager),
+		pats.RealClock{},
+		pats.Limits{DefaultTTL: 30 * 24 * time.Hour, MaxTTL: 365 * 24 * time.Hour},
+	)
 }

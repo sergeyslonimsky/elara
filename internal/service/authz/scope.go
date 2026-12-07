@@ -143,6 +143,34 @@ func (s *Scope) RequireWriteUser(ctx context.Context, actor, target string) erro
 	return nil
 }
 
+// RequireManageUser is the rule for acting on another user's credentials and
+// account state — deactivation, deletion, password reset, and listing or
+// revoking their sessions and personal access tokens:
+//
+//  1. Scope: RequireWriteUser (User:Write * or Group:Write on a group target
+//     belongs to).
+//  2. Anti-escalation: actor holds every permission target effectively has,
+//     so acting on target's credentials can never reach beyond actor's own
+//     boundary. Fails with domain.ErrPermissionEscalation.
+func (s *Scope) RequireManageUser(ctx context.Context, actor, target string) error {
+	if err := s.RequireWriteUser(ctx, actor, target); err != nil {
+		return err
+	}
+
+	targetPerms, err := s.pdp.ListPermissions(target)
+	if err != nil {
+		return fmt.Errorf("list target permissions: %w", err)
+	}
+
+	for _, p := range targetPerms {
+		if !s.pdp.Has(actor, p) {
+			return domain.ErrPermissionEscalation
+		}
+	}
+
+	return nil
+}
+
 // resolveTargetGroups loads target's full group set in one place. Used by
 // every method that needs to fan out over target's memberships
 // (CanRead/CanWriteUser, FilterVisibleUsers, VisibleUserGroupNames,

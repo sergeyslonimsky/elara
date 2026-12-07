@@ -20,6 +20,7 @@ import (
 	grouphandler "github.com/sergeyslonimsky/elara/internal/handler/v2/group"
 	"github.com/sergeyslonimsky/elara/internal/handler/v2/interceptor"
 	namespacehandler "github.com/sergeyslonimsky/elara/internal/handler/v2/namespace"
+	pathandler "github.com/sergeyslonimsky/elara/internal/handler/v2/pat"
 	profilehandler "github.com/sergeyslonimsky/elara/internal/handler/v2/profile"
 	tokenhandler "github.com/sergeyslonimsky/elara/internal/handler/v2/token"
 	transferhandler "github.com/sergeyslonimsky/elara/internal/handler/v2/transfer"
@@ -33,6 +34,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/filter/v1/filterv1connect"
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/group/v1/groupv1connect"
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/namespace/v1/namespacev1connect"
+	"github.com/sergeyslonimsky/elara/internal/proto/elara/pat/v1/patv1connect"
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/profile/v1/profilev1connect"
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/token/v1/tokenv1connect"
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/transfer/v1/transferv1connect"
@@ -55,6 +57,7 @@ type V2Handlers struct {
 	Users        *userhandler.Handler
 	Groups       *grouphandler.Handler
 	Tokens       *tokenhandler.Handler
+	PATs         *pathandler.Handler
 	Capabilities capabilitiesv1connect.CapabilitiesServiceHandler
 }
 
@@ -93,6 +96,12 @@ func initAuthHandlers(handlers *V2Handlers, s *Services, cfg config.Config) {
 
 	if cfg.Client.Auth.Enabled {
 		handlers.Tokens = tokenhandler.New(s.Authz, s.Token)
+	}
+
+	// A PAT belongs to a user and is used on the etcd port, so it needs both
+	// UI auth (there are users) and etcd client auth (it can be presented).
+	if cfg.Client.Auth.Enabled && cfg.UI.Auth.Enabled {
+		handlers.PATs = pathandler.New(s.Authz, s.PAT)
 	}
 
 	handlers.Capabilities = capabilitieshandler.New(cfg.Client.Auth.Enabled, cfg.UI.Auth.Enabled, cfg.Demo.Enabled)
@@ -193,8 +202,20 @@ func V2Routes(
 		server.Mount(path, handler)
 	}
 
+	mountCredentialRoutes(server, handlers, privateOpts)
+}
+
+// mountCredentialRoutes mounts the services managing etcd-port credentials:
+// service Tokens and users' personal access tokens. Each is present only when
+// its configuration enables it.
+func mountCredentialRoutes(server server, handlers *V2Handlers, opts connect.HandlerOption) {
 	if handlers.Tokens != nil {
-		path, handler = tokenv1connect.NewTokenServiceHandler(handlers.Tokens, privateOpts)
+		path, handler := tokenv1connect.NewTokenServiceHandler(handlers.Tokens, opts)
+		server.Mount(path, handler)
+	}
+
+	if handlers.PATs != nil {
+		path, handler := patv1connect.NewPATServiceHandler(handlers.PATs, opts)
 		server.Mount(path, handler)
 	}
 }
