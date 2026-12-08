@@ -149,15 +149,7 @@ func (r *Repository) List(
 ) ([]*domain.Group, int, error) {
 	var matches []*domain.Group
 
-	bucket := r.dbm.GetQuerier(ctx).Bucket(bucketGroups)
-	codec := bbolt.JSONCodec[internal.GroupMeta]{}
-
-	err := bucket.ForEach(func(_, v []byte) error {
-		var m internal.GroupMeta
-		if err := codec.Unmarshal(v, &m); err != nil {
-			return fmt.Errorf("decode group: %w", err)
-		}
-
+	err := bbolt.Each(r.dbm.GetQuerier(ctx), bucketGroups, nil, func(_ []byte, m internal.GroupMeta) error {
 		g := internal.GroupMetaToDomain(m)
 
 		if !filter.Wildcard {

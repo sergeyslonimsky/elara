@@ -24,10 +24,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/collection"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -40,10 +42,22 @@ var errStopIteration = errors.New("stop iteration")
 
 type Repository struct {
 	dbm bbolt.Manager
+	// leases reads raw records: Renew and Revoke rewrite the meta they load, so
+	// conversion to domain.Lease happens in Get only.
+	leases collection.Collection[internal.LeaseMeta, internal.LeaseMeta]
 }
 
 func NewRepository(dbm bbolt.Manager) *Repository {
-	return &Repository{dbm: dbm}
+	return &Repository{
+		dbm: dbm,
+		leases: collection.Collection[internal.LeaseMeta, internal.LeaseMeta]{
+			DBM:      dbm,
+			Bucket:   bucketLeases,
+			Kind:     "lease",
+			Label:    func(key []byte) string { return strconv.FormatInt(parseLeaseKey(key), 10) },
+			ToDomain: func(_ []byte, m internal.LeaseMeta) internal.LeaseMeta { return m },
+		},
+	}
 }
 
 // Grant stores a new lease and its expiry-index entry.
@@ -257,14 +271,5 @@ func (r *Repository) ExpiredBefore(ctx context.Context, t time.Time, limit int) 
 // load fetches the raw record, translating a missing key into the storage-level
 // not-found error every caller here needs.
 func (r *Repository) load(ctx context.Context, id int64) (internal.LeaseMeta, error) {
-	m, err := bbolt.Get[internal.LeaseMeta](r.dbm.GetQuerier(ctx), bucketLeases, leaseKey(id))
-	if errors.Is(err, bbolt.ErrNotFound) {
-		return internal.LeaseMeta{}, fmt.Errorf("lease %d: %w", id, storage.ErrResourceNotFound)
-	}
-
-	if err != nil {
-		return internal.LeaseMeta{}, fmt.Errorf("get lease: %w", err)
-	}
-
-	return m, nil
+	return r.leases.Get(ctx, leaseKey(id))
 }

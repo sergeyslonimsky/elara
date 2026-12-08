@@ -18,16 +18,29 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/collection"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
 type Repository struct {
-	dbm bbolt.Manager
+	dbm  bbolt.Manager
+	pats collection.Collection[internal.PATMeta, *domain.PAT]
 }
 
 func NewRepository(dbm bbolt.Manager) *Repository {
-	return &Repository{dbm: dbm}
+	return &Repository{
+		dbm: dbm,
+		pats: collection.Collection[internal.PATMeta, *domain.PAT]{
+			DBM:    dbm,
+			Bucket: bucketPATs,
+			Kind:   "pat",
+			ToDomain: func(_ []byte, m internal.PATMeta) *domain.PAT {
+				return internal.PATMetaToDomain(m)
+			},
+			ToMeta: internal.DomainToPATMeta,
+		},
+	}
 }
 
 // Create stores a new PAT. Returns storage.ErrResourceAlreadyExists when the
@@ -60,16 +73,7 @@ func (r *Repository) Create(ctx context.Context, p *domain.PAT) error {
 
 // Get returns the PAT identified by id, or storage.ErrResourceNotFound.
 func (r *Repository) Get(ctx context.Context, id string) (*domain.PAT, error) {
-	m, err := bbolt.Get[internal.PATMeta](r.dbm.GetQuerier(ctx), bucketPATs, []byte(id))
-	if errors.Is(err, bbolt.ErrNotFound) {
-		return nil, fmt.Errorf("pat %s: %w", id, storage.ErrResourceNotFound)
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("get pat: %w", err)
-	}
-
-	return internal.PATMetaToDomain(m), nil
+	return r.pats.Get(ctx, []byte(id))
 }
 
 // GetByHash returns the PAT whose secret hashes to hash, or
@@ -86,17 +90,7 @@ func (r *Repository) GetByHash(ctx context.Context, hash string) (*domain.PAT, e
 // Update rewrites an existing PAT. Returns storage.ErrResourceNotFound when it
 // does not exist.
 func (r *Repository) Update(ctx context.Context, p *domain.PAT) error {
-	q := r.dbm.GetQuerier(ctx)
-
-	if !bbolt.Exists(q, bucketPATs, []byte(p.ID)) {
-		return fmt.Errorf("pat %s: %w", p.ID, storage.ErrResourceNotFound)
-	}
-
-	if err := bbolt.Put(q, bucketPATs, []byte(p.ID), internal.DomainToPATMeta(p)); err != nil {
-		return fmt.Errorf("update pat: %w", err)
-	}
-
-	return nil
+	return r.pats.Update(ctx, []byte(p.ID), p)
 }
 
 // ListByUser returns every PAT of userID, revoked ones included, in ID order.

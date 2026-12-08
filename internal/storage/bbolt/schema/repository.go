@@ -11,6 +11,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/collection"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -18,11 +19,31 @@ import (
 const bucketName = "schemas"
 
 type Repository struct {
-	dbm bbolt.Manager
+	dbm     bbolt.Manager
+	schemas collection.Collection[internal.SchemaMeta, *domain.SchemaAttachment]
 }
 
 func NewRepository(dbm bbolt.Manager) *Repository {
-	return &Repository{dbm: dbm}
+	return &Repository{
+		dbm: dbm,
+		schemas: collection.Collection[internal.SchemaMeta, *domain.SchemaAttachment]{
+			DBM:    dbm,
+			Bucket: bucketName,
+			Kind:   "schema",
+			Label: func(key []byte) string {
+				_, pathPattern := parseSchemaKey(key)
+
+				return pathPattern
+			},
+			ToDomain: func(key []byte, m internal.SchemaMeta) *domain.SchemaAttachment {
+				namespace, pathPattern := parseSchemaKey(key)
+
+				return internal.SchemaMetaToDomain(m, namespace, pathPattern)
+			},
+			ToMeta: internal.DomainToSchemaMeta,
+			Ops:    collection.Ops{Delete: "detach schema"},
+		},
+	}
 }
 
 // Attach upserts a schema attachment. On update CreatedAt is preserved from
@@ -58,63 +79,34 @@ func (r *Repository) Attach(ctx context.Context, s *domain.SchemaAttachment) err
 }
 
 func (r *Repository) Detach(ctx context.Context, namespace, pathPattern string) error {
-	q := r.dbm.GetQuerier(ctx)
-	key := schemaKey(namespace, pathPattern)
-
-	if !bbolt.Exists(q, bucketName, key) {
-		return fmt.Errorf("schema %s: %w", pathPattern, storage.ErrResourceNotFound)
-	}
-
-	if err := bbolt.Delete(q, bucketName, key); err != nil {
-		return fmt.Errorf("detach schema: %w", err)
-	}
-
-	return nil
+	return r.schemas.Delete(ctx, schemaKey(namespace, pathPattern))
 }
 
 func (r *Repository) Get(
 	ctx context.Context,
 	namespace, pathPattern string,
 ) (*domain.SchemaAttachment, error) {
-	m, err := bbolt.Get[internal.SchemaMeta](
-		r.dbm.GetQuerier(ctx),
-		bucketName,
-		schemaKey(namespace, pathPattern),
-	)
-	if errors.Is(err, bbolt.ErrNotFound) {
-		return nil, fmt.Errorf("schema %s: %w", pathPattern, storage.ErrResourceNotFound)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get schema: %w", err)
-	}
-
-	return internal.SchemaMetaToDomain(m, namespace, pathPattern), nil
+	return r.schemas.Get(ctx, schemaKey(namespace, pathPattern))
 }
 
 func (r *Repository) List(ctx context.Context, namespace string) ([]*domain.SchemaAttachment, error) {
 	attachments, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.SchemaAttachment, error) {
-		bucket := r.dbm.GetQuerier(ctx).Bucket(bucketName)
-		codec := bbolt.JSONCodec[internal.SchemaMeta]{}
-		prefix := schemaKeyPrefix(namespace)
-		c := bucket.Cursor()
-
 		var attachments []*domain.SchemaAttachment
 
-		for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
-			_, pathPattern, _ := bytes.Cut(k, []byte{keySep})
+		prefix := schemaKeyPrefix(namespace)
 
-			var m internal.SchemaMeta
-			if err := codec.Unmarshal(v, &m); err != nil {
-				return nil, fmt.Errorf("decode %s: %w", k, err)
-			}
+		err := bbolt.Each(r.dbm.GetQuerier(ctx), bucketName, prefix, func(k []byte, m internal.SchemaMeta) error {
+			_, pathPattern, _ := bytes.Cut(k, []byte{keySep})
 
 			attachments = append(
 				attachments,
 				internal.SchemaMetaToDomain(m, namespace, string(pathPattern)),
 			)
-		}
 
-		return attachments, nil
+			return nil
+		})
+
+		return attachments, err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list schemas: %w", err)

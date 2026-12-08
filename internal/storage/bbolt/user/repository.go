@@ -32,7 +32,9 @@ import (
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
-const errUnmarshalUser = "unmarshal user: %w"
+// errStopScan ends a bucket scan once its answer is found; it never escapes
+// the method that returns it.
+var errStopScan = errors.New("stop scan")
 
 // Repository stores and retrieves auth users in bbolt.
 type Repository struct {
@@ -291,27 +293,20 @@ func (r *Repository) GetByEmail(ctx context.Context, email string) (*domain.User
 // match is returned.
 func (r *Repository) GetSystemUser(ctx context.Context) (*domain.User, error) {
 	user, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) (*domain.User, error) {
-		bucket := r.dbm.GetQuerier(ctx).Bucket(bucketName)
-		codec := bbolt.JSONCodec[internal.AuthUserMeta]{}
-
 		var user *domain.User
 
-		err := bucket.ForEach(func(_, v []byte) error {
-			if user != nil {
-				return nil
-			}
-
-			var m internal.AuthUserMeta
-			if err := codec.Unmarshal(v, &m); err != nil {
-				return fmt.Errorf(errUnmarshalUser, err)
-			}
-
+		err := bbolt.Each(r.dbm.GetQuerier(ctx), bucketName, nil, func(_ []byte, m internal.AuthUserMeta) error {
 			if m.System {
 				user = internal.AuthUserMetaToDomain(m)
+
+				return errStopScan
 			}
 
 			return nil
 		})
+		if errors.Is(err, errStopScan) {
+			err = nil
+		}
 
 		return user, err
 	})
@@ -380,17 +375,9 @@ func (r *Repository) List(
 	params domain.PageParams,
 ) ([]*domain.User, int, error) {
 	matches, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.User, error) {
-		bucket := r.dbm.GetQuerier(ctx).Bucket(bucketName)
-		codec := bbolt.JSONCodec[internal.AuthUserMeta]{}
-
 		var matches []*domain.User
 
-		err := bucket.ForEach(func(_, v []byte) error {
-			var m internal.AuthUserMeta
-			if err := codec.Unmarshal(v, &m); err != nil {
-				return fmt.Errorf(errUnmarshalUser, err)
-			}
-
+		err := bbolt.Each(r.dbm.GetQuerier(ctx), bucketName, nil, func(_ []byte, m internal.AuthUserMeta) error {
 			u := internal.AuthUserMetaToDomain(m)
 
 			if !filter.AnyUser {
