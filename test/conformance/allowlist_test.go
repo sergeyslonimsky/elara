@@ -73,8 +73,6 @@ const (
 		"the key is stored and returned as '/conf/'"
 	gapKeysOnlySort = "keys_only with sort by value sorts as if every value were empty " +
 		"(key order) instead of by the stored values"
-	gapLeaseNotFound = "a Put (or Txn put) with an unknown lease fails with codes.Internal " +
-		"and an internal message instead of ErrLeaseNotFound"
 	gapLeaseCompare = "a Txn compare on LeaseValue never succeeds: '= <lease>' on a " +
 		"leased key and '= 0' on an unleased or missing key are false"
 	gapMissingValueCompare = "a Txn compare Value(missing key) = \"\" succeeds; etcd treats " +
@@ -139,7 +137,6 @@ var allowlist = func() map[string]expectedDiff {
 			"kv_top_options/keys_only_limit_sort",
 			"kv_top_options/keys_only_limit_sort.revs",
 		),
-		entries(gap, gapLeaseNotFound, "lease_errors/put_missing_lease", "txn_errors/missing_lease_put"),
 		entries(gap, gapLeaseCompare,
 			"txn_compares/lease_equal", "txn_compares/lease_equal.count", "txn_compares/lease_equal.revs",
 			"txn_compares/lease_zero_unleased_key", "txn_compares/lease_zero_unleased_key.count",

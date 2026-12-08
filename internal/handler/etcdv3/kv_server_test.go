@@ -424,6 +424,33 @@ func TestKVServer_Put_UsecaseError(t *testing.T) {
 	assert.Equal(t, codes.Internal, status.Code(err))
 }
 
+func TestKVServer_Put_LeaseErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		putErr error
+	}{
+		{name: "unknown lease", putErr: fmt.Errorf("lease 7: %w", domain.ErrLeaseNotFound)},
+		{name: "expired lease awaiting the sweep", putErr: fmt.Errorf("lease 7: %w", domain.ErrLeaseExpired)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			uc := newFakeKVUsecase()
+			uc.putErr = tt.putErr
+			s := etcdv3.NewKVServer(uc, testAuthz())
+
+			_, err := s.Put(t.Context(), &etcdserverpb.PutRequest{
+				Key: []byte("/ns/x"), Value: []byte("v"), Lease: 7,
+			})
+			require.ErrorIs(t, err, rpctypes.ErrGRPCLeaseNotFound)
+		})
+	}
+}
+
 func TestKVServer_Range_SingleKey(t *testing.T) {
 	t.Parallel()
 
