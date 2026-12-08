@@ -122,7 +122,7 @@ func NewAdapters(ctx context.Context, cfg config.Config) (*Adapters, error) {
 //
 // Every component is shut down even when an earlier one fails; all their
 // errors are returned, joined.
-func (a *Adapters) Shutdown(ctx context.Context) error {
+func (a *Adapters) Shutdown(ctx context.Context) error { //nolint:cyclop // one nil-guarded step per adapter
 	a.shutdownOnce.Do(func() {
 		var errs []error
 
