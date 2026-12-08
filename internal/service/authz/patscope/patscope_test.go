@@ -15,13 +15,13 @@ import (
 
 const ownerID = "00000000-0000-0000-0000-00000000000a"
 
-func patPrincipal(scope domain.PATScope) *domain.Principal {
-	return domain.PATPrincipal(domain.PATGrant{
+func patGrant(scope domain.PATScope) *domain.PATGrant {
+	return &domain.PATGrant{
 		PATID:      "p1",
 		OwnerID:    ownerID,
 		OwnerEmail: "owner@example.com",
 		Scope:      scope,
-	})
+	}
 }
 
 func TestAuthorizer_AuthorizeRange(t *testing.T) {
@@ -43,10 +43,10 @@ func TestAuthorizer_AuthorizeRange(t *testing.T) {
 	)
 
 	tests := []struct {
-		name      string
-		principal *domain.Principal
-		keys      domain.KeyRange
-		action    domain.Action
+		name   string
+		grant  *domain.PATGrant
+		keys   domain.KeyRange
+		action domain.Action
 		// mockFunc sets the Casbin answers; a mock with no expectation fails
 		// the test when Casbin is asked at all.
 		mockFunc func(perms *patscope_mock.Mockpermissions)
@@ -54,113 +54,72 @@ func TestAuthorizer_AuthorizeRange(t *testing.T) {
 		wantErr  string
 	}{
 		{
-			name:      "nil principal is refused",
-			principal: nil,
-			keys:      singleKey,
-			action:    domain.ActionRead,
-			mockFunc:  func(*patscope_mock.Mockpermissions) {},
-			errIs:     domain.ErrForbidden,
-			wantErr:   "not a personal access token",
-		},
-		{
-			name: "service token principal is refused",
-			principal: domain.ServiceTokenPrincipal(
-				domain.TokenGrant{Namespaces: []string{"*"}, Role: domain.RoleWriter},
-			),
+			name:     "nil grant is refused",
+			grant:    nil,
 			keys:     singleKey,
 			action:   domain.ActionRead,
 			mockFunc: func(*patscope_mock.Mockpermissions) {},
 			errIs:    domain.ErrForbidden,
-			wantErr:  "not a personal access token",
+			wantErr:  "no personal access token grant",
 		},
 		{
-			name:      "bypass principal is refused",
-			principal: domain.BypassPrincipal(),
-			keys:      singleKey,
-			action:    domain.ActionRead,
-			mockFunc:  func(*patscope_mock.Mockpermissions) {},
-			errIs:     domain.ErrForbidden,
-			wantErr:   "not a personal access token",
+			name:     "nil grant is refused before the key range is checked",
+			grant:    nil,
+			keys:     domain.KeyRange{},
+			action:   domain.ActionRead,
+			mockFunc: func(*patscope_mock.Mockpermissions) {},
+			errIs:    domain.ErrForbidden,
+			wantErr:  "no personal access token grant",
 		},
 		{
-			name:      "auth disabled principal is refused",
-			principal: domain.AuthDisabledPrincipal(),
-			keys:      singleKey,
-			action:    domain.ActionRead,
-			mockFunc:  func(*patscope_mock.Mockpermissions) {},
-			errIs:     domain.ErrForbidden,
-			wantErr:   "not a personal access token",
-		},
-		{
-			name: "another kind carrying a pat grant is refused",
-			principal: &domain.Principal{
-				Kind: domain.PrincipalServiceToken,
-				PAT:  &domain.PATGrant{PATID: "p1", OwnerID: ownerID},
-			},
+			name:     "pat grant without an owner is refused",
+			grant:    &domain.PATGrant{PATID: "p1"},
 			keys:     singleKey,
 			action:   domain.ActionRead,
 			mockFunc: func(*patscope_mock.Mockpermissions) {},
 			errIs:    domain.ErrForbidden,
-			wantErr:  "not a personal access token",
+			wantErr:  "personal access token without an owner",
 		},
 		{
-			name:      "pat kind without a grant is refused",
-			principal: &domain.Principal{Kind: domain.PrincipalPAT},
-			keys:      singleKey,
-			action:    domain.ActionRead,
-			mockFunc:  func(*patscope_mock.Mockpermissions) {},
-			errIs:     domain.ErrForbidden,
-			wantErr:   "not a personal access token",
+			name:     "invalid key range is refused",
+			grant:    patGrant(unscoped),
+			keys:     domain.KeyRange{},
+			action:   domain.ActionRead,
+			mockFunc: func(*patscope_mock.Mockpermissions) {},
+			errIs:    domain.ErrInvalidKeyRange,
 		},
 		{
-			name:      "pat grant without an owner is refused",
-			principal: domain.PATPrincipal(domain.PATGrant{PATID: "p1"}),
-			keys:      singleKey,
-			action:    domain.ActionRead,
-			mockFunc:  func(*patscope_mock.Mockpermissions) {},
-			errIs:     domain.ErrForbidden,
-			wantErr:   "personal access token without an owner",
+			name:     "read-only scope refuses a write without asking casbin",
+			grant:    patGrant(readOnly),
+			keys:     singleKey,
+			action:   domain.ActionWrite,
+			mockFunc: func(*patscope_mock.Mockpermissions) {},
+			errIs:    domain.ErrForbidden,
+			wantErr:  `action "write" not allowed by the token scope`,
 		},
 		{
-			name:      "invalid key range is refused",
-			principal: patPrincipal(unscoped),
-			keys:      domain.KeyRange{},
-			action:    domain.ActionRead,
-			mockFunc:  func(*patscope_mock.Mockpermissions) {},
-			errIs:     domain.ErrInvalidKeyRange,
+			name:     "action all is refused by the scope",
+			grant:    patGrant(unscoped),
+			keys:     singleKey,
+			action:   domain.ActionAll,
+			mockFunc: func(*patscope_mock.Mockpermissions) {},
+			errIs:    domain.ErrForbidden,
+			wantErr:  "not allowed by the token scope",
 		},
 		{
-			name:      "read-only scope refuses a write without asking casbin",
-			principal: patPrincipal(readOnly),
-			keys:      singleKey,
-			action:    domain.ActionWrite,
-			mockFunc:  func(*patscope_mock.Mockpermissions) {},
-			errIs:     domain.ErrForbidden,
-			wantErr:   `action "write" not allowed by the token scope`,
-		},
-		{
-			name:      "action all is refused by the scope",
-			principal: patPrincipal(unscoped),
-			keys:      singleKey,
-			action:    domain.ActionAll,
-			mockFunc:  func(*patscope_mock.Mockpermissions) {},
-			errIs:     domain.ErrForbidden,
-			wantErr:   "not allowed by the token scope",
-		},
-		{
-			name:      "read-only scope allows a read the owner holds",
-			principal: patPrincipal(readOnly),
-			keys:      singleKey,
-			action:    domain.ActionRead,
+			name:   "read-only scope allows a read the owner holds",
+			grant:  patGrant(readOnly),
+			keys:   singleKey,
+			action: domain.ActionRead,
 			mockFunc: func(perms *patscope_mock.Mockpermissions) {
 				perms.EXPECT().HasNamespace(ownerID, "ns", domain.ActionRead).Return(true)
 			},
 		},
 		{
-			name:      "confined range outside the scope is refused even when the owner holds it",
-			principal: patPrincipal(onlyNS),
-			keys:      otherKey,
-			action:    domain.ActionRead,
+			name:   "confined range outside the scope is refused even when the owner holds it",
+			grant:  patGrant(onlyNS),
+			keys:   otherKey,
+			action: domain.ActionRead,
 			mockFunc: func(perms *patscope_mock.Mockpermissions) {
 				perms.EXPECT().HasNamespace(ownerID, "other", domain.ActionRead).Return(true).AnyTimes()
 			},
@@ -168,10 +127,10 @@ func TestAuthorizer_AuthorizeRange(t *testing.T) {
 			wantErr: "namespace not in token scope",
 		},
 		{
-			name:      "confined range in scope is refused when the owner lacks the action",
-			principal: patPrincipal(onlyNS),
-			keys:      singleKey,
-			action:    domain.ActionWrite,
+			name:   "confined range in scope is refused when the owner lacks the action",
+			grant:  patGrant(onlyNS),
+			keys:   singleKey,
+			action: domain.ActionWrite,
 			mockFunc: func(perms *patscope_mock.Mockpermissions) {
 				perms.EXPECT().HasNamespace(ownerID, "ns", domain.ActionWrite).Return(false)
 			},
@@ -179,46 +138,46 @@ func TestAuthorizer_AuthorizeRange(t *testing.T) {
 			wantErr: `owner lacks "write" on the namespace`,
 		},
 		{
-			name:      "confined write in scope held by the owner is allowed",
-			principal: patPrincipal(onlyNS),
-			keys:      singleKey,
-			action:    domain.ActionWrite,
+			name:   "confined write in scope held by the owner is allowed",
+			grant:  patGrant(onlyNS),
+			keys:   singleKey,
+			action: domain.ActionWrite,
 			mockFunc: func(perms *patscope_mock.Mockpermissions) {
 				perms.EXPECT().HasNamespace(ownerID, "ns", domain.ActionWrite).Return(true)
 			},
 		},
 		{
-			name:      "whole-namespace range asks casbin for that namespace",
-			principal: patPrincipal(unscoped),
-			keys:      wholeNS,
-			action:    domain.ActionRead,
+			name:   "whole-namespace range asks casbin for that namespace",
+			grant:  patGrant(unscoped),
+			keys:   wholeNS,
+			action: domain.ActionRead,
 			mockFunc: func(perms *patscope_mock.Mockpermissions) {
 				perms.EXPECT().HasNamespace(ownerID, "ns", domain.ActionRead).Return(true)
 			},
 		},
 		{
-			name:      "full keyspace with a namespace-narrowing scope is refused without asking casbin",
-			principal: patPrincipal(onlyNS),
-			keys:      fullKeyspace,
-			action:    domain.ActionRead,
-			mockFunc:  func(*patscope_mock.Mockpermissions) {},
-			errIs:     domain.ErrForbidden,
-			wantErr:   "requires a scope that does not narrow namespaces",
+			name:     "full keyspace with a namespace-narrowing scope is refused without asking casbin",
+			grant:    patGrant(onlyNS),
+			keys:     fullKeyspace,
+			action:   domain.ActionRead,
+			mockFunc: func(*patscope_mock.Mockpermissions) {},
+			errIs:    domain.ErrForbidden,
+			wantErr:  "requires a scope that does not narrow namespaces",
 		},
 		{
-			name:      "range open to the end with a namespace-narrowing scope is refused",
-			principal: patPrincipal(onlyNS),
-			keys:      prefixAll,
-			action:    domain.ActionRead,
-			mockFunc:  func(*patscope_mock.Mockpermissions) {},
-			errIs:     domain.ErrForbidden,
-			wantErr:   "requires a scope that does not narrow namespaces",
+			name:     "range open to the end with a namespace-narrowing scope is refused",
+			grant:    patGrant(onlyNS),
+			keys:     prefixAll,
+			action:   domain.ActionRead,
+			mockFunc: func(*patscope_mock.Mockpermissions) {},
+			errIs:    domain.ErrForbidden,
+			wantErr:  "requires a scope that does not narrow namespaces",
 		},
 		{
-			name:      "cross-namespace range needs the owner to hold the action everywhere",
-			principal: patPrincipal(unscoped),
-			keys:      crossNS,
-			action:    domain.ActionRead,
+			name:   "cross-namespace range needs the owner to hold the action everywhere",
+			grant:  patGrant(unscoped),
+			keys:   crossNS,
+			action: domain.ActionRead,
 			mockFunc: func(perms *patscope_mock.Mockpermissions) {
 				perms.EXPECT().HasNamespace(ownerID, domain.DomainAll, domain.ActionRead).Return(false)
 			},
@@ -226,31 +185,31 @@ func TestAuthorizer_AuthorizeRange(t *testing.T) {
 			wantErr: `requires "read" on every namespace`,
 		},
 		{
-			name:      "full keyspace read by an owner holding every namespace is allowed",
-			principal: patPrincipal(unscoped),
-			keys:      fullKeyspace,
-			action:    domain.ActionRead,
+			name:   "full keyspace read by an owner holding every namespace is allowed",
+			grant:  patGrant(unscoped),
+			keys:   fullKeyspace,
+			action: domain.ActionRead,
 			mockFunc: func(perms *patscope_mock.Mockpermissions) {
 				perms.EXPECT().HasNamespace(ownerID, domain.DomainAll, domain.ActionRead).Return(true)
 			},
 		},
 		{
-			name:      "full keyspace write by an owner holding every namespace is allowed",
-			principal: patPrincipal(unscoped),
-			keys:      fullKeyspace,
-			action:    domain.ActionWrite,
+			name:   "full keyspace write by an owner holding every namespace is allowed",
+			grant:  patGrant(unscoped),
+			keys:   fullKeyspace,
+			action: domain.ActionWrite,
 			mockFunc: func(perms *patscope_mock.Mockpermissions) {
 				perms.EXPECT().HasNamespace(ownerID, domain.DomainAll, domain.ActionWrite).Return(true)
 			},
 		},
 		{
-			name:      "full keyspace write through a read-only scope is refused",
-			principal: patPrincipal(readOnly),
-			keys:      fullKeyspace,
-			action:    domain.ActionWrite,
-			mockFunc:  func(*patscope_mock.Mockpermissions) {},
-			errIs:     domain.ErrForbidden,
-			wantErr:   "not allowed by the token scope",
+			name:     "full keyspace write through a read-only scope is refused",
+			grant:    patGrant(readOnly),
+			keys:     fullKeyspace,
+			action:   domain.ActionWrite,
+			mockFunc: func(*patscope_mock.Mockpermissions) {},
+			errIs:    domain.ErrForbidden,
+			wantErr:  "not allowed by the token scope",
 		},
 	}
 
@@ -261,7 +220,7 @@ func TestAuthorizer_AuthorizeRange(t *testing.T) {
 			perms := patscope_mock.NewMockpermissions(gomock.NewController(t))
 			tt.mockFunc(perms)
 
-			err := patscope.New(perms).AuthorizeRange(t.Context(), tt.principal, tt.keys, tt.action)
+			err := patscope.New(perms).AuthorizeRange(t.Context(), tt.grant, tt.keys, tt.action)
 
 			if tt.errIs != nil {
 				require.ErrorIs(t, err, tt.errIs)
@@ -293,12 +252,12 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 	none := func(*patscope_mock.Mockpermissions) {}
 
 	type opCase struct {
-		name      string
-		principal *domain.Principal
-		op        domain.EtcdOperation
-		mockFunc  func(perms *patscope_mock.Mockpermissions)
-		errIs     error
-		wantErr   string
+		name     string
+		grant    *domain.PATGrant
+		op       domain.EtcdOperation
+		mockFunc func(perms *patscope_mock.Mockpermissions)
+		errIs    error
+		wantErr  string
 	}
 
 	superadmin := domain.Permission{
@@ -312,51 +271,49 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 	tests := make([]opCase, 0, 8+5+3*7+6*4)
 	tests = append(tests, []opCase{
 		{
-			name:      "nil principal is refused",
-			principal: nil,
-			op:        domain.EtcdOpMemberList,
-			mockFunc:  none,
-			errIs:     domain.ErrForbidden,
-			wantErr:   "not a personal access token",
-		},
-		{
-			name: "service token principal is refused",
-			principal: domain.ServiceTokenPrincipal(
-				domain.TokenGrant{Namespaces: []string{"*"}, Role: domain.RoleWriter},
-			),
+			name:     "nil grant is refused",
+			grant:    nil,
 			op:       domain.EtcdOpMemberList,
 			mockFunc: none,
 			errIs:    domain.ErrForbidden,
-			wantErr:  "not a personal access token",
+			wantErr:  "no personal access token grant",
 		},
 		{
-			name:      "pat grant without an owner is refused",
-			principal: domain.PATPrincipal(domain.PATGrant{PATID: "p1"}),
-			op:        domain.EtcdOpMemberList,
-			mockFunc:  none,
-			errIs:     domain.ErrForbidden,
-			wantErr:   "personal access token without an owner",
+			name:     "nil grant is refused a superadmin operation without asking casbin",
+			grant:    nil,
+			op:       domain.EtcdOpSnapshot,
+			mockFunc: none,
+			errIs:    domain.ErrForbidden,
+			wantErr:  "no personal access token grant",
 		},
 		{
-			name:      "unknown operation is refused",
-			principal: patPrincipal(unscoped),
-			op:        domain.EtcdOperation("defrag"),
-			mockFunc:  none,
-			errIs:     domain.ErrForbidden,
-			wantErr:   `unknown operation "defrag"`,
+			name:     "pat grant without an owner is refused",
+			grant:    &domain.PATGrant{PATID: "p1"},
+			op:       domain.EtcdOpMemberList,
+			mockFunc: none,
+			errIs:    domain.ErrForbidden,
+			wantErr:  "personal access token without an owner",
 		},
 		{
-			name:      "compact through a read-only scope is refused without asking casbin",
-			principal: patPrincipal(readOnly),
-			op:        domain.EtcdOpCompact,
-			mockFunc:  none,
-			errIs:     domain.ErrForbidden,
-			wantErr:   "compaction requires a scope that allows writes",
+			name:     "unknown operation is refused",
+			grant:    patGrant(unscoped),
+			op:       domain.EtcdOperation("defrag"),
+			mockFunc: none,
+			errIs:    domain.ErrForbidden,
+			wantErr:  `unknown operation "defrag"`,
 		},
 		{
-			name:      "compact by an owner who writes nothing in scope is refused",
-			principal: patPrincipal(onlyNS),
-			op:        domain.EtcdOpCompact,
+			name:     "compact through a read-only scope is refused without asking casbin",
+			grant:    patGrant(readOnly),
+			op:       domain.EtcdOpCompact,
+			mockFunc: none,
+			errIs:    domain.ErrForbidden,
+			wantErr:  "compaction requires a scope that allows writes",
+		},
+		{
+			name:  "compact by an owner who writes nothing in scope is refused",
+			grant: patGrant(onlyNS),
+			op:    domain.EtcdOpCompact,
 			mockFunc: func(perms *patscope_mock.Mockpermissions) {
 				writable(perms, authz.NewDomainSet("elsewhere"))
 			},
@@ -364,9 +321,9 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 			wantErr: "compaction requires write access to a namespace in scope",
 		},
 		{
-			name:      "compact by an owner with no writable namespace is refused",
-			principal: patPrincipal(unscoped),
-			op:        domain.EtcdOpCompact,
+			name:  "compact by an owner with no writable namespace is refused",
+			grant: patGrant(unscoped),
+			op:    domain.EtcdOpCompact,
 			mockFunc: func(perms *patscope_mock.Mockpermissions) {
 				writable(perms, authz.NewDomainSet())
 			},
@@ -374,9 +331,9 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 			wantErr: "compaction requires write access to a namespace in scope",
 		},
 		{
-			name:      "compact by an owner writing a scoped namespace is allowed",
-			principal: patPrincipal(nsAndOther),
-			op:        domain.EtcdOpCompact,
+			name:  "compact by an owner writing a scoped namespace is allowed",
+			grant: patGrant(nsAndOther),
+			op:    domain.EtcdOpCompact,
 			mockFunc: func(perms *patscope_mock.Mockpermissions) {
 				writable(perms, authz.NewDomainSet("other"))
 			},
@@ -393,10 +350,10 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 		domain.EtcdOpMemberList,
 	} {
 		tests = append(tests, opCase{
-			name:      string(op) + " is allowed to a read-only pat",
-			principal: patPrincipal(readOnly),
-			op:        op,
-			mockFunc:  none,
+			name:     string(op) + " is allowed to a read-only pat",
+			grant:    patGrant(readOnly),
+			op:       op,
+			mockFunc: none,
 		})
 	}
 
@@ -407,17 +364,17 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 	} {
 		tests = append(tests,
 			opCase{
-				name:      string(op) + " through a read-only scope is refused without asking casbin",
-				principal: patPrincipal(readOnly),
-				op:        op,
-				mockFunc:  none,
-				errIs:     domain.ErrForbidden,
-				wantErr:   "lease operations require a scope that allows writes",
+				name:     string(op) + " through a read-only scope is refused without asking casbin",
+				grant:    patGrant(readOnly),
+				op:       op,
+				mockFunc: none,
+				errIs:    domain.ErrForbidden,
+				wantErr:  "lease operations require a scope that allows writes",
 			},
 			opCase{
-				name:      string(op) + " by an owner with no writable namespace is refused",
-				principal: patPrincipal(unscoped),
-				op:        op,
+				name:  string(op) + " by an owner with no writable namespace is refused",
+				grant: patGrant(unscoped),
+				op:    op,
 				mockFunc: func(perms *patscope_mock.Mockpermissions) {
 					writable(perms, authz.NewDomainSet())
 				},
@@ -425,41 +382,41 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 				wantErr: "lease operations require write access to a namespace in scope",
 			},
 			opCase{
-				name:      string(op) + " by an owner writing every namespace is allowed",
-				principal: patPrincipal(unscoped),
-				op:        op,
+				name:  string(op) + " by an owner writing every namespace is allowed",
+				grant: patGrant(unscoped),
+				op:    op,
 				mockFunc: func(perms *patscope_mock.Mockpermissions) {
 					writable(perms, authz.NewDomainSet(domain.DomainAll))
 				},
 			},
 			opCase{
-				name:      string(op) + " by an owner writing one namespace through an unnarrowed scope is allowed",
-				principal: patPrincipal(unscoped),
-				op:        op,
+				name:  string(op) + " by an owner writing one namespace through an unnarrowed scope is allowed",
+				grant: patGrant(unscoped),
+				op:    op,
 				mockFunc: func(perms *patscope_mock.Mockpermissions) {
 					writable(perms, authz.NewDomainSet("elsewhere"))
 				},
 			},
 			opCase{
-				name:      string(op) + " through a narrowed scope with a wildcard writer is allowed",
-				principal: patPrincipal(onlyNS),
-				op:        op,
+				name:  string(op) + " through a narrowed scope with a wildcard writer is allowed",
+				grant: patGrant(onlyNS),
+				op:    op,
 				mockFunc: func(perms *patscope_mock.Mockpermissions) {
 					writable(perms, authz.NewDomainSet(domain.DomainAll))
 				},
 			},
 			opCase{
-				name:      string(op) + " through a narrowed scope reaching a writable namespace is allowed",
-				principal: patPrincipal(nsAndOther),
-				op:        op,
+				name:  string(op) + " through a narrowed scope reaching a writable namespace is allowed",
+				grant: patGrant(nsAndOther),
+				op:    op,
 				mockFunc: func(perms *patscope_mock.Mockpermissions) {
 					writable(perms, authz.NewDomainSet("other"))
 				},
 			},
 			opCase{
-				name:      string(op) + " through a narrowed scope missing every writable namespace is refused",
-				principal: patPrincipal(onlyNS),
-				op:        op,
+				name:  string(op) + " through a narrowed scope missing every writable namespace is refused",
+				grant: patGrant(onlyNS),
+				op:    op,
 				mockFunc: func(perms *patscope_mock.Mockpermissions) {
 					writable(perms, authz.NewDomainSet("elsewhere"))
 				},
@@ -482,33 +439,33 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 	} {
 		tests = append(tests,
 			opCase{
-				name:      string(op) + " by a superadmin owner through an unscoped pat is allowed",
-				principal: patPrincipal(unscoped),
-				op:        op,
+				name:  string(op) + " by a superadmin owner through an unscoped pat is allowed",
+				grant: patGrant(unscoped),
+				op:    op,
 				mockFunc: func(perms *patscope_mock.Mockpermissions) {
 					perms.EXPECT().Has(ownerID, superadmin).Return(true)
 				},
 			},
 			opCase{
-				name:      string(op) + " by a superadmin owner through a read-only pat is allowed",
-				principal: patPrincipal(readOnly),
-				op:        op,
+				name:  string(op) + " by a superadmin owner through a read-only pat is allowed",
+				grant: patGrant(readOnly),
+				op:    op,
 				mockFunc: func(perms *patscope_mock.Mockpermissions) {
 					perms.EXPECT().Has(ownerID, superadmin).Return(true)
 				},
 			},
 			opCase{
-				name:      string(op) + " through a namespace-narrowed scope is refused without asking casbin",
-				principal: patPrincipal(onlyNS),
-				op:        op,
-				mockFunc:  none,
-				errIs:     domain.ErrForbidden,
-				wantErr:   "requires a personal access token whose scope does not narrow namespaces",
+				name:     string(op) + " through a namespace-narrowed scope is refused without asking casbin",
+				grant:    patGrant(onlyNS),
+				op:       op,
+				mockFunc: none,
+				errIs:    domain.ErrForbidden,
+				wantErr:  "requires a personal access token whose scope does not narrow namespaces",
 			},
 			opCase{
-				name:      string(op) + " by an owner without the superadmin permission is refused",
-				principal: patPrincipal(unscoped),
-				op:        op,
+				name:  string(op) + " by an owner without the superadmin permission is refused",
+				grant: patGrant(unscoped),
+				op:    op,
 				mockFunc: func(perms *patscope_mock.Mockpermissions) {
 					perms.EXPECT().Has(ownerID, superadmin).Return(false)
 				},
@@ -525,7 +482,7 @@ func TestAuthorizer_AuthorizeOperation(t *testing.T) {
 			perms := patscope_mock.NewMockpermissions(gomock.NewController(t))
 			tt.mockFunc(perms)
 
-			err := patscope.New(perms).AuthorizeOperation(t.Context(), tt.principal, tt.op)
+			err := patscope.New(perms).AuthorizeOperation(t.Context(), tt.grant, tt.op)
 
 			if tt.errIs != nil {
 				require.ErrorIs(t, err, tt.errIs)

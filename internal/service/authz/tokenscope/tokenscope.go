@@ -2,10 +2,10 @@
 // API by the grant it carries — its namespaces and role — rather than by
 // Casbin policy. A service token's rights are its own and never its issuer's.
 //
-// It accepts service-token principals only. Routing each principal kind to its
-// own rules is the caller's job (see etcdauthz); every other kind is refused
-// here, so these rules can never leak to a credential they were not written
-// for.
+// Its rules take a *domain.TokenGrant, not a principal: the type admits only a
+// service token's grant, so these rules can never be asked about a credential
+// they were not written for. Picking the grant out of a principal is the
+// dispatcher's job (see etcdauthz).
 package tokenscope
 
 import (
@@ -25,7 +25,7 @@ func New() *Authorizer {
 	return &Authorizer{}
 }
 
-// AuthorizeRange reports whether principal may perform action over keys.
+// AuthorizeRange reports whether grant may perform action over keys.
 //
 // A range confined to one namespace (see domain.KeyRange.Namespace) needs
 // access to that namespace. Any other range may cover namespaces between its
@@ -36,13 +36,12 @@ func New() *Authorizer {
 // and an action other than read or write are refused.
 func (a *Authorizer) AuthorizeRange(
 	_ context.Context,
-	principal *domain.Principal,
+	grant *domain.TokenGrant,
 	keys domain.KeyRange,
 	action domain.Action,
 ) error {
-	grant, err := tokenGrant(principal)
-	if err != nil {
-		return err
+	if grant == nil {
+		return forbidden("no service token grant")
 	}
 
 	if !keys.IsValid() {
@@ -68,18 +67,17 @@ func (a *Authorizer) AuthorizeRange(
 	return nil
 }
 
-// AuthorizeOperation reports whether principal may run an RPC that carries no
+// AuthorizeOperation reports whether grant may run an RPC that carries no
 // key range. Leases are granted, renewed and revoked only by a writer; the
 // read-only cluster RPCs are open to any token; a snapshot copies every
 // namespace and is never open to a service token.
 func (a *Authorizer) AuthorizeOperation(
 	_ context.Context,
-	principal *domain.Principal,
+	grant *domain.TokenGrant,
 	op domain.EtcdOperation,
 ) error {
-	grant, err := tokenGrant(principal)
-	if err != nil {
-		return err
+	if grant == nil {
+		return forbidden("no service token grant")
 	}
 
 	switch op {
@@ -107,16 +105,6 @@ func (a *Authorizer) AuthorizeOperation(
 	default:
 		return forbidden(fmt.Sprintf("unknown operation %q", op))
 	}
-}
-
-// tokenGrant returns principal's token grant, refusing any principal that is
-// not a service token.
-func tokenGrant(principal *domain.Principal) (*domain.TokenGrant, error) {
-	if principal == nil || principal.Kind != domain.PrincipalServiceToken || principal.Token == nil {
-		return nil, forbidden("not a service token")
-	}
-
-	return principal.Token, nil
 }
 
 // actionAllowed reports whether grant's role permits action. Anything but a

@@ -17,6 +17,58 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
+// Mockrules is a mock of rules interface.
+type Mockrules[G any] struct {
+	ctrl     *gomock.Controller
+	recorder *MockrulesMockRecorder[G]
+	isgomock struct{}
+}
+
+// MockrulesMockRecorder is the mock recorder for Mockrules.
+type MockrulesMockRecorder[G any] struct {
+	mock *Mockrules[G]
+}
+
+// NewMockrules creates a new mock instance.
+func NewMockrules[G any](ctrl *gomock.Controller) *Mockrules[G] {
+	mock := &Mockrules[G]{ctrl: ctrl}
+	mock.recorder = &MockrulesMockRecorder[G]{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *Mockrules[G]) EXPECT() *MockrulesMockRecorder[G] {
+	return m.recorder
+}
+
+// AuthorizeOperation mocks base method.
+func (m *Mockrules[G]) AuthorizeOperation(ctx context.Context, grant *G, op domain.EtcdOperation) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AuthorizeOperation", ctx, grant, op)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AuthorizeOperation indicates an expected call of AuthorizeOperation.
+func (mr *MockrulesMockRecorder[G]) AuthorizeOperation(ctx, grant, op any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthorizeOperation", reflect.TypeOf((*Mockrules[G])(nil).AuthorizeOperation), ctx, grant, op)
+}
+
+// AuthorizeRange mocks base method.
+func (m *Mockrules[G]) AuthorizeRange(ctx context.Context, grant *G, keys domain.KeyRange, action domain.Action) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AuthorizeRange", ctx, grant, keys, action)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AuthorizeRange indicates an expected call of AuthorizeRange.
+func (mr *MockrulesMockRecorder[G]) AuthorizeRange(ctx, grant, keys, action any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthorizeRange", reflect.TypeOf((*Mockrules[G])(nil).AuthorizeRange), ctx, grant, keys, action)
+}
+
 // Mockauthorizer is a mock of authorizer interface.
 type Mockauthorizer struct {
 	ctrl     *gomock.Controller

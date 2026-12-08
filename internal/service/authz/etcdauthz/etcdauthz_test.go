@@ -57,12 +57,14 @@ func TestDispatcher_Routes(t *testing.T) {
 			t.Parallel()
 
 			ctrl := gomock.NewController(t)
-			rules := etcdauthz_mock.NewMockauthorizer(ctrl)
+			rules := etcdauthz_mock.NewMockrules[domain.TokenGrant](ctrl)
 
 			if tt.tokens {
-				rules.EXPECT().AuthorizeRange(gomock.Any(), tt.principal, keys, domain.ActionRead).Return(tokenVerdict)
 				rules.EXPECT().
-					AuthorizeOperation(gomock.Any(), tt.principal, domain.EtcdOpMemberList).
+					AuthorizeRange(gomock.Any(), tt.principal.Token, keys, domain.ActionRead).
+					Return(tokenVerdict)
+				rules.EXPECT().
+					AuthorizeOperation(gomock.Any(), tt.principal.Token, domain.EtcdOpMemberList).
 					Return(tokenVerdict)
 			}
 
@@ -119,7 +121,7 @@ func TestDispatcher_RefusesBeforeRouting(t *testing.T) {
 				t.Parallel()
 
 				// No expectation: gomock fails the test if the rules are asked.
-				d := etcdauthz.New(etcdauthz_mock.NewMockauthorizer(gomock.NewController(t)), nil)
+				d := etcdauthz.New(etcdauthz_mock.NewMockrules[domain.TokenGrant](gomock.NewController(t)), nil)
 
 				err := d.AuthorizeRange(t.Context(), principal, tt.keys, tt.action)
 				require.ErrorIs(t, err, tt.errIs)
@@ -132,7 +134,7 @@ func TestDispatcher_RefusesBeforeRouting(t *testing.T) {
 func TestDispatcher_OperationsWithAuthorizationOff(t *testing.T) {
 	t.Parallel()
 
-	d := etcdauthz.New(etcdauthz_mock.NewMockauthorizer(gomock.NewController(t)), nil)
+	d := etcdauthz.New(etcdauthz_mock.NewMockrules[domain.TokenGrant](gomock.NewController(t)), nil)
 
 	for _, principal := range []*domain.Principal{domain.BypassPrincipal(), domain.AuthDisabledPrincipal()} {
 		for _, op := range []domain.EtcdOperation{
