@@ -207,6 +207,9 @@ func (r *fakeWatchRepo) listWithPrevs() []bool {
 type fakeWatchPublisher struct {
 	mu            sync.Mutex
 	subscriptions []*fakeSub
+	// published is what PublishedRevision reports: the highest revision
+	// pushed, or set directly by publishRevision.
+	published int64
 }
 
 type fakeSub struct {
@@ -251,6 +254,22 @@ func (p *fakeWatchPublisher) SubscribeBatches(
 	return s.ch, cleanup, errFn
 }
 
+func (p *fakeWatchPublisher) PublishedRevision() int64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return p.published
+}
+
+// publishRevision records rev as published without delivering anything — a
+// write outside every test subscription's range.
+func (p *fakeWatchPublisher) publishRevision(rev int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.published = max(p.published, rev)
+}
+
 // lag ends every open subscription the way the real publisher does when a
 // subscriber's buffer is full: the channel is closed after the values already
 // buffered, the subscription stops receiving pushes and stops counting as
@@ -292,6 +311,10 @@ func (p *fakeWatchPublisher) pushBatch(events ...domain.WatchEvent) {
 		case s.ch <- events:
 		default:
 		}
+	}
+
+	for _, ev := range events {
+		p.published = max(p.published, ev.Revision)
 	}
 }
 

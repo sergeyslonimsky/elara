@@ -76,7 +76,7 @@ func (s *Suite) startEtcdWithConfig(t *testing.T, cfg config.Config) string {
 	t.Helper()
 
 	auth := service.EtcdAuthFromConfig(cfg)
-	handlers := service.NewEtcdHandlers(s.Adapters, s.Services, auth)
+	handlers := service.NewEtcdHandlers(s.Adapters, s.Services, auth, cfg.Watch)
 
 	ctx, cancel := context.WithCancel(t.Context())
 

@@ -64,8 +64,6 @@ const (
 
 // Known product gaps.
 const (
-	gapProgressNotify = "ProgressNotify is not applied: a watch created with " +
-		"progress_notify never receives periodic progress responses"
 	gapCountLimit = "Range count is the number of keys returned after limit/filters; " +
 		"etcd's count is the total in the range, before limit and min/max revision " +
 		"filters (with count_only and a limit Elara also sets more=true)"
@@ -124,7 +122,6 @@ var allowlist = func() map[string]expectedDiff {
 		entries(deliberate, reasonMinTTL, "lease_errors/grant_below_min_ttl"),
 
 		// --- Known product gaps ----------------------------------------------
-		entries(gap, gapProgressNotify, "watch_progress_notify/progress", "watch_progress_notify/progress.revs"),
 		entries(gap, gapCountLimit,
 			"kv_sort_limit/limit.count", "kv_count_keys_only/count_only_limit.count",
 			"kv_revision_filters/min_mod_rev.count", "kv_revision_filters/max_mod_rev.count",

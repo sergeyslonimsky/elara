@@ -32,6 +32,9 @@ data:
   HISTORY_PRUNE_INTERVAL: {{ .Values.config.history.prune.interval | quote }}
   HISTORY_PRUNE_BATCH: {{ .Values.config.history.prune.batch | quote }}
 
+  # etcd Watch API
+  WATCH_PROGRESSNOTIFY_INTERVAL: {{ .Values.config.watch.progressNotify.interval | quote }}
+
   # Observability (opt-in)
   METRICS_ENABLED: {{ .Values.metrics.enabled | quote }}
   TRACING_ENABLED: {{ .Values.tracing.enabled | quote }}

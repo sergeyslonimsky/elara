@@ -56,7 +56,9 @@ type EtcdHandlers struct {
 // judged against services.PATPermissions, a PDP that never skips checks.
 // Config validation already keeps skip-permissions away from every
 // configuration that admits PATs; this does not depend on that.
-func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth) *EtcdHandlers {
+//
+// watch paces the Watch API (progress notifications).
+func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth, watch config.Watch) *EtcdHandlers {
 	authz := etcdauthz.New(tokenscope.New(), nil)
 	if auth.PATs {
 		authz = etcdauthz.New(tokenscope.New(), patscope.New(services.PATPermissions))
@@ -71,7 +73,8 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth) *Etc
 	// adjusts the active-watches counter on the originating connection. The conn
 	// ID is stashed by the gRPC stats.Handler at TagConn time.
 	watchServer := etcdv3.NewWatchServer(adapters.ConfigRepo, adapters.Watch, authz).
-		WithTracker(adapters.ClientRegistry, grpctransport.ConnIDFromContext)
+		WithTracker(adapters.ClientRegistry, grpctransport.ConnIDFromContext).
+		WithProgressNotifyInterval(watch.ProgressNotifyInterval)
 
 	return &EtcdHandlers{
 		Auth:  etcdv3.NewAuthServer(services.Token, adapters.ConfigRepo, authz, auth.Enabled, authOpts...),

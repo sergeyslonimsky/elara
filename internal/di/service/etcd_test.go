@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/sergeyslonimsky/elara/internal/authctx"
+	diconfig "github.com/sergeyslonimsky/elara/internal/di/config"
 	"github.com/sergeyslonimsky/elara/internal/di/service"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage/bbolt"
@@ -61,7 +62,7 @@ func TestNewEtcdHandlers(t *testing.T) {
 			t.Cleanup(func() { _ = store.Close() })
 
 			adapters := &service.Adapters{ConfigRepo: configrepo.NewRepository(pkgbbolt.NewManager(store.DB()))}
-			handlers := service.NewEtcdHandlers(adapters, &service.Services{}, tt.auth)
+			handlers := service.NewEtcdHandlers(adapters, &service.Services{}, tt.auth, diconfig.Watch{})
 
 			ctx := authctx.WithPrincipal(t.Context(), tt.principal)
 
