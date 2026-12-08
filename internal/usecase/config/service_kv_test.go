@@ -95,6 +95,22 @@ func (c *notifyCapture) prevKVs() []*domain.KVPair {
 	return out
 }
 
+// kvs is the KV of every published event, in publish order.
+func (c *notifyCapture) kvs() []*domain.KVPair {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	var out []*domain.KVPair
+
+	for _, batch := range c.batches {
+		for _, ev := range batch {
+			out = append(out, ev.KV)
+		}
+	}
+
+	return out
+}
+
 // stripTimestamps blanks the wall-clock fields the published config carries, so
 // the rest can be compared as a whole value.
 func stripTimestamps(cfgs []*domain.Config) []*domain.Config {

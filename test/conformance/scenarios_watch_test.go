@@ -83,9 +83,8 @@ func watchScenarios() []scenario {
 		}},
 		{name: "watch_prev_kv_txn", run: func(e *env) {
 			id := e.grant("grant", leaseTTL)
-			// Live puts never write under a lease here: a live PUT event's kv
-			// does not carry its lease yet (a separate gap), and this scenario
-			// pins prev_kv. Leases appear in prevKv and in the replayed kvs.
+			// Leases appear in prevKv and in the replayed kvs; the lease of a
+			// live PUT event's own kv is covered by watch_live_lease.
 			e.mustPut("/conf/w/a", "a0", clientv3.WithLease(id)) // +1
 			e.mustPut("/conf/w/b", "b0")                         // +2
 			e.mustPut("/conf/w/c", "c0", clientv3.WithLease(id)) // +3
@@ -99,6 +98,24 @@ func watchScenarios() []scenario {
 			e.mustPut("/conf/w/a", "a2") // +6: recreated, no previous state
 			replay := e.watch(e.ctx, "create_replay", "/conf/w/", clientv3.WithPrefix(),
 				clientv3.WithPrevKV(), clientv3.WithRev(e.rev(1)))
+			e.syncAll("events", "/conf/w/~sentinel", "DELETE", live, replay)
+		}},
+		{name: "watch_live_lease", run: func(e *env) {
+			// A live PUT event reports the lease the write left the key on,
+			// and a replaying watcher sees the very same kvs.
+			first := e.grant("grant_first", leaseTTL)
+			second := e.grant("grant_second", leaseTTL)
+			live := e.watch(e.ctx, "create_live", "/conf/w/", clientv3.WithPrefix())
+			e.mustPut("/conf/w/a", "a1", clientv3.WithLease(first))  // +1: attached
+			e.mustPut("/conf/w/b", "b1")                             // +2: no lease
+			e.mustPut("/conf/w/a", "a2", clientv3.WithLease(second)) // +3: re-attached
+			e.mustPut("/conf/w/a", "a3", clientv3.WithIgnoreLease()) // +4: kept
+			e.txn("txn", nil, []clientv3.Op{                         // +5: a leased put inside a txn
+				clientv3.OpPut("/conf/w/b", "b2", clientv3.WithLease(first)),
+			}, nil)
+			e.mustPut("/conf/w/a", "a4") // +6: detached
+			replay := e.watch(e.ctx, "create_replay", "/conf/w/", clientv3.WithPrefix(),
+				clientv3.WithRev(e.rev(1)))
 			e.syncAll("events", "/conf/w/~sentinel", "DELETE", live, replay)
 		}},
 		{name: "watch_start_revision", run: func(e *env) {

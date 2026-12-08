@@ -900,6 +900,11 @@ func commonPathPrefix(a, b string) string {
 // eventToProto converts a live event. withPrev attaches the event's previous
 // pair as PrevKv; it is left out otherwise, so the value is not copied onto the
 // wire for a watch that did not ask for it.
+//
+// A Put from the etcd write path carries the key as the write left it (ev.KV),
+// which is the state its revision record holds, so a live event and a replayed
+// one for the same change produce the same KeyValue. Writes that do not
+// capture it (the ConnectRPC path) fall back to ev.Config, which has no lease.
 func eventToProto(ev domain.WatchEvent, withPrev bool) *mvccpb.Event {
 	key := domain.EncodeKey(domain.KeyRef{Namespace: ev.Namespace, Path: ev.Path})
 
@@ -915,7 +920,10 @@ func eventToProto(ev domain.WatchEvent, withPrev bool) *mvccpb.Event {
 		evType = mvccpb.DELETE
 		// etcd semantics: delete events carry Version=0; ModRevision is the delete revision.
 	default:
-		if ev.Config != nil {
+		switch {
+		case ev.KV != nil:
+			kv = kvPairToProto(ev.KV)
+		case ev.Config != nil:
 			kv.Value = []byte(ev.Config.Content)
 			kv.CreateRevision = ev.Config.CreateRevision
 			kv.ModRevision = ev.Config.Revision

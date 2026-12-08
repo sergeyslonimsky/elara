@@ -156,6 +156,68 @@ func TestEventToProto_Put(t *testing.T) {
 	assert.Equal(t, int64(2), got.GetKv().GetVersion())
 }
 
+func TestEventToProto_KV(t *testing.T) {
+	t.Parallel()
+
+	kv := &domain.KVPair{
+		Namespace:      "ns",
+		Path:           "/leader",
+		Value:          []byte("me"),
+		CreateRevision: 3,
+		ModRevision:    5,
+		Version:        2,
+		Lease:          77,
+	}
+	want := &mvccpb.KeyValue{
+		Key:            []byte("/ns/leader"),
+		Value:          []byte("me"),
+		CreateRevision: 3,
+		ModRevision:    5,
+		Version:        2,
+		Lease:          77,
+	}
+
+	tests := []struct {
+		name string
+		ev   domain.WatchEvent
+	}{
+		{
+			name: "the key as the write left it wins over config, lease included",
+			ev: domain.WatchEvent{
+				Type: domain.EventTypeUpdated, Path: "/leader", Namespace: "ns", Revision: 5,
+				Config: &domain.Config{Path: "/leader", Namespace: "ns", Content: "me", Revision: 5, Version: 2},
+				KV:     kv,
+			},
+		},
+		{
+			name: "created event without config",
+			ev: domain.WatchEvent{
+				Type: domain.EventTypeCreated, Path: "/leader", Namespace: "ns", Revision: 5,
+				KV: kv,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := eventToProto(tt.ev, false)
+
+			assert.Equal(t, mvccpb.PUT, got.GetType())
+			assert.Equal(t, want, got.GetKv())
+			assert.Equal(t, recordKeyValue(&domain.RevisionRecord{
+				Key:       domain.KeyRef{Namespace: "ns", Path: "/leader"},
+				Rev:       domain.Revision{Main: 5},
+				Value:     []byte("me"),
+				Version:   2,
+				CreateRev: 3,
+				Lease:     77,
+			}), got.GetKv(), "a live event matches the replayed one for the same change")
+		})
+	}
+}
+
 func TestEventToProto_Delete_CarriesRevision(t *testing.T) {
 	t.Parallel()
 
