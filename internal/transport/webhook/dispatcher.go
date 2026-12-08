@@ -107,11 +107,23 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 		}
 	}()
 
-	for d.consume(innerCtx) {
+	events, cleanup, subErr := d.publisher.Subscribe(innerCtx, "", "")
+
+	for {
+		lagged := d.consume(innerCtx, events, subErr)
+		cleanup()
+
+		if !lagged {
+			return nil
+		}
+
+		// Subscribe again before recording the gap: an event published from
+		// here on reaches dispatch, which lists the webhooks when it runs, and
+		// every event before it falls in the gap the record covers — including
+		// for a webhook enabled meanwhile.
+		events, cleanup, subErr = d.publisher.Subscribe(innerCtx, "", "")
 		d.recordGap(innerCtx)
 	}
-
-	return nil
 }
 
 // Shutdown signals Run to stop and waits for inflight deliveries to drain
@@ -161,10 +173,7 @@ func (d *Dispatcher) ClearHistory(webhookID string) {
 // consume dispatches events from one subscription until it ends. Reports true
 // if it ended because the dispatcher fell behind and missed events, in which
 // case Run subscribes again.
-func (d *Dispatcher) consume(ctx context.Context) bool {
-	events, cleanup, subErr := d.publisher.Subscribe(ctx, "", "")
-	defer cleanup()
-
+func (d *Dispatcher) consume(ctx context.Context, events <-chan domain.WatchEvent, subErr func() error) bool {
 	for {
 		select {
 		case event, ok := <-events:

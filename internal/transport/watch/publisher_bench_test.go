@@ -13,7 +13,7 @@ import (
 // Benchmarks for watch fan-out: the cost of turning one mutation into N
 // deliveries.
 //
-// notify() holds a read lock over the whole subscription map and walks every
+// publish holds the lock over the whole subscription map and walks every
 // entry, so the per-event cost grows with the number of connected watchers
 // regardless of how many of them actually match. The three shapes below
 // separate that walk from the delivery itself.
@@ -70,15 +70,17 @@ func BenchmarkPublisher_FanOut_NonMatching(b *testing.B) {
 	}
 }
 
-// BenchmarkPublisher_FanOut_DroppedFullBuffer measures the slow-subscriber
-// path: nothing is drained, so after the first 100 events every delivery
-// falls through to the drop branch. This is a real production shape — a
-// watcher that stops reading does not slow the writer down, it loses events —
-// and it is worth knowing what the publisher pays for each loss.
-func BenchmarkPublisher_FanOut_DroppedFullBuffer(b *testing.B) {
+// BenchmarkPublisher_FanOut_LaggedSubscribers measures the slow-subscriber
+// path: every subscriber's buffer is full, so the measured publish ends all
+// 100 of them. A watcher that stops reading does not slow the writer down; it
+// is ended and catches up elsewhere, and this is what the publisher pays to
+// end it. Each iteration builds and fills a fresh set outside the timer — an
+// ended subscriber is gone, so reusing one set would measure an empty map
+// after the first iteration.
+func BenchmarkPublisher_FanOut_LaggedSubscribers(b *testing.B) {
 	b.ReportAllocs()
 
-	// The drop branch logs a warning per dropped event. Left on the default
+	// Ending a subscriber logs a warning. Left on the default
 	// handler that write would dominate the measurement and flood the
 	// benchmark output, so the logger is muted for this benchmark only.
 	prev := slog.Default()
@@ -86,14 +88,24 @@ func BenchmarkPublisher_FanOut_DroppedFullBuffer(b *testing.B) {
 
 	b.Cleanup(func() { slog.SetDefault(prev) })
 
-	pub := watch.NewPublisher()
-	subscribeN(b, pub, 100, "/svc/", "ns")
 	cfg := benchConfig()
 	ctx := b.Context()
 
-	b.ResetTimer()
-
 	for b.Loop() {
+		b.StopTimer()
+
+		pub := watch.NewPublisher()
+		for range 100 {
+			// The publish below ends every one of them; nothing to clean up.
+			_, _, _ = pub.Subscribe(ctx, "/svc/", "ns")
+		}
+
+		for range bufferSize {
+			pub.NotifyUpdated(ctx, cfg)
+		}
+
+		b.StartTimer()
+
 		pub.NotifyUpdated(ctx, cfg)
 	}
 }
