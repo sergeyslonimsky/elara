@@ -54,3 +54,12 @@ func (m mocks) passTx(times int) {
 		},
 	).Times(times)
 }
+
+// passReadTx makes WithReadTx run its callback inline, times times.
+func (m mocks) passReadTx(times int) {
+	m.txm.EXPECT().WithReadTx(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, fn func(context.Context) error) error {
+			return fn(ctx)
+		},
+	).Times(times)
+}

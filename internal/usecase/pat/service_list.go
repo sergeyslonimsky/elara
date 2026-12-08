@@ -24,12 +24,14 @@ func (s *Service) ListMine(ctx context.Context, actor domain.AuthInfo) ([]*domai
 
 // ListForUser returns userID's PATs that are not revoked. For anyone but the
 // owner it requires authz.Scope.RequireManageUser on userID.
+//
+// The authorization check and the list read one snapshot; neither writes.
 func (s *Service) ListForUser(
 	ctx context.Context,
 	actor domain.AuthInfo,
 	userID string,
 ) ([]*domain.PAT, error) {
-	list, err := storage.InTx(ctx, s.txm, func(ctx context.Context) ([]*domain.PAT, error) {
+	list, err := storage.InReadTx(ctx, s.txm, func(ctx context.Context) ([]*domain.PAT, error) {
 		if err := s.authorizeTarget(ctx, actor, userID); err != nil {
 			return nil, err
 		}

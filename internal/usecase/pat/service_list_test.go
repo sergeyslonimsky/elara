@@ -91,7 +91,7 @@ func TestService_ListForUser(t *testing.T) {
 			actor:  owner,
 			userID: ownerID,
 			mockFunc: func(m mocks) {
-				m.passTx(1)
+				m.passReadTx(1)
 				m.pats.EXPECT().ListByUser(gomock.Any(), ownerID).Return([]*domain.PAT{{ID: "p1"}}, nil)
 			},
 			want: []*domain.PAT{{ID: "p1"}},
@@ -101,7 +101,7 @@ func TestService_ListForUser(t *testing.T) {
 			actor:  admin,
 			userID: ownerID,
 			mockFunc: func(m mocks) {
-				m.passTx(1)
+				m.passReadTx(1)
 				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).Return(nil)
 				m.pats.EXPECT().ListByUser(gomock.Any(), ownerID).Return([]*domain.PAT{{ID: "p1"}}, nil)
 			},
@@ -112,7 +112,7 @@ func TestService_ListForUser(t *testing.T) {
 			actor:  admin,
 			userID: ownerID,
 			mockFunc: func(m mocks) {
-				m.passTx(1)
+				m.passReadTx(1)
 				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).Return(domain.ErrForbidden)
 			},
 			errIs:   domain.ErrForbidden,
@@ -123,7 +123,7 @@ func TestService_ListForUser(t *testing.T) {
 			actor:  admin,
 			userID: ownerID,
 			mockFunc: func(m mocks) {
-				m.passTx(1)
+				m.passReadTx(1)
 				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).
 					Return(domain.ErrPermissionEscalation)
 			},
@@ -135,7 +135,7 @@ func TestService_ListForUser(t *testing.T) {
 			actor:  anon,
 			userID: ownerID,
 			mockFunc: func(m mocks) {
-				m.passTx(1)
+				m.passReadTx(1)
 			},
 			errIs:   domain.ErrUnauthorized,
 			wantErr: "list user pats: unauthorized",
@@ -145,7 +145,7 @@ func TestService_ListForUser(t *testing.T) {
 			actor:  admin,
 			userID: "",
 			mockFunc: func(m mocks) {
-				m.passTx(1)
+				m.passReadTx(1)
 			},
 			wantErr: "list user pats: validation: userId: user_id is required",
 		},
@@ -154,7 +154,7 @@ func TestService_ListForUser(t *testing.T) {
 			actor:  owner,
 			userID: ownerID,
 			mockFunc: func(m mocks) {
-				m.passTx(1)
+				m.passReadTx(1)
 				m.pats.EXPECT().ListByUser(gomock.Any(), ownerID).Return(nil, errors.New("db down"))
 			},
 			wantErr: "list user pats: db down",
@@ -164,7 +164,7 @@ func TestService_ListForUser(t *testing.T) {
 			actor:  owner,
 			userID: ownerID,
 			mockFunc: func(m mocks) {
-				m.txm.EXPECT().WithTx(gomock.Any(), gomock.Any()).Return(errors.New("begin failed"))
+				m.txm.EXPECT().WithReadTx(gomock.Any(), gomock.Any()).Return(errors.New("begin failed"))
 			},
 			wantErr: "list user pats: begin failed",
 		},
