@@ -137,12 +137,7 @@ func (f *fakeKVUsecase) RangeQuery(
 	return results, f.rev, more, nil
 }
 
-func (f *fakeKVUsecase) PutKey(
-	_ context.Context,
-	namespace, path string,
-	value []byte,
-	lease domain.LeaseAssignment,
-) (*domain.KVPair, int64, error) {
+func (f *fakeKVUsecase) PutKey(_ context.Context, op configuc.KVPutOp) (*domain.KVPair, int64, error) {
 	if f.putErr != nil {
 		return nil, 0, f.putErr
 	}
@@ -150,39 +145,32 @@ func (f *fakeKVUsecase) PutKey(
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	k := f.key(namespace, path)
+	k := f.key(op.Namespace, op.Path)
 	prev := f.pairs[k]
+
+	value := op.Value
+	if op.IgnoreValue {
+		if prev == nil {
+			return nil, 0, domain.ErrKeyNotFound
+		}
+
+		value = prev.Value
+	}
 
 	f.rev++
 
 	valCopy := make([]byte, len(value))
 	copy(valCopy, value)
 
-	if prev == nil {
-		f.pairs[k] = &domain.KVPair{
-			Namespace:      namespace,
-			Path:           path,
-			Value:          valCopy,
-			CreateRevision: f.rev,
-			ModRevision:    f.rev,
-			Version:        1,
-			Lease:          lease.Resolve(nil),
-		}
+	ref := domain.KeyRef{Namespace: op.Namespace, Path: op.Path}
+	f.pairs[k] = domain.KVPairAfterPut(prev, ref, valCopy, op.Lease.Resolve(prev), f.rev)
 
+	if prev == nil {
 		return nil, f.rev, nil
 	}
 
 	// Return a copy so callers cannot mutate our internal state.
 	prevCopy := *prev
-	f.pairs[k] = &domain.KVPair{
-		Namespace:      namespace,
-		Path:           path,
-		Value:          valCopy,
-		CreateRevision: prev.CreateRevision,
-		ModRevision:    f.rev,
-		Version:        prev.Version + 1,
-		Lease:          lease.Resolve(prev),
-	}
 
 	return &prevCopy, f.rev, nil
 }
@@ -344,16 +332,82 @@ func TestKVServer_Put_InvalidKey(t *testing.T) {
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 }
 
-func TestKVServer_Put_IgnoreValueUnsupported(t *testing.T) {
+func TestKVServer_Put_IgnoreFlags(t *testing.T) {
 	t.Parallel()
 
-	s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
+	tests := []struct {
+		name string
+		// seed is written first when set.
+		seed *etcdserverpb.PutRequest
+		req  *etcdserverpb.PutRequest
+		// errIs is the etcd error the put fails with; nil means it succeeds.
+		errIs     error
+		wantValue []byte
+		wantLease int64
+	}{
+		{
+			name:      "ignore_value keeps the value and applies the lease",
+			seed:      &etcdserverpb.PutRequest{Key: []byte("/ns/x"), Value: []byte("v1"), Lease: 5},
+			req:       &etcdserverpb.PutRequest{Key: []byte("/ns/x"), IgnoreValue: true, Lease: 6, PrevKv: true},
+			wantValue: []byte("v1"),
+			wantLease: 6,
+		},
+		{
+			name:      "ignore_value with ignore_lease rewrites the key unchanged",
+			seed:      &etcdserverpb.PutRequest{Key: []byte("/ns/x"), Value: []byte("v1"), Lease: 5},
+			req:       &etcdserverpb.PutRequest{Key: []byte("/ns/x"), IgnoreValue: true, IgnoreLease: true},
+			wantValue: []byte("v1"),
+			wantLease: 5,
+		},
+		{
+			name:  "ignore_value on a missing key",
+			req:   &etcdserverpb.PutRequest{Key: []byte("/ns/x"), IgnoreValue: true},
+			errIs: rpctypes.ErrGRPCKeyNotFound,
+		},
+		{
+			name:  "ignore_value with a value",
+			req:   &etcdserverpb.PutRequest{Key: []byte("/ns/x"), Value: []byte("v"), IgnoreValue: true},
+			errIs: rpctypes.ErrGRPCValueProvided,
+		},
+		{
+			name:  "ignore_lease with a lease",
+			req:   &etcdserverpb.PutRequest{Key: []byte("/ns/x"), Value: []byte("v"), Lease: 5, IgnoreLease: true},
+			errIs: rpctypes.ErrGRPCLeaseProvided,
+		},
+	}
 
-	_, err := s.Put(t.Context(), &etcdserverpb.PutRequest{
-		Key: []byte("/ns/x"), IgnoreValue: true,
-	})
-	require.Error(t, err)
-	assert.Equal(t, codes.Unimplemented, status.Code(err))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
+
+			if tt.seed != nil {
+				_, err := s.Put(t.Context(), tt.seed)
+				require.NoError(t, err)
+			}
+
+			resp, err := s.Put(t.Context(), tt.req)
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			if tt.req.GetPrevKv() {
+				assert.Equal(t, tt.seed.GetValue(), resp.GetPrevKv().GetValue())
+			}
+
+			got, err := s.Range(t.Context(), &etcdserverpb.RangeRequest{Key: tt.req.GetKey()})
+			require.NoError(t, err)
+			require.Len(t, got.GetKvs(), 1)
+			assert.Equal(t, tt.wantValue, got.GetKvs()[0].GetValue())
+			assert.Equal(t, tt.wantLease, got.GetKvs()[0].GetLease())
+			assert.Equal(t, int64(2), got.GetKvs()[0].GetVersion(), "an ignore_value put is a normal write")
+		})
+	}
 }
 
 func TestKVServer_Put_UsecaseError(t *testing.T) {
@@ -1073,17 +1127,17 @@ func TestKVServer_Txn_RejectsInvalidRequest(t *testing.T) {
 		},
 		{
 			// Rejected during conversion, exactly as a standalone Put is.
-			name: "ignore_value inside a txn put",
+			name: "ignore_value with a value inside a txn put",
 			req: &etcdserverpb.TxnRequest{
 				Success: []*etcdserverpb.RequestOp{{
 					Request: &etcdserverpb.RequestOp_RequestPut{
 						RequestPut: &etcdserverpb.PutRequest{
-							Key: []byte("/ns/x"), IgnoreValue: true,
+							Key: []byte("/ns/x"), Value: []byte("v"), IgnoreValue: true,
 						},
 					},
 				}},
 			},
-			wantCode: codes.Unimplemented,
+			wantCode: codes.InvalidArgument,
 		},
 		{
 			name: "invalid op nested inside a nested txn",

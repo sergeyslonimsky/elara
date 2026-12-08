@@ -32,7 +32,7 @@ func (s *Service) ensureLeaseAssignable(
 		}
 
 		if !found {
-			return fmt.Errorf("ignore_lease: %w", domain.NewNotFoundError("config", path))
+			return fmt.Errorf("ignore_lease %q: %w", path, domain.ErrKeyNotFound)
 		}
 
 		return nil

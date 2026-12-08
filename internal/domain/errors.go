@@ -38,6 +38,10 @@ var (
 	// was delivered, none after it will be, and the subscriber must catch up
 	// some other way.
 	ErrWatchLagged = errors.New("watch subscriber fell behind")
+	// ErrKeyNotFound is a Put that keeps part of the key's current state (etcd's
+	// ignore_value and ignore_lease) against a key that does not exist. It wraps
+	// ErrNotFound.
+	ErrKeyNotFound = fmt.Errorf("key %w", ErrNotFound)
 	// ErrPATRevoked and ErrPATExpired wrap ErrInvalidCredential: on the wire every
 	// PAT authentication failure looks the same; the reason is for logs.
 	ErrPATRevoked      = fmt.Errorf("personal access token revoked: %w", ErrInvalidCredential)

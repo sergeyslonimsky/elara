@@ -15,6 +15,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
 )
 
 // notifyCapture records what the service published.
@@ -262,7 +263,9 @@ func TestService_PutKey(t *testing.T) {
 			captureNotifications(m, capture)
 			tt.mockFunc(m)
 
-			prev, rev, err := svc.PutKey(t.Context(), tt.namespace, tt.path, tt.value, noLease())
+			prev, rev, err := svc.PutKey(t.Context(), configuc.KVPutOp{
+				Namespace: tt.namespace, Path: tt.path, Value: tt.value,
+			})
 
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
@@ -305,7 +308,7 @@ func TestService_PutKey_CreatedCarriesCreationTimestamp(t *testing.T) {
 		PutKey(gomock.Any(), "prod", "/a.json", []byte("v"), gomock.Any()).
 		Return(nil, int64(1), nil)
 
-	_, _, err := svc.PutKey(t.Context(), "prod", "/a.json", []byte("v"), noLease())
+	_, _, err := svc.PutKey(t.Context(), configuc.KVPutOp{Namespace: "prod", Path: "/a.json", Value: []byte("v")})
 	require.NoError(t, err)
 
 	created, _, _ := capture.snapshot()
@@ -396,7 +399,9 @@ func TestService_PutKey_RegistersNamespace(t *testing.T) {
 			expectPassthroughTx(m, 1)
 			tt.mockFunc(m)
 
-			_, _, err := svc.PutKey(t.Context(), tt.namespace, "/a.json", []byte("v"), noLease())
+			_, _, err := svc.PutKey(t.Context(), configuc.KVPutOp{
+				Namespace: tt.namespace, Path: "/a.json", Value: []byte("v"),
+			})
 
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)

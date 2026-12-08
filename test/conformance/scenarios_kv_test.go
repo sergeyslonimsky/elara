@@ -142,16 +142,31 @@ func kvScenarios() []scenario {
 			e.del("delete", "")
 		}},
 		{name: "kv_ignore_value", run: func(e *env) {
+			id := e.grant("grant", leaseTTL)
+			wch := e.watch(e.ctx, "create", "/conf/kv/", clientv3.WithPrefix())
 			e.put("missing_key", "/conf/kv/none", "", clientv3.WithIgnoreValue())
+			e.put("value_provided", "/conf/kv/none", "v", clientv3.WithIgnoreValue())
 			e.mustPut("/conf/kv/k", "v")
 			e.put("existing_key", "/conf/kv/k", "", clientv3.WithIgnoreValue())
 			e.get("after", "/conf/kv/k")
+			e.put("attach_lease", "/conf/kv/k", "", clientv3.WithIgnoreValue(),
+				clientv3.WithLease(id), clientv3.WithPrevKV())
+			e.get("after_attach", "/conf/kv/k")
+			e.txn("txn", nil, []clientv3.Op{
+				clientv3.OpPut("/conf/kv/k", "", clientv3.WithIgnoreValue(), clientv3.WithIgnoreLease()),
+			}, nil)
+			e.get("after_txn", "/conf/kv/k")
+			e.txn("txn_missing_key", nil, []clientv3.Op{
+				clientv3.OpPut("/conf/kv/none", "", clientv3.WithIgnoreValue()),
+			}, nil)
+			e.sync("events", wch, "/conf/kv/~sentinel", "DELETE")
 		}},
 		{name: "kv_ignore_lease", run: func(e *env) {
 			e.put("missing_key", "/conf/kv/none", "v", clientv3.WithIgnoreLease())
 			e.mustPut("/conf/kv/k", "v1")
 			e.put("existing_key", "/conf/kv/k", "v2", clientv3.WithIgnoreLease())
 			e.get("after", "/conf/kv/k")
+			e.put("lease_provided", "/conf/kv/k", "v3", clientv3.WithIgnoreLease(), clientv3.WithLease(1))
 		}},
 		{name: "kv_key_shapes", run: func(e *env) {
 			e.put("namespace_only", "/conf", "v")

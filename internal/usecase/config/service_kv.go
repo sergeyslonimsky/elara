@@ -98,9 +98,9 @@ func (s *Service) RangeQuery(
 	return kvs, current, more, nil
 }
 
-// PutKey validates value against the namespace's attached JSON Schema (if
-// any) and writes it at namespace/path — the etcd-compatible gRPC API's Put
-// RPC, decoded into namespace/path by the handler (see domain.DecodeKey).
+// PutKey validates op.Value against the namespace's attached JSON Schema (if
+// any) and writes it at op.Namespace/op.Path — the etcd-compatible gRPC API's
+// Put RPC, decoded into namespace/path by the handler (see domain.DecodeKey).
 //
 // Deliberately does NOT run content.Normalize or domain.ValidatePath: etcd
 // values are opaque bytes (locks, leader-election payloads), not
@@ -110,20 +110,21 @@ func (s *Service) RangeQuery(
 // risk). Schema validation is the one piece of ConnectRPC-path business
 // logic this method deliberately brings over — see plan finding #1.
 //
-// lease is three-valued (domain.EffectiveLease): a non-nil zero detaches the
-// key, a non-nil non-zero attaches it, and nil means ignore_lease — keep the
-// existing attachment, which requires the key to already exist. Callers on the
-// ordinary write path pass a pointer to zero, not nil.
-func (s *Service) PutKey(
-	ctx context.Context,
-	namespace, path string,
-	value []byte,
-	lease domain.LeaseAssignment,
-) (*domain.KVPair, int64, error) {
+// op.Lease says which lease the key ends up on (see domain.LeaseAssignment).
+// With op.IgnoreValue the key keeps its current value, read inside the same
+// transaction as the write; a missing key fails with domain.ErrKeyNotFound, as
+// etcd fails it. The schema is not checked again then: the value is the one
+// already stored, and a schema attached since is enforced on the next write
+// that changes it — rejecting a lease re-attachment over it would break the
+// clients that use ignore_value for exactly that.
+func (s *Service) PutKey(ctx context.Context, op KVPutOp) (*domain.KVPair, int64, error) {
+	namespace, path, lease := op.Namespace, op.Path, op.Lease
 	format := domain.DetectFormatFromPath(path)
 
-	if err := s.schemaValidator.Validate(ctx, namespace, path, string(value), format); err != nil {
-		return nil, 0, fmt.Errorf("schema validation: %w", err)
+	if !op.IgnoreValue {
+		if err := s.schemaValidator.Validate(ctx, namespace, path, string(op.Value), format); err != nil {
+			return nil, 0, fmt.Errorf("schema validation: %w", err)
+		}
 	}
 
 	var (
@@ -132,6 +133,11 @@ func (s *Service) PutKey(
 	)
 
 	err := s.events.WithTx(ctx, func(ctx context.Context) error {
+		value, err := s.putValue(ctx, op)
+		if err != nil {
+			return err
+		}
+
 		if err := s.ensureLeaseAssignable(ctx, namespace, path, lease); err != nil {
 			return err
 		}
@@ -309,4 +315,29 @@ func checkReadRevision(revision int64, bounds domain.RevisionBounds) error {
 	default:
 		return nil
 	}
+}
+
+// putValue is the value op writes: op.Value, or with op.IgnoreValue the key's
+// current one. Called inside the write's transaction, so the value read here is
+// the one the write replaces.
+func (s *Service) putValue(ctx context.Context, op KVPutOp) ([]byte, error) {
+	if !op.IgnoreValue {
+		return op.Value, nil
+	}
+
+	kr, err := domain.SingleKeyRange(domain.KeyRef{Namespace: op.Namespace, Path: op.Path})
+	if err != nil {
+		return nil, fmt.Errorf("ignore_value: %w", err)
+	}
+
+	kvs, _, err := s.kv.RangeQuery(ctx, kr, 1, 0, false)
+	if err != nil {
+		return nil, fmt.Errorf("ignore_value: read current value: %w", err)
+	}
+
+	if len(kvs) == 0 {
+		return nil, fmt.Errorf("ignore_value %q: %w", op.Path, domain.ErrKeyNotFound)
+	}
+
+	return kvs[0].Value, nil
 }

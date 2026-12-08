@@ -69,10 +69,6 @@ const (
 	gapCountLimit = "Range count is the number of keys returned after limit/filters; " +
 		"etcd's count is the total in the range, before limit and min/max revision " +
 		"filters (with count_only and a limit Elara also sets more=true)"
-	gapIgnoreValue = "Put ignore_value is not implemented (Unimplemented) instead of " +
-		"keeping the stored value, or ErrKeyNotFound for a missing key"
-	gapIgnoreLease = "Put ignore_lease on a missing key fails with codes.Internal and an " +
-		"internal message instead of ErrKeyNotFound"
 	gapNamespaceOnlyKey = "a Put to a key that is only a namespace ('/conf') succeeds but " +
 		"the key is stored and returned as '/conf/'"
 	gapKeysOnlySort = "keys_only with sort by value sorts as if every value were empty " +
@@ -136,10 +132,6 @@ var allowlist = func() map[string]expectedDiff {
 			"kv_revision_filters/min_mod_rev.count", "kv_revision_filters/max_mod_rev.count",
 			"kv_revision_filters/min_create_rev.count", "kv_revision_filters/max_create_rev.count",
 			"kv_top_options/first_key.count", "kv_history_deleted/prefix_at_rev_limit.count"),
-		entries(gap, gapIgnoreValue,
-			"kv_ignore_value/missing_key", "kv_ignore_value/existing_key", "kv_ignore_value/existing_key.revs",
-			"kv_ignore_value/after", "kv_ignore_value/after.revs"),
-		entries(gap, gapIgnoreLease, "kv_ignore_lease/missing_key"),
 		entries(gap, gapNamespaceOnlyKey, "kv_key_shapes/namespace_only_get"),
 		entries(
 			gap,

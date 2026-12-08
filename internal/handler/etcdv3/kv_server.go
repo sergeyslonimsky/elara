@@ -8,6 +8,7 @@ import (
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"go.etcd.io/etcd/api/v3/mvccpb"
+	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -34,9 +35,7 @@ type KVUsecase interface {
 	) ([]*domain.KVPair, bool, error)
 	PutKey(
 		ctx context.Context,
-		namespace, path string,
-		value []byte,
-		lease domain.LeaseAssignment,
+		op configuc.KVPutOp,
 	) (*domain.KVPair, int64, error)
 	DeleteRangeKeys(
 		ctx context.Context,
@@ -152,11 +151,12 @@ func (s *KVServer) Put(
 		return nil, err
 	}
 
-	if req.GetIgnoreValue() {
-		return nil, status.Errorf(codes.Unimplemented, "ignore_value is not supported")
+	op, err := putOp(ref, req)
+	if err != nil {
+		return nil, err
 	}
 
-	prev, newRev, err := s.usecase.PutKey(ctx, ref.Namespace, ref.Path, req.GetValue(), putLease(req))
+	prev, newRev, err := s.usecase.PutKey(ctx, op)
 	if err != nil {
 		s.recordRejectedWrite(ctx, "put", ref.Namespace, err)
 
@@ -352,6 +352,28 @@ func hasRevisionBounds(req *etcdserverpb.RangeRequest) bool {
 		req.GetMaxModRevision() > 0
 }
 
+// putOp decodes a PutRequest into the usecase's Put, for a plain Put and for a
+// Put inside a Txn alike. It rejects the two flag combinations etcd rejects
+// before touching the store: ignore_value with a value, ignore_lease with a
+// lease.
+func putOp(ref domain.KeyRef, req *etcdserverpb.PutRequest) (configuc.KVPutOp, error) {
+	if req.GetIgnoreValue() && len(req.GetValue()) != 0 {
+		return configuc.KVPutOp{}, rpctypes.ErrGRPCValueProvided
+	}
+
+	if req.GetIgnoreLease() && req.GetLease() != 0 {
+		return configuc.KVPutOp{}, rpctypes.ErrGRPCLeaseProvided
+	}
+
+	return configuc.KVPutOp{
+		Namespace:   ref.Namespace,
+		Path:        ref.Path,
+		Value:       req.GetValue(),
+		IgnoreValue: req.GetIgnoreValue(),
+		Lease:       putLease(req),
+	}, nil
+}
+
 // putLease carries a PutRequest's two lease fields across to the usecase
 // unchanged. They stay separate all the way down because on the wire, lease 0
 // with ignore_lease set and lease 0 without it mean different things.
@@ -419,6 +441,11 @@ func toKVStatus(err error, op, path string) error {
 
 	if errors.Is(err, domain.ErrLocked) {
 		return status.Errorf(codes.FailedPrecondition, "%s: config %q is locked", op, path)
+	}
+
+	// ignore_value or ignore_lease on a key that does not exist.
+	if errors.Is(err, domain.ErrKeyNotFound) {
+		return rpctypes.ErrGRPCKeyNotFound
 	}
 
 	// Schema-validation rejection specifically mirrors ToConnectError's
