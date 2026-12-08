@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
 )
 
@@ -24,18 +25,34 @@ type kvHasher interface {
 	HashKV(ctx context.Context, revision int64) (configuc.KVHash, error)
 }
 
+// dbStats reports the database size for Status.
+type dbStats interface {
+	Stats(ctx context.Context) (storage.Stats, error)
+}
+
 type MaintenanceServer struct {
 	etcdserverpb.UnimplementedMaintenanceServer
 
 	repo   MaintenanceRepo
 	hasher kvHasher
+	stats  dbStats
 	authz  Authorizer
 }
 
-func NewMaintenanceServer(repo MaintenanceRepo, hasher kvHasher, authz Authorizer) *MaintenanceServer {
-	return &MaintenanceServer{repo: repo, hasher: hasher, authz: authz}
+func NewMaintenanceServer(
+	repo MaintenanceRepo,
+	hasher kvHasher,
+	stats dbStats,
+	authz Authorizer,
+) *MaintenanceServer {
+	return &MaintenanceServer{repo: repo, hasher: hasher, stats: stats, authz: authz}
 }
 
+// Status describes this single node the way an etcd member describes itself.
+// With no raft log behind it, the committed and applied indexes are both the
+// current revision. A failure to read the revision or the database size is
+// logged and leaves the field zero rather than failing the call: Status is
+// what health checks poll, and the node still answers.
 func (s *MaintenanceServer) Status(
 	ctx context.Context,
 	_ *etcdserverpb.StatusRequest,
@@ -44,15 +61,27 @@ func (s *MaintenanceServer) Status(
 		return nil, err
 	}
 
-	rev, _ := s.repo.CurrentRevisionValue(ctx)
+	rev, err := s.repo.CurrentRevisionValue(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "etcd status: read current revision", "error", err)
+	}
+
+	stats, err := s.stats.Stats(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "etcd status: read database size", "error", err)
+	}
 
 	return &etcdserverpb.StatusResponse{
-		Header:    newHeader(rev),
-		Version:   etcdVersion,
-		DbSize:    0, // not tracked — bbolt file size could be exposed later
-		Leader:    memberID,
-		RaftIndex: uint64(rev),
-		RaftTerm:  raftTerm,
+		Header:           newHeader(rev),
+		Version:          etcdVersion(),
+		DbSize:           stats.Size,
+		DbSizeInUse:      stats.SizeInUse,
+		Leader:           memberID,
+		RaftIndex:        uint64(rev),
+		RaftAppliedIndex: uint64(rev),
+		RaftTerm:         raftTerm,
+		StorageVersion:   storageVersion(),
+		DowngradeInfo:    &etcdserverpb.DowngradeInfo{},
 	}, nil
 }
 

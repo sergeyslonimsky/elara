@@ -49,8 +49,8 @@ const (
 		"UserList/UserGet/RoleList/RoleGet; AuthStatus and the rest stay Unimplemented"
 	reasonCompact = "after Compact(R) reads below R still succeed until server retention passes R " +
 		"(client Compact never deletes), and compacting at R again succeeds"
-	reasonSynthetic = "Maintenance Status / Cluster MemberList are synthetic: a single-node " +
-		"server without raft reports a fixed version, no db size and no peer URLs"
+	reasonSynthetic = "Cluster MemberList is synthetic: a single-node server without raft " +
+		"reports no peer URLs"
 	reasonNamespace = "keys must name a namespace (/{ns}/{path}): a key without a leading " +
 		"'/' namespace segment is rejected (Range/Put InvalidArgument, Watch canceled)"
 	reasonNULPath = "a key whose path holds a NUL byte cannot be written (Put/Txn put " +
@@ -116,7 +116,7 @@ var allowlist = func() map[string]expectedDiff {
 		entries(deliberate, reasonCompact, "compact/compact_again",
 			"compact/get_compacted_rev", "compact/get_compacted_rev.count", "compact/get_compacted_rev.revs",
 			"compact/watch_from_compacted_rev_events", "compact/watch_from_compacted_rev_events.revs"),
-		entries(deliberate, reasonSynthetic, "maintenance/status", "maintenance/member_list"),
+		entries(deliberate, reasonSynthetic, "maintenance/member_list"),
 		entries(deliberate, reasonNamespace,
 			"kv_relative_key/put", "kv_relative_key/put.revs",
 			"kv_relative_key/get", "kv_relative_key/get.count", "kv_relative_key/get.revs",

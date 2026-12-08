@@ -11,7 +11,14 @@ import (
 	pkgbbolt "github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
-var _ storage.Manager = (*Manager)(nil)
+var (
+	_ storage.Manager     = (*Manager)(nil)
+	_ storage.StatsReader = (*Manager)(nil)
+)
+
+// errNoTx means a callback of WithReadTx found no transaction in its context,
+// which only a broken pkg/bbolt could cause.
+var errNoTx = errors.New("no transaction in context")
 
 // Manager implements storage.Manager for bbolt as a thin facade over
 // pkg/bbolt.DBManager. The underlying ctx-key is shared with the pkg layer,
@@ -42,6 +49,33 @@ func (m *Manager) WithReadTx(ctx context.Context, callback func(ctx context.Cont
 	}
 
 	return nil
+}
+
+// Stats reports the database size the way etcd does for its own bbolt
+// backend: Size is the size the transaction sees (the high-water mark of
+// allocated pages), SizeInUse is Size less the pages on the freelist.
+func (m *Manager) Stats(ctx context.Context) (storage.Stats, error) {
+	var stats storage.Stats
+
+	err := m.pm.WithReadTx(ctx, func(ctx context.Context) error {
+		tx, ok := pkgbbolt.TxFromContext(ctx)
+		if !ok {
+			return errNoTx
+		}
+
+		db := tx.DB()
+		free := int64(db.Stats().FreePageN) * int64(db.Info().PageSize)
+
+		stats.Size = tx.Size()
+		stats.SizeInUse = max(stats.Size-free, 0)
+
+		return nil
+	})
+	if err != nil {
+		return storage.Stats{}, fmt.Errorf("bbolt: stats: %w", err)
+	}
+
+	return stats, nil
 }
 
 // toStorageErr adds the backend-agnostic sentinel to pkg/bbolt's read-only

@@ -19,27 +19,10 @@ func (s *stubRepo) CurrentRevisionValue(_ context.Context) (int64, error) {
 	return s.rev, s.err
 }
 
-func TestMaintenance_Status(t *testing.T) {
-	t.Parallel()
-
-	r := &stubRepo{rev: 42}
-	m := NewMaintenanceServer(r, nil, prodAuthz())
-
-	resp, err := m.Status(authDisabledCtx(t), &etcdserverpb.StatusRequest{})
-	require.NoError(t, err)
-
-	assert.Equal(t, etcdVersion, resp.GetVersion())
-	assert.Equal(t, memberID, resp.GetLeader())
-	assert.Equal(t, raftTerm, resp.GetRaftTerm())
-	assert.Equal(t, uint64(42), resp.GetRaftIndex())
-	require.NotNil(t, resp.GetHeader())
-	assert.Equal(t, int64(42), resp.GetHeader().GetRevision())
-}
-
 func TestMaintenance_Alarm_ReturnsEmpty(t *testing.T) {
 	t.Parallel()
 
-	m := NewMaintenanceServer(&stubRepo{rev: 7}, nil, prodAuthz())
+	m := NewMaintenanceServer(&stubRepo{rev: 7}, nil, nil, prodAuthz())
 
 	resp, err := m.Alarm(authDisabledCtx(t), &etcdserverpb.AlarmRequest{})
 	require.NoError(t, err)
