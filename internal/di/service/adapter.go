@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sync"
@@ -118,37 +119,44 @@ func NewAdapters(ctx context.Context, cfg config.Config) (*Adapters, error) {
 // Shutdown closes every adapter in reverse dependency order. Idempotent
 // and concurrent-safe: runs exactly once, subsequent calls return the
 // same cached result.
-func (a *Adapters) Shutdown(ctx context.Context) error { //nolint:cyclop //refactor
+//
+// Every component is shut down even when an earlier one fails; all their
+// errors are returned, joined.
+func (a *Adapters) Shutdown(ctx context.Context) error {
 	a.shutdownOnce.Do(func() {
+		var errs []error
+
 		if a.WebhookDispatcher != nil {
 			if err := a.WebhookDispatcher.Shutdown(ctx); err != nil {
-				a.shutdownErr = fmt.Errorf("shutdown webhook dispatcher: %w", err)
+				errs = append(errs, fmt.Errorf("shutdown webhook dispatcher: %w", err))
 			}
 		}
 
 		if a.ClientRegistry != nil {
-			if err := a.ClientRegistry.Shutdown(ctx); err != nil && a.shutdownErr == nil {
-				a.shutdownErr = fmt.Errorf("shutdown client registry: %w", err)
+			if err := a.ClientRegistry.Shutdown(ctx); err != nil {
+				errs = append(errs, fmt.Errorf("shutdown client registry: %w", err))
 			}
 		}
 
 		if a.ClientHistory != nil {
-			if err := a.ClientHistory.Shutdown(ctx); err != nil && a.shutdownErr == nil {
-				a.shutdownErr = fmt.Errorf("shutdown client history: %w", err)
+			if err := a.ClientHistory.Shutdown(ctx); err != nil {
+				errs = append(errs, fmt.Errorf("shutdown client history: %w", err))
 			}
 		}
 
 		if a.Watch != nil {
-			if err := a.Watch.Shutdown(ctx); err != nil && a.shutdownErr == nil {
-				a.shutdownErr = fmt.Errorf("shutdown watch: %w", err)
+			if err := a.Watch.Shutdown(ctx); err != nil {
+				errs = append(errs, fmt.Errorf("shutdown watch: %w", err))
 			}
 		}
 
 		if a.Store != nil {
 			if err := a.Store.Close(); err != nil {
-				a.shutdownErr = fmt.Errorf("close bbolt store: %w", err)
+				errs = append(errs, fmt.Errorf("close bbolt store: %w", err))
 			}
 		}
+
+		a.shutdownErr = errors.Join(errs...)
 	})
 
 	return a.shutdownErr
