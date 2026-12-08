@@ -9,6 +9,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -120,7 +121,7 @@ func (r *Repository) ReconcileRevisionRecords(ctx context.Context) (RevisionRepa
 			return RevisionRepair{}, nil
 		}
 
-		legacy, err := scanLegacyChanges(q, parseRevision(marker))
+		legacy, err := scanLegacyChanges(q, keyenc.ParseRevision(marker))
 		if err != nil || legacy.count == 0 {
 			return RevisionRepair{}, err
 		}
@@ -161,7 +162,7 @@ func (r *Repository) ReconcileRevisionRecords(ctx context.Context) (RevisionRepa
 // marker: the revision from which revision records hold every change.
 func markRecordsBegin(q bbolt.Querier, rev int64) error {
 	sys := q.Bucket(bucketSys)
-	boundary := revisionBytes(rev)
+	boundary := keyenc.RevisionBytes(rev)
 
 	if err := sys.Put([]byte(sysCompactRevisionKeyName), boundary); err != nil {
 		return fmt.Errorf("put compact revision: %w", err)
@@ -192,7 +193,7 @@ func seedRevisionRecords(q bbolt.Querier) (int, error) {
 			return err
 		}
 
-		if _, ok := firstRecordMain(records.Cursor(), historyPrefix(rec.Key.Namespace, rec.Key.Path)); ok {
+		if _, ok := firstRecordMain(records.Cursor(), keyenc.HistoryPrefix(rec.Key.Namespace, rec.Key.Path)); ok {
 			return nil
 		}
 
@@ -219,8 +220,8 @@ func scanLegacyChanges(q bbolt.Querier, marker int64) (legacyChanges, error) {
 	out := legacyChanges{deletes: make(map[string]int64)}
 
 	c := q.Bucket(bucketChangelog).Cursor()
-	for k, v := c.Seek(revisionBytes(marker + 1)); k != nil; k, v = c.Next() {
-		if len(k) != revisionSize {
+	for k, v := c.Seek(keyenc.RevisionBytes(marker + 1)); k != nil; k, v = c.Next() {
+		if len(k) != keyenc.RevisionSize {
 			continue
 		}
 
@@ -233,7 +234,7 @@ func scanLegacyChanges(q bbolt.Querier, marker int64) (legacyChanges, error) {
 
 		if domain.EventType(e.Type) == domain.EventTypeDeleted {
 			ref := e.Key()
-			out.deletes[string(configKey(ref.Namespace, ref.Path))] = parseRevision(k)
+			out.deletes[string(configKey(ref.Namespace, ref.Path))] = keyenc.ParseRevision(k)
 		}
 	}
 
@@ -364,7 +365,7 @@ func fitsRecordKey(ref domain.KeyRef) bool {
 // gets records. Seeding visits every live key, so a key that already has
 // records from an earlier run is flagged too.
 func markNULPath(q bbolt.Querier, ref domain.KeyRef) error {
-	if strings.IndexByte(ref.Path, keySep) < 0 {
+	if strings.IndexByte(ref.Path, keyenc.Sep) < 0 {
 		return nil
 	}
 
@@ -377,7 +378,7 @@ func markNULPath(q bbolt.Querier, ref domain.KeyRef) error {
 
 // newestRecord returns ref's newest record, nil when it has none.
 func newestRecord(c bbolt.Cursor, ref domain.KeyRef) (*domain.RevisionRecord, error) {
-	prefix := historyPrefix(ref.Namespace, ref.Path)
+	prefix := keyenc.HistoryPrefix(ref.Namespace, ref.Path)
 	latest := domain.Revision{Main: math.MaxInt64, Sub: math.MaxInt64}
 
 	var newest *domain.RevisionRecord

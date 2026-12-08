@@ -11,6 +11,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -32,7 +33,7 @@ func seedUnrecordableKey(t *testing.T, mgr *bbolt.DBManager, path, value string)
 	err := mgr.WithTx(t.Context(), func(ctx context.Context) error {
 		q := mgr.GetQuerier(ctx)
 		sys := q.Bucket(bucketSys)
-		rev = parseRevision(sys.Get([]byte(sysRevisionKeyName))) + 1
+		rev = keyenc.ParseRevision(sys.Get([]byte(sysRevisionKeyName))) + 1
 		key := configKey("ns", path)
 		now := time.Now()
 
@@ -60,7 +61,7 @@ func seedUnrecordableKey(t *testing.T, mgr *bbolt.DBManager, path, value string)
 			return err
 		}
 
-		return sys.Put([]byte(sysRevisionKeyName), revisionBytes(rev))
+		return sys.Put([]byte(sysRevisionKeyName), keyenc.RevisionBytes(rev))
 	})
 	require.NoError(t, err)
 

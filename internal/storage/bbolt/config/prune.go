@@ -7,6 +7,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -37,7 +38,8 @@ func (r *Repository) AdvanceCompactRevision(ctx context.Context, rev int64) (int
 			return compacted, nil
 		}
 
-		if err := q.Bucket(bucketSys).Put([]byte(sysCompactRevisionKeyName), revisionBytes(compacted)); err != nil {
+		if err := q.Bucket(bucketSys).
+			Put([]byte(sysCompactRevisionKeyName), keyenc.RevisionBytes(compacted)); err != nil {
 			return 0, fmt.Errorf("put compact revision: %w", err)
 		}
 
@@ -203,7 +205,7 @@ func pruneChange(q bbolt.Querier, ch *prunedChange) error {
 func pruneRecordsBefore(q bbolt.Querier, ref domain.KeyRef, rev domain.Revision) error {
 	records := q.Bucket(bucketKVRevisions)
 	changelog := q.Bucket(bucketChangelog)
-	prefix := historyPrefix(ref.Namespace, ref.Path)
+	prefix := keyenc.HistoryPrefix(ref.Namespace, ref.Path)
 
 	var older []domain.Revision
 
@@ -230,7 +232,7 @@ func pruneRecordsBefore(q bbolt.Querier, ref domain.KeyRef, rev domain.Revision)
 		// A record the migration seeded is logged under the 8-byte key of the
 		// revision it was seeded at, which held that single change.
 		if r.Sub == 0 {
-			if err := changelog.Delete(revisionBytes(r.Main)); err != nil {
+			if err := changelog.Delete(keyenc.RevisionBytes(r.Main)); err != nil {
 				return fmt.Errorf("delete legacy changelog entry: %w", err)
 			}
 		}
@@ -276,7 +278,7 @@ func scanLegacyHistory(q bbolt.Querier, upTo int64, limit int) (bool, error) {
 		scanned++
 		last = bytes.Clone(k)
 
-		if len(k) >= revisionSize && parseRevision(k[len(k)-revisionSize:]) <= upTo {
+		if len(k) >= keyenc.RevisionSize && keyenc.ParseRevision(k[len(k)-keyenc.RevisionSize:]) <= upTo {
 			doomed = append(doomed, last)
 		}
 	}
@@ -308,10 +310,10 @@ func scanLegacyHistory(q bbolt.Querier, upTo int64, limit int) (bool, error) {
 // rows above what this caller allows, so the scan starts over at upTo.
 func legacyScanBound(sys bbolt.Bucket, upTo int64) (int64, bool, error) {
 	if marker := sys.Get([]byte(sysKVRevisionsMigratedName)); marker != nil {
-		upTo = min(upTo, parseRevision(marker))
+		upTo = min(upTo, keyenc.ParseRevision(marker))
 	}
 
-	bound := parseRevision(sys.Get([]byte(sysPruneHistoryBoundName)))
+	bound := keyenc.ParseRevision(sys.Get([]byte(sysPruneHistoryBoundName)))
 
 	if sys.Get([]byte(sysPruneHistoryCursorName)) != nil {
 		// A scan from before the bound was recorded finishes at upTo.
@@ -330,7 +332,7 @@ func legacyScanBound(sys bbolt.Bucket, upTo int64) (int64, bool, error) {
 		return upTo, false, nil
 	}
 
-	if err := sys.Put([]byte(sysPruneHistoryBoundName), revisionBytes(upTo)); err != nil {
+	if err := sys.Put([]byte(sysPruneHistoryBoundName), keyenc.RevisionBytes(upTo)); err != nil {
 		return 0, false, fmt.Errorf("put history bound: %w", err)
 	}
 

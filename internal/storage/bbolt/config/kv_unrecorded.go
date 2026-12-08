@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -28,8 +29,8 @@ import (
 // still accepts such keys, so it stays as small as the legacy keys that
 // started it.
 const (
-	unrecordedOffDeleted = revisionSize
-	unrecordedHeaderSize = 2 * revisionSize
+	unrecordedOffDeleted = keyenc.RevisionSize
+	unrecordedHeaderSize = 2 * keyenc.RevisionSize
 )
 
 // putUnrecorded indexes rec, the current state of a key too long for a record
@@ -83,8 +84,8 @@ func unrecordedAtRevision(v []byte, ref domain.KeyRef, rev int64, withValue bool
 		return nil, fmt.Errorf("unrecorded key %q: %w", domain.EncodeKey(ref), internal.ErrRevisionRecordTruncated)
 	}
 
-	modRev := parseRevision(v)
-	deletedAt := parseRevision(v[unrecordedOffDeleted:])
+	modRev := keyenc.ParseRevision(v)
+	deletedAt := keyenc.ParseRevision(v[unrecordedOffDeleted:])
 
 	if rev < modRev || (deletedAt != 0 && rev >= deletedAt) {
 		return nil, nil //nolint:nilnil // the key did not exist at rev
@@ -130,7 +131,7 @@ func countUnrecorded(q bbolt.Querier) int {
 
 	c := q.Bucket(bucketKVUnrecorded).Cursor()
 	for k, v := c.First(); k != nil; k, v = c.Next() {
-		if len(v) >= unrecordedHeaderSize && parseRevision(v[unrecordedOffDeleted:]) == 0 {
+		if len(v) >= unrecordedHeaderSize && keyenc.ParseRevision(v[unrecordedOffDeleted:]) == 0 {
 			n++
 		}
 	}

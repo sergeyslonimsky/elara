@@ -12,6 +12,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	storagebbolt "github.com/sergeyslonimsky/elara/internal/storage/bbolt"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -76,7 +77,7 @@ func applyOldBinaryWrites(t *testing.T, mgr *bbolt.DBManager, writes []oldBinary
 		sys := q.Bucket(bucketSys)
 
 		for _, w := range writes {
-			rev := parseRevision(sys.Get([]byte(sysRevisionKeyName))) + 1
+			rev := keyenc.ParseRevision(sys.Get([]byte(sysRevisionKeyName))) + 1
 			key := configKey("ns", w.path)
 			at := base.Add(time.Duration(rev) * time.Minute)
 
@@ -92,12 +93,12 @@ func applyOldBinaryWrites(t *testing.T, mgr *bbolt.DBManager, writes []oldBinary
 					Version:   rev,
 					Timestamp: at,
 				}
-				if err := bbolt.Put(q, bucketChangelog, revisionBytes(rev), entry); err != nil {
+				if err := bbolt.Put(q, bucketChangelog, keyenc.RevisionBytes(rev), entry); err != nil {
 					return err
 				}
 			}
 
-			if err := sys.Put([]byte(sysRevisionKeyName), revisionBytes(rev)); err != nil {
+			if err := sys.Put([]byte(sysRevisionKeyName), keyenc.RevisionBytes(rev)); err != nil {
 				return err
 			}
 		}

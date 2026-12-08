@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
@@ -54,9 +55,9 @@ func allocateRevision(ctx context.Context, q bbolt.Querier) (domain.Revision, er
 // advanceRevision increments the stored main revision and returns the new one.
 func advanceRevision(q bbolt.Querier) (int64, error) {
 	sys := q.Bucket(bucketSys)
-	next := parseRevision(sys.Get([]byte(sysRevisionKeyName))) + 1
+	next := keyenc.ParseRevision(sys.Get([]byte(sysRevisionKeyName))) + 1
 
-	if err := sys.Put([]byte(sysRevisionKeyName), revisionBytes(next)); err != nil {
+	if err := sys.Put([]byte(sysRevisionKeyName), keyenc.RevisionBytes(next)); err != nil {
 		return 0, fmt.Errorf("update revision: %w", err)
 	}
 

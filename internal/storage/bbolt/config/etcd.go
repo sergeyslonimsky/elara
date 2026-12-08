@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -163,7 +164,7 @@ func lookupHistoryAtRevision(history bbolt.Bucket, namespace, path string, revis
 	c := history.Cursor()
 	k, v := c.Seek(seekKey)
 
-	prefix := historyPrefix(namespace, path)
+	prefix := keyenc.HistoryPrefix(namespace, path)
 
 	if k == nil || !bytes.HasPrefix(k, prefix) {
 		k, v = c.Prev()
@@ -173,7 +174,7 @@ func lookupHistoryAtRevision(history bbolt.Bucket, namespace, path string, revis
 
 	// Rows of a path that extends this one with a NUL byte share the prefix;
 	// only a row exactly one revision longer than it is this path's.
-	for k != nil && bytes.HasPrefix(k, prefix) && len(k) != len(prefix)+revisionSize {
+	for k != nil && bytes.HasPrefix(k, prefix) && len(k) != len(prefix)+keyenc.RevisionSize {
 		k, v = c.Prev()
 	}
 
@@ -184,7 +185,7 @@ func lookupHistoryAtRevision(history bbolt.Bucket, namespace, path string, revis
 	out := make([]byte, len(v))
 	copy(out, v)
 
-	return out, parseRevision(k[len(prefix):]), true
+	return out, keyenc.ParseRevision(k[len(prefix):]), true
 }
 
 // existingKeyInfo holds the pre-existing state of a key being upserted.

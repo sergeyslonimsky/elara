@@ -7,7 +7,7 @@
 //     business validation.
 //   - Dedicated mutators (UpdateTimestamp, LockNamespace, UnlockNamespace)
 //     own their own timestamp / sequence logic and write atomically across
-//     the namespaces, lock_history, lock_changelog, and sys buckets.
+//     the namespaces bucket and the lock audit trail (lockhistory.Write).
 //   - Counting configs per namespace lives in the config repository
 //     (config.Repository.CountByNamespace) — the namespace repo does not
 //     read foreign buckets.
@@ -23,17 +23,14 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/lockhistory"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
 const (
-	bucketName          = "namespaces"
-	bucketLockHistory   = "lock_history"
-	bucketLockChangelog = "lock_changelog"
-	bucketSys           = "sys"
-	sysLockSeqKey       = "lock_event_seq"
+	bucketName = "namespaces"
 )
 
 type Repository struct {
@@ -251,60 +248,11 @@ func (r *Repository) toggleLock(
 		return fmt.Errorf("%s namespace: %w", verb, err)
 	}
 
-	if err := writeLockEvent(q, name, "", eventType); err != nil {
+	if err := lockhistory.Write(q, name, "", eventType); err != nil {
 		return fmt.Errorf("%s namespace: %w", verb, err)
 	}
 
 	return nil
-}
-
-// writeLockEvent appends one lock event to lock_history + lock_changelog and
-// bumps the sys.lock_event_seq counter. Must run inside a write tx that
-// already holds the namespace mutation — the caller's WithTx provides it.
-func writeLockEvent(
-	q bbolt.Querier,
-	namespace, path string,
-	eventType domain.EventType,
-) error {
-	seq, err := nextLockSeq(q)
-	if err != nil {
-		return err
-	}
-
-	now := time.Now()
-
-	entry := internal.LockHistoryEntry{
-		Type:      int(eventType),
-		Timestamp: now,
-	}
-	histKey := append(historyPrefix(namespace, path), revisionBytes(seq)...)
-	if err := bbolt.Put(q, bucketLockHistory, histKey, entry); err != nil {
-		return fmt.Errorf("put lock history: %w", err)
-	}
-
-	cl := internal.ChangelogEntry{
-		Type:      int(eventType),
-		Path:      path,
-		Namespace: namespace,
-		Timestamp: now,
-	}
-	if err := bbolt.Put(q, bucketLockChangelog, revisionBytes(seq), cl); err != nil {
-		return fmt.Errorf("put lock changelog: %w", err)
-	}
-
-	return nil
-}
-
-func nextLockSeq(q bbolt.Querier) (int64, error) {
-	sys := q.Bucket(bucketSys)
-	current := parseRevision(sys.Get([]byte(sysLockSeqKey)))
-	next := current + 1
-
-	if err := sys.Put([]byte(sysLockSeqKey), revisionBytes(next)); err != nil {
-		return 0, fmt.Errorf("update lock seq: %w", err)
-	}
-
-	return next, nil
 }
 
 func matchesSearch(name, search string) bool {

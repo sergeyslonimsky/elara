@@ -13,6 +13,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	storagebbolt "github.com/sergeyslonimsky/elara/internal/storage/bbolt"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -84,14 +85,14 @@ func writeLegacyKeys(t *testing.T, mgr *bbolt.DBManager, keys []legacyKey) {
 				Version:   k.rev,
 				Timestamp: at,
 			}
-			if err := bbolt.Put(q, bucketChangelog, revisionBytes(k.rev), entry); err != nil {
+			if err := bbolt.Put(q, bucketChangelog, keyenc.RevisionBytes(k.rev), entry); err != nil {
 				return err
 			}
 
 			last = max(last, k.rev)
 		}
 
-		return q.Bucket(bucketSys).Put([]byte(sysRevisionKeyName), revisionBytes(last))
+		return q.Bucket(bucketSys).Put([]byte(sysRevisionKeyName), keyenc.RevisionBytes(last))
 	})
 	require.NoError(t, err)
 }
