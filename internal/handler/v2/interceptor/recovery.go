@@ -3,7 +3,6 @@ package interceptor
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 
 	"connectrpc.com/connect"
@@ -54,8 +53,8 @@ func (i *RecoveryInterceptor) WrapStreamingHandler(
 					"panic", r,
 				)
 
-				//nolint:err113 // wrapping runtime panic value — cannot use a sentinel
-				err = connect.NewError(connect.CodeInternal, fmt.Errorf("panic: %v", r))
+				// The panic value is logged, never sent: it may carry internals.
+				err = connect.NewError(connect.CodeInternal, errInternal)
 			}
 		}()
 
