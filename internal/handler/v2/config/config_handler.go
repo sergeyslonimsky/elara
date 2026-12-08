@@ -414,7 +414,7 @@ func (h *ConfigHandler) WatchConfigs(
 		Namespace:  req.Msg.GetNamespace(),
 	})
 	if err != nil {
-		return fmt.Errorf("watch configs: %w", err)
+		return v2.ToConnectError(err)
 	}
 
 	defer watch.Close()
