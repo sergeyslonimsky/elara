@@ -15,6 +15,7 @@ import (
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	clientv3 "go.etcd.io/etcd/client/v3"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -361,6 +362,45 @@ func (e *env) get(step, key string, opts ...clientv3.OpOption) {
 	}
 
 	e.record(step, e.rangeResp((*pb.RangeResponse)(resp)))
+}
+
+// chunkObs is the shape of one RangeStream chunk: how many keys it carries
+// and whether it carries the header, which etcd sends on the last chunk only.
+type chunkObs struct {
+	Kvs    int  `json:"kvs"`
+	Header bool `json:"header,omitempty"`
+}
+
+// getStream runs a streaming Get and records two steps: "<step>" is the merge
+// of every chunk, which must equal the RangeResponse a plain Get gives, and
+// "<step>.chunks" is how the result was cut into chunks.
+func (e *env) getStream(step, key string, opts ...clientv3.OpOption) {
+	e.t.Helper()
+
+	stream, err := e.cli.GetStream(e.ctx, key, opts...)
+	if err != nil {
+		e.record(step, rangeObs{Err: errObs(err)})
+
+		return
+	}
+
+	merged := &pb.RangeResponse{}
+
+	var chunks []chunkObs
+
+	for chunk := range stream {
+		if err := chunk.Err(); err != nil {
+			e.record(step, rangeObs{Err: errObs(err)})
+
+			return
+		}
+
+		chunks = append(chunks, chunkObs{Kvs: len(chunk.GetKvs()), Header: chunk.GetHeader() != nil})
+		proto.Merge(merged, chunk.RangeResponse)
+	}
+
+	e.record(step, e.rangeResp(merged))
+	e.record(step+".chunks", chunks)
 }
 
 func (e *env) put(step, key, val string, opts ...clientv3.OpOption) {
