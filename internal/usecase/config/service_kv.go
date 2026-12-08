@@ -152,13 +152,15 @@ func (s *Service) PutKey(
 			return err
 		}
 
-		cfg := kvPutConfig(namespace, path, value, format, p, rev)
+		cur := domain.KVPairAfterPut(p, domain.KeyRef{Namespace: namespace, Path: path}, value, lease.Resolve(p), rev)
+		cfg := kvPutConfig(cur, format)
 		eventType := domain.EventTypeCreated
 		if p != nil {
 			eventType = domain.EventTypeUpdated
 		}
 
 		ev := domain.NewConfigWatchEvent(eventType, cfg)
+		ev.KV = cur
 		ev.PrevKV = p
 		txevents.AddWatchEvent(ctx, s.watcher.NotifyBatch, ev)
 
@@ -276,32 +278,21 @@ func withoutPrevValues(deleted []*domain.KVPair) []*domain.KVPair {
 // The etcd wire protocol's own response (mvccpb.KeyValue) never needs them, and
 // the only consumer of this value is watch/webhook notification, which does not
 // read those fields either.
-func kvPutConfig(
-	namespace, path string,
-	value []byte,
-	format domain.Format,
-	prev *domain.KVPair,
-	newRev int64,
-) *domain.Config {
+func kvPutConfig(cur *domain.KVPair, format domain.Format) *domain.Config {
 	cfg := &domain.Config{
-		Path:      path,
-		Namespace: namespace,
-		Content:   string(value),
-		Format:    format,
-		Revision:  newRev,
-		UpdatedAt: time.Now(),
+		Path:           cur.Path,
+		Namespace:      cur.Namespace,
+		Content:        string(cur.Value),
+		Format:         format,
+		Revision:       cur.ModRevision,
+		Version:        cur.Version,
+		CreateRevision: cur.CreateRevision,
+		UpdatedAt:      time.Now(),
 	}
 
-	if prev != nil {
-		cfg.Version = prev.Version + 1
-		cfg.CreateRevision = prev.CreateRevision
-
-		return cfg
+	if cur.Version == 1 {
+		cfg.CreatedAt = cfg.UpdatedAt
 	}
-
-	cfg.Version = 1
-	cfg.CreateRevision = newRev
-	cfg.CreatedAt = cfg.UpdatedAt
 
 	return cfg
 }

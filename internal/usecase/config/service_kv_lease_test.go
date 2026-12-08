@@ -35,10 +35,13 @@ func TestService_PutKey_LeaseClaims(t *testing.T) {
 		name     string
 		lease    domain.LeaseAssignment
 		mockFunc func(m mocks)
+		// wantLease is the lease the published event's KV reports.
+		wantLease int64
 	}{
 		{
-			name:  "attaching a new key records the claim",
-			lease: domain.LeaseAssignment{ID: 5},
+			name:      "attaching a new key records the claim",
+			lease:     domain.LeaseAssignment{ID: 5},
+			wantLease: 5,
 			mockFunc: func(m mocks) {
 				m.leases.EXPECT().Get(gomock.Any(), int64(5)).Return(liveLease(5), nil)
 				m.kv.EXPECT().
@@ -48,8 +51,9 @@ func TestService_PutKey_LeaseClaims(t *testing.T) {
 			},
 		},
 		{
-			name:  "moving to another lease detaches the old claim first",
-			lease: domain.LeaseAssignment{ID: 6},
+			name:      "moving to another lease detaches the old claim first",
+			lease:     domain.LeaseAssignment{ID: 6},
+			wantLease: 6,
 			mockFunc: func(m mocks) {
 				m.leases.EXPECT().Get(gomock.Any(), int64(6)).Return(liveLease(6), nil)
 				m.kv.EXPECT().
@@ -70,8 +74,9 @@ func TestService_PutKey_LeaseClaims(t *testing.T) {
 			},
 		},
 		{
-			name:  "rewriting a key under the same lease touches no index",
-			lease: domain.LeaseAssignment{ID: 5},
+			name:      "rewriting a key under the same lease touches no index",
+			lease:     domain.LeaseAssignment{ID: 5},
+			wantLease: 5,
 			mockFunc: func(m mocks) {
 				m.leases.EXPECT().Get(gomock.Any(), int64(5)).Return(liveLease(5), nil)
 				m.kv.EXPECT().
@@ -80,8 +85,9 @@ func TestService_PutKey_LeaseClaims(t *testing.T) {
 			},
 		},
 		{
-			name:  "ignore_lease keeps the existing claim in place",
-			lease: domain.LeaseAssignment{Ignore: true},
+			name:      "ignore_lease keeps the existing claim in place",
+			lease:     domain.LeaseAssignment{Ignore: true},
+			wantLease: 5,
 			mockFunc: func(m mocks) {
 				// The existence check that ignore_lease needs, satisfied.
 				m.kv.EXPECT().
@@ -109,7 +115,8 @@ func TestService_PutKey_LeaseClaims(t *testing.T) {
 
 			svc, m, _ := setupService(t)
 			expectNamespacesRegistered(m)
-			captureNotifications(m, &notifyCapture{})
+			capture := &notifyCapture{}
+			captureNotifications(m, capture)
 
 			m.schemaValidator.EXPECT().
 				Validate(gomock.Any(), namespace, path, "v", gomock.Any()).
@@ -119,6 +126,11 @@ func TestService_PutKey_LeaseClaims(t *testing.T) {
 
 			_, _, err := svc.PutKey(t.Context(), namespace, path, []byte("v"), tt.lease)
 			require.NoError(t, err)
+
+			kvs := capture.kvs()
+			require.Len(t, kvs, 1)
+			require.NotNil(t, kvs[0], "the event carries the key as the write left it")
+			assert.Equal(t, tt.wantLease, kvs[0].Lease)
 		})
 	}
 }

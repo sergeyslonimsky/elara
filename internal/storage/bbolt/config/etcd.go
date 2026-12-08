@@ -212,29 +212,27 @@ func resolveExistingKey(q bbolt.Querier, key []byte) (existingKeyInfo, bool, err
 	return existingKeyInfo{meta: m, prevValueCopy: prevValueCopy}, true, nil
 }
 
-// buildPutMeta constructs the new ConfigMeta for a Put. When the key already
-// existed the version is bumped and create-time metadata is carried forward;
-// otherwise a fresh create record is built.
+// buildPutMeta constructs the new ConfigMeta for a Put that leaves the key as
+// cur (see domain.KVPairAfterPut). When the key already existed, the metadata
+// etcd does not know about (creation time, Elara metadata, lock) is carried
+// forward.
 func buildPutMeta(
-	path string,
-	value []byte,
-	revision int64,
-	lease int64,
+	cur *domain.KVPair,
 	existing existingKeyInfo,
 	found bool,
 ) (internal.ConfigMeta, domain.EventType) {
 	now := time.Now()
 	newMeta := internal.ConfigMeta{
-		ContentHash: computeHash(value),
-		Format:      string(domain.DetectFormatFromPath(path)),
-		Revision:    revision,
-		Lease:       lease,
-		UpdatedAt:   now,
+		ContentHash:    computeHash(cur.Value),
+		Format:         string(domain.DetectFormatFromPath(cur.Path)),
+		Revision:       cur.ModRevision,
+		Version:        cur.Version,
+		CreateRevision: cur.CreateRevision,
+		Lease:          cur.Lease,
+		UpdatedAt:      now,
 	}
 
 	if found {
-		newMeta.Version = existing.meta.Version + 1
-		newMeta.CreateRevision = existing.meta.CreateRevision
 		newMeta.CreatedAt = existing.meta.CreatedAt
 		newMeta.Metadata = existing.meta.Metadata
 		newMeta.Locked = existing.meta.Locked
@@ -242,8 +240,6 @@ func buildPutMeta(
 		return newMeta, domain.EventTypeUpdated
 	}
 
-	newMeta.Version = 1
-	newMeta.CreateRevision = revision
 	newMeta.CreatedAt = now
 
 	return newMeta, domain.EventTypeCreated
@@ -309,8 +305,10 @@ func putKeyTx(
 		return nil, 0, err
 	}
 
+	ref := domain.KeyRef{Namespace: namespace, Path: path}
 	prev := buildPrevKV(existing, found, namespace, path)
-	newMeta, eventType := buildPutMeta(path, value, rev.Main, lease.Resolve(prev), existing, found)
+	cur := domain.KVPairAfterPut(prev, ref, value, lease.Resolve(prev), rev.Main)
+	newMeta, eventType := buildPutMeta(cur, existing, found)
 
 	if err := q.Bucket(bucketContent).Put(key, value); err != nil {
 		return nil, 0, fmt.Errorf("put content: %w", err)
@@ -321,12 +319,12 @@ func putKeyTx(
 	}
 
 	err = appendRevisionRecord(q, domain.RevisionRecord{
-		Key:       domain.KeyRef{Namespace: namespace, Path: path},
+		Key:       ref,
 		Rev:       rev,
-		Value:     value,
-		Version:   newMeta.Version,
-		CreateRev: newMeta.CreateRevision,
-		Lease:     newMeta.Lease,
+		Value:     cur.Value,
+		Version:   cur.Version,
+		CreateRev: cur.CreateRevision,
+		Lease:     cur.Lease,
 	})
 	if err != nil {
 		return nil, 0, err

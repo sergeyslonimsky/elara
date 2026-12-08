@@ -47,6 +47,12 @@ type WatchEvent struct {
 	Revision  int64 // mutation revision; for deletes where Config is nil, this is the delete revision
 	Config    *Config
 	Timestamp time.Time
+	// KV is the key as this change left it, captured inside the write
+	// transaction: the same state the revision record holds, lease included.
+	// Set for Puts that come through the etcd write path; nil for deletes and
+	// for events whose write path does not capture it, which fall back to
+	// Config.
+	KV *KVPair
 	// PrevKV is the key as it was before this change, captured inside the
 	// write transaction; nil when the change created the key, and for events
 	// whose write path does not capture it.
