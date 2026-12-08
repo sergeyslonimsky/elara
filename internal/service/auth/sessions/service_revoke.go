@@ -9,6 +9,9 @@ import (
 
 // Revoke terminates a single session and appends an audit event with the
 // provided eventType (e.g. RevokedByUser, RevokedByAdmin).
+//
+// Revoking an already revoked session is a no-op: the first revocation's
+// RevokedAt/RevokedBy stand, and no second event is appended.
 func (s *Service) Revoke(
 	ctx context.Context,
 	id, revokedBy, reason string,
@@ -17,6 +20,10 @@ func (s *Service) Revoke(
 	sess, err := s.repo.Get(ctx, id)
 	if err != nil {
 		return fmt.Errorf("sessions: revoke: %w", err)
+	}
+
+	if !sess.IsActive() {
+		return nil
 	}
 
 	now := s.clock.Now()
