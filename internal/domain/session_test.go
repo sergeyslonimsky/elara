@@ -64,10 +64,10 @@ func TestSession_IsExpired(t *testing.T) {
 			want:      true,
 		},
 		{
-			name:      "ExpiresAt equal to now is not expired",
+			name:      "ExpiresAt equal to now is expired",
 			expiresAt: now,
 			now:       now,
-			want:      false,
+			want:      true,
 		},
 	}
 
