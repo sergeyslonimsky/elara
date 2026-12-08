@@ -97,10 +97,51 @@ leader-election payload) under a path no schema pattern matches is unaffected.
 
 ## Backup & Restore
 
-Elara does not yet expose an online backup RPC (`Maintenance/Snapshot` is
-unimplemented — see
-[etcd API compatibility](etcd-compatibility.md#supported-rpcs)). Until it
-does, back up by copying the bbolt file while the process is **stopped**:
+### Online backup with `etcdctl snapshot save`
+
+A running Elara serves `Maintenance/Snapshot` on the etcd port: a consistent
+copy of the whole store, taken without stopping the service. With client
+authentication on, it needs a
+[superadmin-capable credential](etcd-compatibility.md#superadmin-capable-credentials) —
+a personal access token of a superadmin whose scope does not narrow
+namespaces. Service tokens are always refused.
+
+```bash
+etcdctl --endpoints=elara.example:2379 \
+  --user=admin@example.com --password=elp_… \
+  snapshot save /backup/elara-$(date +%F).snap
+```
+
+> **The snapshot is the whole database**, not just config: users and
+> password hashes, groups and permission rules, sessions, token and PAT
+> hashes, and audit events. Store it with the same care as the live data
+> directory — restricted permissions, encrypted at rest.
+
+### Restore
+
+The file `etcdctl` saves is Elara's bbolt database followed by its 32-byte
+sha256 checksum. It is **not** an etcd backend: `etcdutl snapshot restore`
+and `etcdutl snapshot status` cannot read it. To restore, check the
+checksum, drop it, and put the database in place while Elara is stopped:
+
+```bash
+snap=/backup/elara-2026-12-08.snap
+size=$(( $(wc -c < "$snap") - 32 ))
+
+# 1. the last 32 bytes must equal the sha256 of everything before them
+[ "$(head -c "$size" "$snap" | sha256sum | cut -d' ' -f1)" = \
+  "$(tail -c 32 "$snap" | od -An -tx1 | tr -d ' \n')" ] || echo "checksum mismatch"
+
+# 2. stop elara, then:
+head -c "$size" "$snap" > /var/lib/elara/elara.db
+# 3. start elara
+```
+
+On macOS, use `shasum -a 256` in place of `sha256sum`.
+
+### Offline backup
+
+Copying the bbolt file works too, but only while the process is **stopped**:
 
 ```bash
 # stop elara, then:
@@ -110,10 +151,10 @@ cp /var/lib/elara/elara.db /backup/elara-$(date +%F).db
 
 Copying the file while Elara is running is unsafe — bbolt's on-disk format
 requires a consistent snapshot, and a live file copy can capture a
-torn/inconsistent write. If you need online backups, take periodic
-[Bundle exports](../concepts/bundles.md) instead (`TransferService`) — those
-are safe to run against a live instance, though they capture config content,
-not the full store (RBAC policy, sessions, tokens, webhook history).
+torn/inconsistent write. Use `etcdctl snapshot save` for a live instance.
+[Bundle exports](../concepts/bundles.md) (`TransferService`) are another
+live option, though they capture config content only, not the full store
+(RBAC policy, sessions, tokens, webhook history).
 
 ## General error reference
 
