@@ -27,6 +27,7 @@ import (
 	schemauc "github.com/sergeyslonimsky/elara/internal/usecase/schema"
 	tokenuc "github.com/sergeyslonimsky/elara/internal/usecase/token"
 	transferuc "github.com/sergeyslonimsky/elara/internal/usecase/transfer"
+	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 	useruc "github.com/sergeyslonimsky/elara/internal/usecase/user"
 	webhookuc "github.com/sergeyslonimsky/elara/internal/usecase/webhook"
 )
@@ -99,9 +100,14 @@ func NewServices(
 	adminBootstrap := auth.NewAdminBootstrap(a.StorageManager, userSvc, a.AuthGroups, a.AuthPolicy)
 	patSvc := newPATService(a, cfg)
 
+	// One Committer for every usecase that publishes watch events, so that all
+	// of them publish in commit order (see txevents.Committer).
+	committer := txevents.NewCommitter(a.StorageManager)
+
 	services := &Services{
 		Config: configuc.New(
 			a.StorageManager,
+			committer,
 			pdp,
 			a.ConfigRepo,
 			a.LeaseRepo,
@@ -149,11 +155,7 @@ func NewServices(
 	// Assigned after the literal rather than inside it: revoking a lease deletes
 	// the keys it held, and that goes through the config usecase so the deletion
 	// keeps its revision and watch semantics (see usecase/lease.keyDeleter).
-	services.Lease = leaseuc.New(a.StorageManager, a.LeaseRepo, services.Config, leaseuc.Config{
-		MinTTL:              cfg.Lease.MinTTL,
-		MaxTTL:              cfg.Lease.MaxTTL,
-		CheckpointThreshold: cfg.Lease.CheckpointThreshold,
-	})
+	services.Lease = newLeaseService(a, cfg, committer, services.Config)
 	services.LeaseExpirer = leaseuc.NewExpirer(
 		services.Lease,
 		cfg.Lease.SweepInterval,
@@ -173,6 +175,22 @@ func newPATService(a *Adapters, cfg config.Config) *pats.Service {
 	return pats.New(a.PATRepo, a.PATEventRepo, pats.RealClock{}, pats.Limits{
 		DefaultTTL: cfg.Client.Auth.PAT.DefaultTTL,
 		MaxTTL:     cfg.Client.Auth.PAT.MaxTTL,
+	})
+}
+
+// newLeaseService builds the lease usecase. keys is the config usecase, and
+// committer the one it was built with: a revoke's key deletions publish from
+// the revoke's transaction, in the same commit order as every other write.
+func newLeaseService(
+	a *Adapters,
+	cfg config.Config,
+	committer *txevents.Committer,
+	keys *configuc.Service,
+) *leaseuc.Service {
+	return leaseuc.New(a.StorageManager, committer, a.LeaseRepo, keys, leaseuc.Config{
+		MinTTL:              cfg.Lease.MinTTL,
+		MaxTTL:              cfg.Lease.MaxTTL,
+		CheckpointThreshold: cfg.Lease.CheckpointThreshold,
 	})
 }
 

@@ -126,14 +126,12 @@ func (s *Service) PutKey(
 		return nil, 0, fmt.Errorf("schema validation: %w", err)
 	}
 
-	outer, pending, owner := txevents.Install(ctx)
-
 	var (
 		prev   *domain.KVPair
 		newRev int64
 	)
 
-	err := s.txm.WithTx(outer, func(ctx context.Context) error {
+	err := s.events.WithTx(ctx, func(ctx context.Context) error {
 		if err := s.ensureLeaseAssignable(ctx, namespace, path, lease); err != nil {
 			return err
 		}
@@ -162,16 +160,12 @@ func (s *Service) PutKey(
 
 		ev := domain.NewConfigWatchEvent(eventType, cfg)
 		ev.PrevKV = p
-		pending.AddWatchEvent(s.watcher.NotifyBatch, ev)
+		txevents.AddWatchEvent(ctx, s.watcher.NotifyBatch, ev)
 
 		return nil
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("put key tx: %w", err)
-	}
-
-	if owner {
-		pending.Flush(ctx)
 	}
 
 	return prev, newRev, nil
@@ -223,14 +217,12 @@ func (s *Service) deleteAndNotify(
 	returnPrev bool,
 	del func(ctx context.Context) ([]*domain.KVPair, int64, error),
 ) ([]*domain.KVPair, int64, error) {
-	outer, pending, owner := txevents.Install(ctx)
-
 	var (
 		deleted []*domain.KVPair
 		newRev  int64
 	)
 
-	err := s.txm.WithTx(outer, func(ctx context.Context) error {
+	err := s.events.WithTx(ctx, func(ctx context.Context) error {
 		d, rev, err := del(ctx)
 		deleted = d
 		newRev = rev
@@ -246,17 +238,13 @@ func (s *Service) deleteAndNotify(
 		for _, kv := range d {
 			ev := domain.NewDeleteWatchEvent(kv.Path, kv.Namespace, rev)
 			ev.PrevKV = kv
-			pending.AddWatchEvent(s.watcher.NotifyBatch, ev)
+			txevents.AddWatchEvent(ctx, s.watcher.NotifyBatch, ev)
 		}
 
 		return nil
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("%s tx: %w", op, err)
-	}
-
-	if owner {
-		pending.Flush(ctx)
 	}
 
 	if !returnPrev {

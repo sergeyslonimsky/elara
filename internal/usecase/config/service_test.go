@@ -9,6 +9,7 @@ import (
 	storage_mock "github.com/sergeyslonimsky/elara/internal/storage/mocks"
 	"github.com/sergeyslonimsky/elara/internal/usecase/config"
 	configmock "github.com/sergeyslonimsky/elara/internal/usecase/config/mocks"
+	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 )
 
 const (
@@ -49,7 +50,16 @@ func setupService(t *testing.T) (*config.Service, mocks, *gomock.Controller) {
 		schemaValidator:   configmock.NewMockschemaValidator(ctrl),
 	}
 	repo := repoMock{m.storage, m.kv}
-	svc := config.New(m.txm, m.pdp, repo, m.leases, m.watcher, m.namespaceProvider, m.schemaValidator)
+	svc := config.New(
+		m.txm,
+		txevents.NewCommitter(m.txm),
+		m.pdp,
+		repo,
+		m.leases,
+		m.watcher,
+		m.namespaceProvider,
+		m.schemaValidator,
+	)
 
 	return svc, m, ctrl
 }

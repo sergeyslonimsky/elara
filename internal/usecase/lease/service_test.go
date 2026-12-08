@@ -11,6 +11,7 @@ import (
 	storage_mock "github.com/sergeyslonimsky/elara/internal/storage/mocks"
 	"github.com/sergeyslonimsky/elara/internal/usecase/lease"
 	lease_mock "github.com/sergeyslonimsky/elara/internal/usecase/lease/mocks"
+	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 )
 
 type mocks struct {
@@ -29,7 +30,7 @@ func setupService(t *testing.T, cfg lease.Config) (*lease.Service, mocks) {
 		keys:   lease_mock.NewMockkeyDeleter(ctrl),
 	}
 
-	return lease.New(m.txm, m.leases, m.keys, cfg), m
+	return lease.New(m.txm, txevents.NewCommitter(m.txm), m.leases, m.keys, cfg), m
 }
 
 // expectPassthroughTx runs the transaction callback with the context it was

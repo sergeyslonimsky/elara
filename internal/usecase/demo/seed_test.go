@@ -20,6 +20,7 @@ import (
 	namespacemock "github.com/sergeyslonimsky/elara/internal/usecase/namespace/mocks"
 	"github.com/sergeyslonimsky/elara/internal/usecase/schema"
 	schemamock "github.com/sergeyslonimsky/elara/internal/usecase/schema/mocks"
+	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 )
 
 // countingRegistry is a capturing double for the package-private clientRegistry
@@ -123,6 +124,7 @@ func setup(t *testing.T) (demo.Deps, demoMocks) {
 		Namespaces: namespace.New(m.ns.txm, m.ns.pdp, m.ns.store, m.ns.configs, m.ns.notifier),
 		Configs: config.New(
 			m.cfg.txm,
+			txevents.NewCommitter(m.cfg.txm),
 			m.cfg.pdp,
 			cfgRepoMock{m.cfg.storage, m.cfg.kv},
 			// Lease index is nil deliberately: demo seeding goes through the

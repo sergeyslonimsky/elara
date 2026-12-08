@@ -8,6 +8,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/storage/bbolt"
 	leaserepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/lease"
 	"github.com/sergeyslonimsky/elara/internal/usecase/lease"
+	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 	pkgbbolt "github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
@@ -32,8 +33,11 @@ func benchService(b *testing.B, threshold float64, noSync bool) *lease.Service {
 
 	store.DB().NoSync = noSync
 
+	txm := bbolt.NewManager(store.DB())
+
 	return lease.New(
-		bbolt.NewManager(store.DB()),
+		txm,
+		txevents.NewCommitter(txm),
 		leaserepo.NewRepository(pkgbbolt.NewManager(store.DB())),
 		nil,
 		lease.Config{CheckpointThreshold: threshold},

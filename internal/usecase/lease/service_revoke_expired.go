@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
-	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 )
 
 // RevokeExpired revokes the leases that were due before now, at most limit of
@@ -58,16 +57,10 @@ func (s *Service) RevokeExpired(ctx context.Context, now time.Time, limit int) (
 }
 
 func (s *Service) revokeOne(ctx context.Context, id int64) error {
-	outer, pending, owner := txevents.Install(ctx)
-
-	if err := s.txm.WithTx(outer, func(ctx context.Context) error {
+	if err := s.events.WithTx(ctx, func(ctx context.Context) error {
 		return s.revokeTx(ctx, id)
 	}); err != nil {
 		return fmt.Errorf("revoke lease tx: %w", err)
-	}
-
-	if owner {
-		pending.Flush(ctx)
 	}
 
 	return nil

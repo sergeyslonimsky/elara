@@ -13,7 +13,8 @@
 // produce events must not care whether they run standalone or nested inside a
 // larger flow. Whoever opens the outermost transaction installs the collector and
 // flushes it after the commit returns; a nested call finds one installed and only
-// appends.
+// appends. Usecases do this through a Committer, which also keeps the
+// publications of concurrent transactions in commit order.
 //
 // It lives in its own package rather than inside a single usecase because the
 // outermost transaction is not always opened by the usecase that writes: revoking
@@ -23,6 +24,7 @@ package txevents
 
 import (
 	"context"
+	"sync"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
@@ -41,6 +43,12 @@ type Collector struct {
 	// stateBefore holds, for each key the batch changes, the PrevKV of its
 	// first event: the key as it was before the transaction.
 	stateBefore map[domain.KeyRef]*domain.KVPair
+
+	// order is the publication lock of the Committer that owns this collector,
+	// nil for one installed outside a Committer. held says this collector
+	// holds it: taken with the first notification, released after the flush.
+	order *sync.Mutex
+	held  bool
 }
 
 type collectorKey struct{}
@@ -62,8 +70,34 @@ func Install(ctx context.Context) (context.Context, *Collector, bool) {
 	return context.WithValue(ctx, collectorKey{}, c), c, true
 }
 
+// Add buffers fn in the collector ctx carries, to run after the transaction
+// commits. Without one — a caller outside any Committer transaction — fn runs
+// at once, since there is no commit left to wait for.
+func Add(ctx context.Context, fn func(context.Context)) {
+	if c, ok := ctx.Value(collectorKey{}).(*Collector); ok {
+		c.Add(fn)
+
+		return
+	}
+
+	fn(ctx)
+}
+
+// AddWatchEvent is Collector.AddWatchEvent on the collector ctx carries. Without
+// one the event is published at once, as Add does.
+func AddWatchEvent(ctx context.Context, publish func(context.Context, []domain.WatchEvent), ev domain.WatchEvent) {
+	if c, ok := ctx.Value(collectorKey{}).(*Collector); ok {
+		c.AddWatchEvent(publish, ev)
+
+		return
+	}
+
+	publish(ctx, []domain.WatchEvent{ev})
+}
+
 // Add buffers a notification.
 func (c *Collector) Add(fn func(context.Context)) {
+	c.acquire()
 	c.notify = append(c.notify, fn)
 }
 
@@ -83,6 +117,7 @@ func (c *Collector) Add(fn func(context.Context)) {
 // records reports it. An event that creates the key carries none.
 func (c *Collector) AddWatchEvent(publish func(context.Context, []domain.WatchEvent), ev domain.WatchEvent) {
 	if len(c.watchEvents) == 0 {
+		c.acquire()
 		c.stateBefore = make(map[domain.KeyRef]*domain.KVPair)
 		c.notify = append(c.notify, func(ctx context.Context) {
 			events := c.watchEvents
@@ -111,9 +146,37 @@ func (c *Collector) AddWatchEvent(publish func(context.Context, []domain.WatchEv
 // made with it would join something finished. Callers pass the ctx they held
 // before opening the boundary.
 func (c *Collector) Flush(ctx context.Context) {
+	defer c.release()
+
 	for _, fn := range c.notify {
 		fn(ctx)
 	}
 
 	c.notify = nil
+}
+
+// acquire takes the owning Committer's publication lock on the first
+// notification. It runs inside the transaction, so a later transaction can
+// only take the lock after this one has published.
+func (c *Collector) acquire() {
+	if c.order == nil || c.held {
+		return
+	}
+
+	c.order.Lock()
+	c.held = true
+}
+
+// release gives the publication lock back, after a flush or when the
+// transaction failed and nothing will be published. Safe to call repeatedly.
+func (c *Collector) release() {
+	if !c.held {
+		return
+	}
+
+	c.notify = nil
+	c.watchEvents = nil
+	c.stateBefore = nil
+	c.held = false
+	c.order.Unlock()
 }

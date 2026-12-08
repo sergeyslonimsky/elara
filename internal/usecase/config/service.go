@@ -8,6 +8,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/service/authz"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 )
 
 //go:generate mockgen -destination=mocks/service_mock.go -package=config_mock -source=service.go
@@ -126,6 +127,7 @@ type (
 
 type Service struct {
 	txm               storage.Manager
+	events            *txevents.Committer
 	pdp               pdp
 	storage           configRepo
 	kv                kvRepo
@@ -140,8 +142,12 @@ type Service struct {
 // either way (see internal/di/service/services.go) — split into two typed
 // Service fields so each of configRepo/kvRepo stays small and single-purpose
 // instead of one large storage-surface interface.
+//
+// events must be the Committer every other publishing usecase shares, so that
+// all writes publish in commit order; it opens its transactions through txm.
 func New(
 	txm storage.Manager,
+	events *txevents.Committer,
 	pdp pdp,
 	repo interface {
 		configRepo
@@ -154,6 +160,7 @@ func New(
 ) *Service {
 	return &Service{
 		txm:               txm,
+		events:            events,
 		pdp:               pdp,
 		storage:           repo,
 		kv:                repo,
