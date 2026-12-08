@@ -55,8 +55,6 @@
  "watch_invalid_keys/empty_key.revs": "{\"items\":[{\"rev\":\"0\"}]}",
  "watch_invalid_keys/no_leading_slash": "{\"items\":[{\"canceled\":true,\"err\":\"Unknown: invalid watch key: \\\"conf/w/k\\\"\"}]}",
  "watch_invalid_keys/no_leading_slash.revs": "{\"items\":[{\"rev\":\"0\"}]}",
- "watch_progress_notify/progress": "{\"timedOut\":true}",
- "watch_progress_notify/progress.revs": "<step not recorded>",
  "watch_raw_cancel/after_cancel.ids": "{\"items\":[{\"watchId\":2}]}",
  "watch_raw_cancel/cancel_a.ids": "{\"items\":[{\"watchId\":1}]}",
  "watch_raw_cancel/cancel_unknown_then_create": "{\"items\":[{\"canceled\":true},{\"created\":true}]}",

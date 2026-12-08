@@ -43,6 +43,11 @@ type WatchPublisher interface {
 		ctx context.Context,
 		pathPrefix, namespace string,
 	) (<-chan []domain.WatchEvent, func(), func() error)
+	// PublishedRevision is the highest revision whose events are already in
+	// every subscription's channel. A watcher that reads it and then drains
+	// its channel has seen all of its events up to that revision, which is
+	// what a progress notification promises the client.
+	PublishedRevision() int64
 }
 
 // WatchTracker is the optional surface for the monitor registry. WatchServer
@@ -64,10 +69,23 @@ type WatchServer struct {
 	authz     Authorizer
 	tracker   WatchTracker
 	connID    ConnIDExtractor
+
+	// progressInterval paces the progress notifications of watchers created
+	// with progress_notify; see WithProgressNotifyInterval.
+	progressInterval time.Duration
 }
 
+// defaultProgressNotifyInterval is etcd's default for
+// --experimental-watch-progress-notify-interval.
+const defaultProgressNotifyInterval = 10 * time.Minute
+
 func NewWatchServer(repo WatchRepo, publisher WatchPublisher, authz Authorizer) *WatchServer {
-	return &WatchServer{repo: repo, publisher: publisher, authz: authz}
+	return &WatchServer{
+		repo:             repo,
+		publisher:        publisher,
+		authz:            authz,
+		progressInterval: defaultProgressNotifyInterval,
+	}
 }
 
 // WithTracker enables per-connection active-watch tracking via the supplied
@@ -76,6 +94,17 @@ func NewWatchServer(repo WatchRepo, publisher WatchPublisher, authz Authorizer) 
 func (s *WatchServer) WithTracker(tracker WatchTracker, extractor ConnIDExtractor) *WatchServer {
 	s.tracker = tracker
 	s.connID = extractor
+
+	return s
+}
+
+// WithProgressNotifyInterval sets how often a watcher created with
+// progress_notify is sent the current revision when no event reached it in the
+// last interval, as etcd does. A non-positive interval keeps the default.
+func (s *WatchServer) WithProgressNotifyInterval(interval time.Duration) *WatchServer {
+	if interval > 0 {
+		s.progressInterval = interval
+	}
 
 	return s
 }
@@ -654,6 +683,12 @@ func (s *WatchServer) runWatcher(
 // fails, an event cannot be authorized, or the publisher ends the
 // subscription. Returns the last revision sent, and whether the subscription
 // ended because the watcher fell behind.
+//
+// A watcher created with progress_notify is also sent a progress notification
+// on every tick of its interval that follows a whole interval in which no
+// event reached it — etcd's rule, which skips a tick rather than restarting
+// the timer. Only a watcher that has caught up gets here, so, as in etcd, one
+// still replaying history is not notified.
 func (s *WatchServer) forwardRealtime(
 	ctx context.Context,
 	w *watcher,
@@ -661,28 +696,113 @@ func (s *WatchServer) forwardRealtime(
 	lastSent int64,
 	send func(*etcdserverpb.WatchResponse) error,
 ) (int64, bool) {
+	ticks, stop := s.progressTicks(w)
+	defer stop()
+
+	idle := true
+	sendEvents := func(resp *etcdserverpb.WatchResponse) error {
+		idle = false
+
+		return send(resp)
+	}
+
 	for {
+		var (
+			open = true
+			err  error
+		)
+
 		select {
 		case <-ctx.Done():
 			return lastSent, false
 
 		case batch, ok := <-feed.events:
 			if !ok {
-				return lastSent, errors.Is(feed.lagged(), domain.ErrWatchLagged)
+				open = false
+
+				break
 			}
 
-			newLastSent, err := s.forwardBatch(w, batch, lastSent, send)
-			if err != nil {
-				if !s.cancelOnAuthzError(ctx, w, err, send) {
-					slog.Debug("watch send failed", "error", err, "watch_id", w.id)
-				}
+			lastSent, err = s.forwardBatch(w, batch, lastSent, sendEvents)
 
-				return lastSent, false
+		case <-ticks:
+			if !idle {
+				idle = true
+
+				continue
 			}
 
-			lastSent = newLastSent
+			lastSent, open, err = s.notifyProgress(w, feed, lastSent, send)
+		}
+
+		if err != nil {
+			if !s.cancelOnAuthzError(ctx, w, err, send) {
+				slog.Debug("watch send failed", "error", err, "watch_id", w.id)
+			}
+
+			return lastSent, false
+		}
+
+		if !open {
+			return lastSent, errors.Is(feed.lagged(), domain.ErrWatchLagged)
 		}
 	}
+}
+
+// progressTicks returns the channel that paces w's progress notifications and
+// the function that stops it; the channel is nil, and never fires, for a
+// watcher created without progress_notify.
+func (s *WatchServer) progressTicks(w *watcher) (<-chan time.Time, func()) {
+	if !w.progress {
+		return nil, func() {}
+	}
+
+	ticker := time.NewTicker(s.progressInterval)
+
+	return ticker.C, ticker.Stop
+}
+
+// notifyProgress tells the client every event of w up to the revision it names
+// has been sent: an empty response carrying w's ID, as etcd sends it.
+//
+// The revision cannot simply be the store's current one: a write commits
+// before its events are published, and a progress notification ahead of an
+// event still on its way would move the client's resume point past it. So it
+// takes the publisher's published revision, and first forwards whatever is
+// already in w's channel — every event up to that revision is there by then.
+// Returns the updated lastSent, which the notification also advances, and
+// false if the channel turned out to be closed.
+func (s *WatchServer) notifyProgress(
+	w *watcher,
+	feed liveFeed,
+	lastSent int64,
+	send func(*etcdserverpb.WatchResponse) error,
+) (int64, bool, error) {
+	published := s.publisher.PublishedRevision()
+
+	for drained := false; !drained; {
+		select {
+		case batch, ok := <-feed.events:
+			if !ok {
+				return lastSent, false, nil
+			}
+
+			var err error
+			if lastSent, err = s.forwardBatch(w, batch, lastSent, send); err != nil {
+				return lastSent, true, err
+			}
+		default:
+			drained = true
+		}
+	}
+
+	rev := max(lastSent, published)
+
+	if err := send(&etcdserverpb.WatchResponse{Header: newHeader(rev), WatchId: w.id}); err != nil {
+		return lastSent, true, err
+	}
+
+	return rev, true, nil
 }
 
 // forwardBatch applies dedup + match filtering to the events of one revision

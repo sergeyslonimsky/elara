@@ -180,6 +180,11 @@ config:
       interval: "5m"
       # -- Changes discarded per write transaction.
       batch: 1000
+  watch:
+    progressNotify:
+      # -- How often a watch created with progress_notify is told the current
+      # revision when no event reached it (Go duration; etcd's default).
+      interval: "10m"
   # -- Overrides the resolved service name used in Prometheus / OTel
   # resource labels. Leave empty to derive from the chart name.
   serviceName: ""

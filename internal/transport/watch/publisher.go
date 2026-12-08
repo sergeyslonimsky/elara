@@ -44,6 +44,12 @@ type Publisher struct {
 	mu            sync.Mutex
 	nextID        int
 	lagged        metric.Int64Counter
+
+	// published is the highest revision handed to the subscribers so far.
+	// Stored after the events are in every subscriber's buffer, so a reader
+	// that loads it and then drains its own channel has seen every event of
+	// its subscription up to that revision.
+	published atomic.Int64
 }
 
 func NewPublisher() *Publisher {
@@ -109,6 +115,15 @@ func (p *Publisher) SubscribeBatches(
 
 func (p *Publisher) NotifyCreated(ctx context.Context, cfg *domain.Config) {
 	p.notify(ctx, domain.NewConfigWatchEvent(domain.EventTypeCreated, cfg))
+}
+
+// PublishedRevision is the highest revision whose events have been delivered
+// to every subscriber's buffer (or ended the subscriptions that could not take
+// them). Events are published in revision order, so every event at or below it
+// is already in the buffers — what a watch needs before it may report that
+// revision as progress.
+func (p *Publisher) PublishedRevision() int64 {
+	return p.published.Load()
 }
 
 func (p *Publisher) NotifyUpdated(ctx context.Context, cfg *domain.Config) {
@@ -214,6 +229,12 @@ func (p *Publisher) publish(ctx context.Context, events []domain.WatchEvent) {
 
 		if !deliver(sub, events) {
 			p.endLagged(ctx, id, sub)
+		}
+	}
+
+	for _, event := range events {
+		if event.Revision > p.published.Load() {
+			p.published.Store(event.Revision)
 		}
 	}
 }

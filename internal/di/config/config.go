@@ -61,6 +61,9 @@ type Config struct {
 	// History bounds the stored revision history and paces its pruning.
 	History History
 
+	// Watch paces the etcd Watch API.
+	Watch Watch
+
 	DangerouslySkipPermissions bool
 }
 
@@ -153,6 +156,7 @@ func NewConfig(ctx context.Context) (Config, error) {
 		},
 		Lease:                      newLeaseConfig(cfg),
 		History:                    newHistoryConfig(cfg),
+		Watch:                      newWatchConfig(cfg),
 		DangerouslySkipPermissions: di.Get[bool](cfg, "dangerously.skip.permissions"),
 	}
 

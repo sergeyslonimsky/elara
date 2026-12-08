@@ -120,6 +120,12 @@ reads and watches below it fail with `ErrCompacted`.
 | `HISTORY_PRUNE_INTERVAL` | `history.prune.interval` | `5m` | How often the retention window is applied. Values `<= 0` fall back to the default. |
 | `HISTORY_PRUNE_BATCH` | `history.prune.batch` | `1000` | Changes discarded per write transaction, so pruning a large backlog never holds the single database writer for long. Values `<= 0` fall back to the default. |
 
+## Watch
+
+| Env Var | Config Key | Default | Description |
+|---|---|---|---|
+| `WATCH_PROGRESSNOTIFY_INTERVAL` | `watch.progressNotify.interval` | `10m` | How often a watch created with `progress_notify` is sent the current revision when no event reached it during the last interval — etcd's `--experimental-watch-progress-notify-interval`, same default. Values `<= 0` fall back to the default. |
+
 ## Demo mode
 
 | Env Var | Config Key | Default | Description |

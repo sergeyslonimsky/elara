@@ -22,7 +22,7 @@ import (
 // keys must name a namespace (/{ns}/{path}).
 const confNamespace = "conf"
 
-// progressNotifyInterval is the embedded etcd's periodic progress interval.
+// progressNotifyInterval is the periodic progress interval of both servers.
 // Production etcd uses 10 minutes; the suite shortens it so a ProgressNotify
 // watch can be observed within a scenario.
 const progressNotifyInterval = 300 * time.Millisecond
@@ -102,6 +102,7 @@ func newElara(t *testing.T) *itest.Suite {
 	t.Helper()
 
 	s := itest.New(t)
+	s.Config.Watch.ProgressNotifyInterval = progressNotifyInterval
 	require.NoError(t, s.Adapters.NamespaceRepo.Create(t.Context(), &domain.Namespace{Name: confNamespace}))
 	s.StartLeaseExpirer(t)
 
