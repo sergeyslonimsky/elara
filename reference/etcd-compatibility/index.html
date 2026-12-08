@@ -1335,6 +1335,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#reported-etcd-version" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reported etcd version
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#key-encoding" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1838,6 +1849,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#reported-etcd-version" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reported etcd version
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#key-encoding" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1999,6 +2021,15 @@
 <p>Elara serves the etcd v3 gRPC API on port <code>2379</code> (<code>internal/handler/etcdv3/</code>).
 Any etcd v3 client — <code>etcdctl</code>, <code>clientv3</code>, or an SDK in another language —
 connects unchanged, provided it only uses the RPCs below.</p>
+<h2 id="reported-etcd-version">Reported etcd version</h2>
+<p><code>Maintenance.Status</code> reports the version of the etcd API module Elara is
+built against (<code>go.etcd.io/etcd/api/v3</code>, see <code>go.mod</code>). This is a deliberate choice: the version moves with that dependency rather
+than being maintained by hand, and the differential conformance suite
+(<code>test/conformance</code>, <code>make conformance</code>) compares Elara with an embedded etcd
+server of the same version, so any behaviour a client might gate on that
+version is checked against the real thing. A dependency bump that changes
+behaviour Elara does not match fails that suite until the difference is fixed
+or pinned as a known one. The differences that remain are listed on this page.</p>
 <h2 id="key-encoding">Key encoding</h2>
 <p>A config is addressable as <code>/{namespace}{path}</code>, where <code>path</code> keeps its
 leading slash:</p>
@@ -2076,8 +2107,8 @@ underlying domain fields this maps to.</p>
 <tbody>
 <tr>
 <td><code>Status</code></td>
-<td>⚠️ Synthetic</td>
-<td>Returns a response shaped like real etcd's (current revision, a static version string, a fixed member/leader id) so clients that check it don't break, but there's no raft cluster behind it — the numbers describe a single-node stand-in.</td>
+<td>✅ Single node</td>
+<td>Describes the one Elara node as an etcd member describes itself. <code>version</code> is the <a href="#reported-etcd-version">etcd version Elara speaks</a> and <code>storage_version</code> its <code>major.minor.0</code>. <code>db_size</code> is the size of the bbolt database and <code>db_size_in_use</code> that size less its free pages, computed as etcd computes them for its own bbolt backend, so <code>etcdctl endpoint status</code> and monitoring built on it read real numbers; the difference is the space a compaction of the file would give back. With no raft log behind it, <code>raft_index</code> and <code>raft_applied_index</code> are both the current revision, <code>raft_term</code> is <code>1</code>, the leader is the node itself, and <code>db_size_quota</code> is <code>0</code> (Elara enforces no size quota). If the revision or the size cannot be read, the field is <code>0</code> and the error is logged; the call still succeeds.</td>
 </tr>
 <tr>
 <td><code>Alarm</code></td>
