@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -18,11 +19,11 @@ func (r *Repository) ListKeyRevisions(
 	ctx context.Context,
 	namespace, path string,
 ) ([]*domain.RevisionRecord, error) {
-	var records []*domain.RevisionRecord
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	records, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.RevisionRecord, error) {
 		c := r.dbm.GetQuerier(ctx).Bucket(bucketKVRevisions).Cursor()
 		prefix := historyPrefix(namespace, path)
+
+		var records []*domain.RevisionRecord
 
 		for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
 			if !isRevisionRecordOf(k, prefix) {
@@ -31,13 +32,13 @@ func (r *Repository) ListKeyRevisions(
 
 			rec, err := decodeRevisionRecord(k, v, prefix, namespace, path)
 			if err != nil {
-				return err
+				return nil, err
 			}
 
 			records = append(records, rec)
 		}
 
-		return nil
+		return records, nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list key revisions: %w", err)
@@ -50,12 +51,8 @@ func (r *Repository) ListKeyRevisions(
 // one transaction so the pair is consistent. It joins the transaction in ctx
 // when there is one.
 func (r *Repository) RevisionBounds(ctx context.Context) (domain.RevisionBounds, error) {
-	var bounds domain.RevisionBounds
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
-		bounds = readRevisionBounds(r.dbm.GetQuerier(ctx))
-
-		return nil
+	bounds, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) (domain.RevisionBounds, error) {
+		return readRevisionBounds(r.dbm.GetQuerier(ctx)), nil
 	})
 	if err != nil {
 		return domain.RevisionBounds{}, fmt.Errorf("get revision bounds: %w", err)
@@ -87,15 +84,15 @@ func (r *Repository) ListRevisionRecords(
 	limit int,
 	withPrev bool,
 ) (domain.RevisionPage, error) {
-	var page domain.RevisionPage
+	page, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) (domain.RevisionPage, error) {
+		var page domain.RevisionPage
 
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
 		q := r.dbm.GetQuerier(ctx)
 		page.Bounds = readRevisionBounds(q)
 
 		records, err := listRevisionRecords(q, sinceRevision, limit)
 		if err != nil {
-			return err
+			return domain.RevisionPage{}, err
 		}
 
 		page.Records = records
@@ -104,7 +101,7 @@ func (r *Repository) ListRevisionRecords(
 			page.Prev, err = prevRecords(q.Bucket(bucketKVRevisions), records, page.Bounds.Compacted)
 		}
 
-		return err
+		return page, err
 	})
 	if err != nil {
 		return domain.RevisionPage{}, fmt.Errorf("list revision records: %w", err)

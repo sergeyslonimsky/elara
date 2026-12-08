@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -27,22 +28,20 @@ const (
 // compacted revision now stored. It never lowers it and never raises it past
 // the current revision, so a stale or oversized rev is harmless.
 func (r *Repository) AdvanceCompactRevision(ctx context.Context, rev int64) (int64, error) {
-	var compacted int64
-
-	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
+	compacted, err := storage.InTx(ctx, r.dbm, func(ctx context.Context) (int64, error) {
 		q := r.dbm.GetQuerier(ctx)
 		bounds := readRevisionBounds(q)
 
-		compacted = max(bounds.Compacted, min(rev, bounds.Current))
+		compacted := max(bounds.Compacted, min(rev, bounds.Current))
 		if compacted == bounds.Compacted {
-			return nil
+			return compacted, nil
 		}
 
 		if err := q.Bucket(bucketSys).Put([]byte(sysCompactRevisionKeyName), revisionBytes(compacted)); err != nil {
-			return fmt.Errorf("put compact revision: %w", err)
+			return 0, fmt.Errorf("put compact revision: %w", err)
 		}
 
-		return nil
+		return compacted, nil
 	})
 	if err != nil {
 		return 0, fmt.Errorf("advance compact revision: %w", err)
@@ -70,26 +69,20 @@ func (r *Repository) AdvanceCompactRevision(ctx context.Context, rev int64) (int
 // is stored in the same transaction as the deletions, so a crash between
 // batches loses nothing and the next call resumes where the last one stopped.
 func (r *Repository) PruneHistory(ctx context.Context, upTo int64, limit int) (bool, error) {
-	var done bool
-
-	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
+	done, err := storage.InTx(ctx, r.dbm, func(ctx context.Context) (bool, error) {
 		q := r.dbm.GetQuerier(ctx)
 
 		upTo = min(upTo, readRevisionBounds(q).Compacted)
 		if upTo < 1 || limit < 1 {
-			done = true
-
-			return nil
+			return true, nil
 		}
 
 		examined, changesDone, err := pruneChangesBelow(q, upTo, limit)
 		if err != nil || !changesDone || examined >= limit {
-			return err
+			return false, err
 		}
 
-		done, err = pruneLegacyHistory(q, upTo, limit-examined)
-
-		return err
+		return pruneLegacyHistory(q, upTo, limit-examined)
 	})
 	if err != nil {
 		return false, fmt.Errorf("prune history: %w", err)

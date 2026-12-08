@@ -8,6 +8,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/service/auth"
 	"github.com/sergeyslonimsky/elara/internal/service/auth/sessions"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 )
 
 // ChangePasswordParams carries the parameters for ChangePassword.
@@ -43,23 +44,21 @@ func (s *Service) ChangePassword(
 		return nil, domain.ErrUnauthorized
 	}
 
-	var sess *domain.Session
-
-	err := s.txm.WithTx(ctx, func(ctx context.Context) error {
+	sess, err := storage.InTx(ctx, s.txm, func(ctx context.Context) (*domain.Session, error) {
 		user, err := s.users.GetByIdentity(ctx, string(domain.ProviderBasic), ctxUser.Email)
 		if err != nil {
-			return fmt.Errorf("get user: %w", err)
+			return nil, fmt.Errorf("get user: %w", err)
 		}
 
 		if !ctxUser.PasswordChangeRequired {
 			if err := auth.VerifyPassword(user.PasswordHash, params.CurrentPassword); err != nil {
-				return domain.ErrUnauthorized
+				return nil, domain.ErrUnauthorized
 			}
 		}
 
 		newHash, err := auth.HashPassword(params.NewPassword)
 		if err != nil {
-			return fmt.Errorf("hash password: %w", err)
+			return nil, fmt.Errorf("hash password: %w", err)
 		}
 
 		if err := s.sessions.RevokeAllForUser(
@@ -68,11 +67,11 @@ func (s *Service) ChangePassword(
 			user.ID.String(),
 			"password changed",
 		); err != nil {
-			return fmt.Errorf("revoke sessions: %w", err)
+			return nil, fmt.Errorf("revoke sessions: %w", err)
 		}
 
 		if err := s.pass.SetPassword(ctx, user.ID, newHash, false); err != nil {
-			return fmt.Errorf("set password: %w", err)
+			return nil, fmt.Errorf("set password: %w", err)
 		}
 
 		newSess, err := s.sessions.Create(ctx, sessions.CreateParams{
@@ -82,11 +81,10 @@ func (s *Service) ChangePassword(
 			UserAgent:  params.UserAgent,
 		})
 		if err != nil {
-			return fmt.Errorf("create session: %w", err)
+			return nil, fmt.Errorf("create session: %w", err)
 		}
-		sess = newSess
 
-		return nil
+		return newSess, nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("change password tx: %w", err)

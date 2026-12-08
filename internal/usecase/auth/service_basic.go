@@ -7,6 +7,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	internalauth "github.com/sergeyslonimsky/elara/internal/service/auth"
 	"github.com/sergeyslonimsky/elara/internal/service/auth/sessions"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 )
 
 // LoginParams carries the parameters for BasicLogin.
@@ -44,9 +45,7 @@ func (s *Service) BasicLogin(
 		return nil, nil, domain.ErrUnauthorized
 	}
 
-	var sess *domain.Session
-
-	err = s.txm.WithTx(ctx, func(ctx context.Context) error {
+	sess, err := storage.InTx(ctx, s.txm, func(ctx context.Context) (*domain.Session, error) {
 		newSess, err := s.sessions.Create(ctx, sessions.CreateParams{
 			UserID:     user.ID.String(),
 			ClientType: string(domain.ClientTypeWeb),
@@ -54,11 +53,10 @@ func (s *Service) BasicLogin(
 			UserAgent:  params.UserAgent,
 		})
 		if err != nil {
-			return fmt.Errorf("create session: %w", err)
+			return nil, fmt.Errorf("create session: %w", err)
 		}
-		sess = newSess
 
-		return nil
+		return newSess, nil
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("basic login tx: %w", err)

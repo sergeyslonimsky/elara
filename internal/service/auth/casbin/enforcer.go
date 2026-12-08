@@ -140,12 +140,10 @@ func (e *Enforcer) WriteTx(
 	txm storage.Manager,
 	fn func(context.Context, *TxEnforcer) error,
 ) error {
-	var txe *TxEnforcer
+	txe, err := storage.InTx(ctx, txm, func(ctx context.Context) (*TxEnforcer, error) {
+		txe := e.WithTx(ctx)
 
-	err := txm.WithTx(ctx, func(ctx context.Context) error {
-		txe = e.WithTx(ctx)
-
-		return fn(ctx, txe)
+		return txe, fn(ctx, txe)
 	})
 	if err != nil {
 		return fmt.Errorf("write tx: %w", err)

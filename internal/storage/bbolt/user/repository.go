@@ -213,15 +213,13 @@ func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (*domain.User, e
 // GetByIdentity looks up a user by one of their identities.
 // Returns storage.ErrResourceNotFound if no such user exists.
 func (r *Repository) GetByIdentity(ctx context.Context, provider, subject string) (*domain.User, error) {
-	var user *domain.User
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	user, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) (*domain.User, error) {
 		q := r.dbm.GetQuerier(ctx)
 		idKey := []byte(provider + identitySep + subject)
 
 		userID := q.Bucket(bucketIdentities).Get(idKey)
 		if userID == nil {
-			return fmt.Errorf("user identity %s:%s: %w", provider, subject, storage.ErrResourceNotFound)
+			return nil, fmt.Errorf("user identity %s:%s: %w", provider, subject, storage.ErrResourceNotFound)
 		}
 
 		// Copy: the index bucket slice is only valid for this tx, and we use
@@ -232,15 +230,13 @@ func (r *Repository) GetByIdentity(ctx context.Context, provider, subject string
 		m, err := bbolt.Get[internal.AuthUserMeta](q, bucketName, idCopy)
 		if errors.Is(err, bbolt.ErrNotFound) {
 			// Inconsistent index — should not happen but we handle it.
-			return fmt.Errorf("user %s: %w", idCopy, storage.ErrResourceNotFound)
+			return nil, fmt.Errorf("user %s: %w", idCopy, storage.ErrResourceNotFound)
 		}
 		if err != nil {
-			return fmt.Errorf("get: %w", err)
+			return nil, fmt.Errorf("get: %w", err)
 		}
 
-		user = internal.AuthUserMetaToDomain(m)
-
-		return nil
+		return internal.AuthUserMetaToDomain(m), nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get user by identity: %w", err)
@@ -256,14 +252,12 @@ func (r *Repository) GetByIdentity(ctx context.Context, provider, subject string
 // is keyed by the canonical form, so a raw uppercase or NFD-decomposed query
 // will miss.
 func (r *Repository) GetByEmail(ctx context.Context, email string) (*domain.User, error) {
-	var user *domain.User
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	user, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) (*domain.User, error) {
 		q := r.dbm.GetQuerier(ctx)
 
 		userID := q.Bucket(bucketEmails).Get([]byte(email))
 		if userID == nil {
-			return fmt.Errorf("user %s: %w", email, storage.ErrResourceNotFound)
+			return nil, fmt.Errorf("user %s: %w", email, storage.ErrResourceNotFound)
 		}
 
 		idCopy := make([]byte, len(userID))
@@ -271,15 +265,13 @@ func (r *Repository) GetByEmail(ctx context.Context, email string) (*domain.User
 
 		m, err := bbolt.Get[internal.AuthUserMeta](q, bucketName, idCopy)
 		if errors.Is(err, bbolt.ErrNotFound) {
-			return fmt.Errorf("user %s: %w", idCopy, storage.ErrResourceNotFound)
+			return nil, fmt.Errorf("user %s: %w", idCopy, storage.ErrResourceNotFound)
 		}
 		if err != nil {
-			return fmt.Errorf("get: %w", err)
+			return nil, fmt.Errorf("get: %w", err)
 		}
 
-		user = internal.AuthUserMetaToDomain(m)
-
-		return nil
+		return internal.AuthUserMetaToDomain(m), nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get user by email: %w", err)
@@ -297,13 +289,13 @@ func (r *Repository) GetByEmail(ctx context.Context, email string) (*domain.User
 // exist (data corruption or hand-written DB edits), the first scan-order
 // match is returned.
 func (r *Repository) GetSystemUser(ctx context.Context) (*domain.User, error) {
-	var user *domain.User
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	user, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) (*domain.User, error) {
 		bucket := r.dbm.GetQuerier(ctx).Bucket(bucketName)
 		codec := bbolt.JSONCodec[internal.AuthUserMeta]{}
 
-		return bucket.ForEach(func(_, v []byte) error {
+		var user *domain.User
+
+		err := bucket.ForEach(func(_, v []byte) error {
 			if user != nil {
 				return nil
 			}
@@ -319,6 +311,8 @@ func (r *Repository) GetSystemUser(ctx context.Context) (*domain.User, error) {
 
 			return nil
 		})
+
+		return user, err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get system user: %w", err)
@@ -384,13 +378,13 @@ func (r *Repository) List(
 	filter domain.UserFilter,
 	params domain.UserListParams,
 ) ([]*domain.User, int, error) {
-	var matches []*domain.User
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	matches, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.User, error) {
 		bucket := r.dbm.GetQuerier(ctx).Bucket(bucketName)
 		codec := bbolt.JSONCodec[internal.AuthUserMeta]{}
 
-		return bucket.ForEach(func(_, v []byte) error {
+		var matches []*domain.User
+
+		err := bucket.ForEach(func(_, v []byte) error {
 			var m internal.AuthUserMeta
 			if err := codec.Unmarshal(v, &m); err != nil {
 				return fmt.Errorf(errUnmarshalUser, err)
@@ -412,6 +406,8 @@ func (r *Repository) List(
 
 			return nil
 		})
+
+		return matches, err
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("list users: %w", err)

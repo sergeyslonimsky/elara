@@ -106,44 +106,42 @@ func (s *Service) transitionStatus( //nolint:cyclop //refactor later
 	apply func(ctx context.Context, userID uuid.UUID) (*domain.User, error),
 	sideEffect func(ctx context.Context, user *domain.User) error,
 ) (*domain.User, error) {
-	var updated *domain.User
-
-	err := s.txm.WithTx(ctx, func(ctx context.Context) error {
+	updated, err := storage.InTx(ctx, s.txm, func(ctx context.Context) (*domain.User, error) {
 		user, err := s.store.GetByID(ctx, userID)
 		if err != nil {
 			if errors.Is(err, storage.ErrResourceNotFound) {
-				return fmt.Errorf("get user: %w", domain.ErrNotFound)
+				return nil, fmt.Errorf("get user: %w", domain.ErrNotFound)
 			}
 
-			return fmt.Errorf("get user: %w", err)
+			return nil, fmt.Errorf("get user: %w", err)
 		}
 
 		if actor.UserID == user.ID.String() {
-			return domain.NewValidationError("user_id", selfErrMsg)
+			return nil, domain.NewValidationError("user_id", selfErrMsg)
 		}
 
 		if err := s.authorizeManageUser(ctx, actor, user.ID.String()); err != nil {
-			return err
+			return nil, err
 		}
 
 		if preCheck != nil {
 			if err := preCheck(user.ID.String()); err != nil {
-				return err
+				return nil, err
 			}
 		}
 
-		updated, err = apply(ctx, user.ID)
+		updated, err := apply(ctx, user.ID)
 		if err != nil {
-			return fmt.Errorf("apply status transition: %w", err)
+			return nil, fmt.Errorf("apply status transition: %w", err)
 		}
 
 		if sideEffect != nil {
 			if err := sideEffect(ctx, updated); err != nil {
-				return err
+				return nil, err
 			}
 		}
 
-		return nil
+		return updated, nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("with tx: %w", err)

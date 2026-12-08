@@ -56,21 +56,17 @@ func (m *Manager) WithReadTx(ctx context.Context, callback func(ctx context.Cont
 // backend: Size is the size the transaction sees (the high-water mark of
 // allocated pages), SizeInUse is Size less the pages on the freelist.
 func (m *Manager) Stats(ctx context.Context) (storage.Stats, error) {
-	var stats storage.Stats
-
-	err := m.pm.WithReadTx(ctx, func(ctx context.Context) error {
+	stats, err := storage.InReadTx(ctx, m.pm, func(ctx context.Context) (storage.Stats, error) {
 		tx, ok := pkgbbolt.TxFromContext(ctx)
 		if !ok {
-			return errNoTx
+			return storage.Stats{}, errNoTx
 		}
 
 		db := tx.DB()
 		free := int64(db.Stats().FreePageN) * int64(db.Info().PageSize)
+		size := tx.Size()
 
-		stats.Size = tx.Size()
-		stats.SizeInUse = max(stats.Size-free, 0)
-
-		return nil
+		return storage.Stats{Size: size, SizeInUse: max(size-free, 0)}, nil
 	})
 	if err != nil {
 		return storage.Stats{}, fmt.Errorf("bbolt: stats: %w", err)

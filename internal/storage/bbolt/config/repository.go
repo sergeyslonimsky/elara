@@ -114,31 +114,29 @@ func (r *Repository) Create(ctx context.Context, cfg *domain.Config) error {
 // Get retrieves a config by path and namespace.
 // Returns storage.ErrResourceNotFound if no such config exists.
 func (r *Repository) Get(ctx context.Context, path, namespace string) (*domain.Config, error) {
-	var cfg *domain.Config
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	cfg, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) (*domain.Config, error) {
 		q := r.dbm.GetQuerier(ctx)
 		key := configKey(namespace, path)
 
 		m, err := bbolt.Get[internal.ConfigMeta](q, bucketMeta, key)
 		if errors.Is(err, bbolt.ErrNotFound) {
-			return fmt.Errorf("config %s: %w", path, storage.ErrResourceNotFound)
+			return nil, fmt.Errorf("config %s: %w", path, storage.ErrResourceNotFound)
 		}
 		if err != nil {
-			return fmt.Errorf("get meta: %w", err)
+			return nil, fmt.Errorf("get meta: %w", err)
 		}
 
 		content := q.Bucket(bucketContent).Get(key)
-		cfg = internal.ConfigMetaToDomain(m, string(content), path, namespace)
+		cfg := internal.ConfigMetaToDomain(m, string(content), path, namespace)
 
 		nsLocked, err := isNamespaceLocked(q, namespace)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		cfg.NamespaceLocked = nsLocked
 
-		return nil
+		return cfg, nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get config: %w", err)
@@ -167,13 +165,8 @@ func (r *Repository) Update(ctx context.Context, cfg *domain.Config) error {
 // if the config is locked; domain.ErrNamespaceLocked if the parent namespace
 // is locked. The returned int64 is the new global revision.
 func (r *Repository) Delete(ctx context.Context, path, namespace string) (int64, error) {
-	var newRev int64
-
-	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
-		rev, err := deleteConfigTx(ctx, r.dbm.GetQuerier(ctx), path, namespace)
-		newRev = rev
-
-		return err
+	newRev, err := storage.InTx(ctx, r.dbm, func(ctx context.Context) (int64, error) {
+		return deleteConfigTx(ctx, r.dbm.GetQuerier(ctx), path, namespace)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("delete config: %w", err)
@@ -187,14 +180,14 @@ func (r *Repository) ListByPrefix(
 	ctx context.Context,
 	pathPrefix, namespace string,
 ) ([]*domain.Config, error) {
-	var configs []*domain.Config
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	configs, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.Config, error) {
 		q := r.dbm.GetQuerier(ctx)
 		content := q.Bucket(bucketContent)
 		nsLocks := nsLockCache{}
 
-		return scanMeta(q, namespace, pathPrefix, func(key []byte, m internal.ConfigMeta) error {
+		var configs []*domain.Config
+
+		err := scanMeta(q, namespace, pathPrefix, func(key []byte, m internal.ConfigMeta) error {
 			ns, path := parseConfigKey(key)
 			contentBytes := content.Get(key)
 			cfg := internal.ConfigMetaToDomain(m, string(contentBytes), path, ns)
@@ -209,6 +202,8 @@ func (r *Repository) ListByPrefix(
 
 			return nil
 		})
+
+		return configs, err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list configs by prefix: %w", err)
@@ -231,13 +226,13 @@ func (r *Repository) ListSummariesByPrefix(
 	ctx context.Context,
 	pathPrefix, namespace string,
 ) ([]*domain.ConfigSummary, error) {
-	var summaries []*domain.ConfigSummary
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	summaries, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.ConfigSummary, error) {
 		q := r.dbm.GetQuerier(ctx)
 		nsLocks := nsLockCache{}
 
-		return scanMeta(q, namespace, pathPrefix, func(key []byte, m internal.ConfigMeta) error {
+		var summaries []*domain.ConfigSummary
+
+		err := scanMeta(q, namespace, pathPrefix, func(key []byte, m internal.ConfigMeta) error {
 			ns, path := parseConfigKey(key)
 			s := internal.ConfigMetaToSummary(m, path, ns)
 
@@ -251,6 +246,8 @@ func (r *Repository) ListSummariesByPrefix(
 
 			return nil
 		})
+
+		return summaries, err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list config summaries by prefix: %w", err)
@@ -349,14 +346,16 @@ func (r *Repository) ListConfigPage(
 
 // CountByNamespace returns the number of configs in a namespace.
 func (r *Repository) CountByNamespace(ctx context.Context, namespace string) (int, error) {
-	var count int
+	count, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) (int, error) {
+		var count int
 
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
-		return scanMeta(r.dbm.GetQuerier(ctx), namespace, "/", func(_ []byte, _ internal.ConfigMeta) error {
+		err := scanMeta(r.dbm.GetQuerier(ctx), namespace, "/", func(_ []byte, _ internal.ConfigMeta) error {
 			count++
 
 			return nil
 		})
+
+		return count, err
 	})
 	if err != nil {
 		return 0, fmt.Errorf("count configs by namespace: %w", err)
@@ -371,18 +370,17 @@ func (r *Repository) SearchByPath(
 	ctx context.Context,
 	query, namespace string,
 ) ([]*domain.ConfigSummary, error) {
-	var results []*domain.ConfigSummary
-
 	queryLower := strings.ToLower(query)
 
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	results, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.ConfigSummary, error) {
 		meta := r.dbm.GetQuerier(ctx).Bucket(bucketMeta)
 		codec := bbolt.JSONCodec[internal.ConfigMeta]{}
 		c := meta.Cursor()
 
 		var (
-			k, v   []byte
-			prefix []byte
+			k, v    []byte
+			prefix  []byte
+			results []*domain.ConfigSummary
 		)
 
 		if namespace != "" {
@@ -404,13 +402,13 @@ func (r *Repository) SearchByPath(
 
 			var m internal.ConfigMeta
 			if err := codec.Unmarshal(v, &m); err != nil {
-				return fmt.Errorf("unmarshal meta: %w", err)
+				return nil, fmt.Errorf("unmarshal meta: %w", err)
 			}
 
 			results = append(results, internal.ConfigMetaToSummary(m, path, ns))
 		}
 
-		return nil
+		return results, nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("search configs by path: %w", err)
@@ -428,23 +426,19 @@ func (r *Repository) GetConfigHistory(
 	path, namespace string,
 	limit int,
 ) ([]*domain.HistoryEntry, error) {
-	var entries []*domain.HistoryEntry
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	entries, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.HistoryEntry, error) {
 		q := r.dbm.GetQuerier(ctx)
 		prefix := historyPrefix(namespace, path)
 
 		contentEntries, err := collectContentHistory(q, namespace, path)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		lockEntries := collectConfigLockHistory(q, prefix)
 		lockEntries = append(lockEntries, collectNamespaceLockHistory(q, namespace)...)
 
-		entries = mergeHistoryEntries(contentEntries, lockEntries, limit)
-
-		return nil
+		return mergeHistoryEntries(contentEntries, lockEntries, limit), nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get config history: %w", err)
@@ -461,24 +455,21 @@ func (r *Repository) GetAtRevision(
 	path, namespace string,
 	revision int64,
 ) (*domain.HistoryEntry, error) {
-	var entry *domain.HistoryEntry
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	entry, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) (*domain.HistoryEntry, error) {
 		q := r.dbm.GetQuerier(ctx)
 
 		val, rev, found, err := liveValueAtRevision(q, namespace, path, revision)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		if !found {
-			return fmt.Errorf("config history %s: %w", path, storage.ErrResourceNotFound)
+			return nil, fmt.Errorf("config history %s: %w", path, storage.ErrResourceNotFound)
 		}
 
 		cl, ok := changelogEntryAt(q.Bucket(bucketChangelog), domain.KeyRef{Namespace: namespace, Path: path}, rev)
-		entry = contentHistoryEntry(rev.Main, val, cl, ok)
 
-		return nil
+		return contentHistoryEntry(rev.Main, val, cl, ok), nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get config at revision: %w", err)
@@ -489,15 +480,13 @@ func (r *Repository) GetAtRevision(
 
 // CurrentRevision returns the current global revision counter.
 func (r *Repository) CurrentRevision(ctx context.Context) (int64, error) {
-	var rev int64
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	rev, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) (int64, error) {
 		b := r.dbm.GetQuerier(ctx).Bucket(bucketSys).Get([]byte(sysRevisionKeyName))
-		if b != nil {
-			rev = parseRevision(b)
+		if b == nil {
+			return 0, nil
 		}
 
-		return nil
+		return parseRevision(b), nil
 	})
 	if err != nil {
 		return 0, fmt.Errorf("get current revision: %w", err)
@@ -516,9 +505,7 @@ func (r *Repository) ListRecentChanges(
 		limit = 50
 	}
 
-	var entries []*domain.ChangelogEntry
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	entries, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.ChangelogEntry, error) {
 		q := r.dbm.GetQuerier(ctx)
 		contentEntries := collectRecentChangelog(q.Bucket(bucketChangelog), limit)
 		lockEntries := collectRecentChangelog(q.Bucket(bucketLockChangelog), limit)
@@ -535,9 +522,7 @@ func (r *Repository) ListRecentChanges(
 			all = all[:limit]
 		}
 
-		entries = all
-
-		return nil
+		return all, nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list recent changes: %w", err)

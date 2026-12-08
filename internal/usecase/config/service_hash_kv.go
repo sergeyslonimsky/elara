@@ -8,6 +8,7 @@ import (
 	"hash/crc32"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 )
 
 // HashKV hashes the key space as it is at revision; 0 means the current
@@ -22,19 +23,19 @@ import (
 // can never land between them. The keys are streamed into the hash, never
 // collected, so hashing a large store does not hold it in memory.
 func (s *Service) HashKV(ctx context.Context, revision int64) (KVHash, error) {
-	var out KVHash
-
-	err := s.txm.WithReadTx(ctx, func(ctx context.Context) error {
+	out, err := storage.InReadTx(ctx, s.txm, func(ctx context.Context) (KVHash, error) {
 		current, err := s.kv.CurrentRevisionValue(ctx)
 		if err != nil {
-			return fmt.Errorf("current revision: %w", err)
+			return KVHash{}, fmt.Errorf("current revision: %w", err)
 		}
 
 		switch {
 		case revision > current:
-			return fmt.Errorf("revision %d, current %d: %w", revision, current, domain.ErrFutureRevision)
+			return KVHash{}, fmt.Errorf("revision %d, current %d: %w", revision, current, domain.ErrFutureRevision)
 		case revision > 0 && revision < current:
-			return fmt.Errorf("revision %d, current %d: %w", revision, current, domain.ErrRevisionUnavailable)
+			return KVHash{}, fmt.Errorf(
+				"revision %d, current %d: %w", revision, current, domain.ErrRevisionUnavailable,
+			)
 		}
 
 		h := crc32.New(crc32.MakeTable(crc32.Castagnoli))
@@ -45,12 +46,10 @@ func (s *Service) HashKV(ctx context.Context, revision int64) (KVHash, error) {
 			return nil
 		})
 		if err != nil {
-			return fmt.Errorf("walk: %w", err)
+			return KVHash{}, fmt.Errorf("walk: %w", err)
 		}
 
-		out = KVHash{Hash: h.Sum32(), Revision: current}
-
-		return nil
+		return KVHash{Hash: h.Sum32(), Revision: current}, nil
 	})
 	if err != nil {
 		return KVHash{}, fmt.Errorf("hash kv: %w", err)

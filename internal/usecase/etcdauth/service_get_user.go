@@ -19,12 +19,8 @@ func (s *Service) UserRoles(ctx context.Context, name string) ([]string, error) 
 		return nil, fmt.Errorf("etcd auth: user %q: %w", name, domain.ErrNotFound)
 	}
 
-	var user *domain.User
-
-	err = s.txm.WithReadTx(ctx, func(ctx context.Context) error {
-		user, err = s.users.GetByEmail(ctx, email)
-
-		return err
+	user, err := storage.InReadTx(ctx, s.txm, func(ctx context.Context) (*domain.User, error) {
+		return s.users.GetByEmail(ctx, email)
 	})
 	if errors.Is(err, storage.ErrResourceNotFound) || errors.Is(err, domain.ErrNotFound) {
 		return nil, fmt.Errorf("etcd auth: user %q: %w", name, domain.ErrNotFound)
