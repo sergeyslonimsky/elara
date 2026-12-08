@@ -81,6 +81,7 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth) *Etc
 			adapters.ConfigRepo,
 			services.Config,
 			adapters.StorageStats,
+			adapters.StorageSnapshots,
 			authz,
 		),
 		Cluster: etcdv3.NewClusterServer(adapters.ConfigRepo, authz),

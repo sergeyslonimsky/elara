@@ -3,6 +3,7 @@ package etcdv3
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"google.golang.org/grpc/codes"
@@ -30,22 +31,35 @@ type dbStats interface {
 	Stats(ctx context.Context) (storage.Stats, error)
 }
 
+// snapshotter copies the whole database for Snapshot.
+type snapshotter interface {
+	Snapshot(ctx context.Context, fn func(snap storage.Snapshot) error) error
+}
+
 type MaintenanceServer struct {
 	etcdserverpb.UnimplementedMaintenanceServer
 
-	repo   MaintenanceRepo
-	hasher kvHasher
-	stats  dbStats
-	authz  Authorizer
+	repo      MaintenanceRepo
+	hasher    kvHasher
+	stats     dbStats
+	snapshots snapshotter
+	authz     Authorizer
 }
 
 func NewMaintenanceServer(
 	repo MaintenanceRepo,
 	hasher kvHasher,
 	stats dbStats,
+	snapshots snapshotter,
 	authz Authorizer,
 ) *MaintenanceServer {
-	return &MaintenanceServer{repo: repo, hasher: hasher, stats: stats, authz: authz}
+	return &MaintenanceServer{
+		repo:      repo,
+		hasher:    hasher,
+		stats:     stats,
+		snapshots: snapshots,
+		authz:     authz,
+	}
 }
 
 // Status describes this single node the way an etcd member describes itself.
@@ -131,4 +145,54 @@ func (s *MaintenanceServer) HashKV(
 		CompactRevision: sum.Revision,
 		HashRevision:    sum.Revision,
 	}, nil
+}
+
+// Snapshot streams a copy of the whole database the way etcd does, so that
+// etcdctl snapshot save accepts it: the bytes in chunks, each carrying how
+// many remain, then one final message holding their sha256. The bytes are
+// Elara's bbolt file, not an etcd backend; etcdutl cannot restore or inspect
+// it, and restoring means placing the file, less its 32-byte checksum, as
+// Elara's database. The copy holds every bucket, credential hashes included,
+// which is why only a superadmin-capable PAT may take it.
+//
+//nolint:wrapcheck // gRPC status errors are terminal; wrapping corrupts the status code
+func (s *MaintenanceServer) Snapshot(
+	_ *etcdserverpb.SnapshotRequest,
+	srv etcdserverpb.Maintenance_SnapshotServer,
+) error {
+	ctx := srv.Context()
+
+	if err := authorizeOperation(ctx, s.authz, domain.EtcdOpSnapshot); err != nil {
+		return err
+	}
+
+	start := time.Now()
+
+	var total int64
+
+	err := s.snapshots.Snapshot(ctx, func(snap storage.Snapshot) error {
+		total = snap.Size()
+		slog.InfoContext(ctx, "etcd snapshot: sending database", "total_bytes", total)
+
+		out := newSnapshotSender(srv, total, storageVersion())
+		if _, err := snap.WriteTo(out); err != nil {
+			return err //nolint:wrapcheck // logged and mapped to a status below
+		}
+
+		return out.finish()
+	})
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return status.FromContextError(ctxErr).Err()
+		}
+
+		slog.ErrorContext(ctx, "etcd snapshot failed", "error", err)
+
+		return status.Error(codes.Internal, "etcdserver: snapshot failed")
+	}
+
+	slog.InfoContext(ctx, "etcd snapshot: sent database",
+		"total_bytes", total, "took", time.Since(start))
+
+	return nil
 }

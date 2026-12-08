@@ -134,3 +134,41 @@ func (mr *MockdbStatsMockRecorder) Stats(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Stats", reflect.TypeOf((*MockdbStats)(nil).Stats), ctx)
 }
+
+// Mocksnapshotter is a mock of snapshotter interface.
+type Mocksnapshotter struct {
+	ctrl     *gomock.Controller
+	recorder *MocksnapshotterMockRecorder
+	isgomock struct{}
+}
+
+// MocksnapshotterMockRecorder is the mock recorder for Mocksnapshotter.
+type MocksnapshotterMockRecorder struct {
+	mock *Mocksnapshotter
+}
+
+// NewMocksnapshotter creates a new mock instance.
+func NewMocksnapshotter(ctrl *gomock.Controller) *Mocksnapshotter {
+	mock := &Mocksnapshotter{ctrl: ctrl}
+	mock.recorder = &MocksnapshotterMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *Mocksnapshotter) EXPECT() *MocksnapshotterMockRecorder {
+	return m.recorder
+}
+
+// Snapshot mocks base method.
+func (m *Mocksnapshotter) Snapshot(ctx context.Context, fn func(storage.Snapshot) error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Snapshot", ctx, fn)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Snapshot indicates an expected call of Snapshot.
+func (mr *MocksnapshotterMockRecorder) Snapshot(ctx, fn any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Snapshot", reflect.TypeOf((*Mocksnapshotter)(nil).Snapshot), ctx, fn)
+}
