@@ -13,6 +13,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 )
 
 //go:generate mockgen -destination=mocks/service_mock.go -package=lease_mock -source=service.go
@@ -58,11 +59,21 @@ type Config struct {
 
 type Service struct {
 	txm    storage.Manager
+	events *txevents.Committer
 	leases leaseRepo
 	keys   keyDeleter
 	cfg    Config
 }
 
-func New(txm storage.Manager, leases leaseRepo, keys keyDeleter, cfg Config) *Service {
-	return &Service{txm: txm, leases: leases, keys: keys, cfg: cfg}
+// New's events must be the Committer the config usecase shares: a revoke owns
+// the transaction its key deletions publish from, so it decides their place in
+// the commit order.
+func New(
+	txm storage.Manager,
+	events *txevents.Committer,
+	leases leaseRepo,
+	keys keyDeleter,
+	cfg Config,
+) *Service {
+	return &Service{txm: txm, events: events, leases: leases, keys: keys, cfg: cfg}
 }

@@ -17,6 +17,7 @@ import (
 	namespacerepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/namespace"
 	schemarepo "github.com/sergeyslonimsky/elara/internal/storage/bbolt/schema"
 	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
+	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 	pkgbbolt "github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
@@ -315,8 +316,10 @@ func newBenchKVServerSync(b *testing.B, noSync bool) (*etcdv3.KVServer, context.
 	// consults the policy decision point. A permissive stub would silently
 	// absorb it if that ever changed — nil makes the benchmark panic instead
 	// of quietly measuring a different code path.
+	txm := bbolt.NewManager(store.DB())
 	usecase := configuc.New(
-		bbolt.NewManager(store.DB()),
+		txm,
+		txevents.NewCommitter(txm),
 		nil,
 		configs,
 		leaserepo.NewRepository(pkgMgr),

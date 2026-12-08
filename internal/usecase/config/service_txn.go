@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
-	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 )
 
 // KVCompareTarget names the stored field a compare inspects.
@@ -164,11 +163,9 @@ func (s *Service) Txn(ctx context.Context, in KVTxnInput) (KVTxnResult, error) {
 		return res, nil
 	}
 
-	outer, pending, owner := txevents.Install(ctx)
-
 	var res KVTxnResult
 
-	err := s.txm.WithTx(outer, func(ctx context.Context) error {
+	err := s.events.WithTx(ctx, func(ctx context.Context) error {
 		before, err := s.boundsBeforeTxn(ctx, in)
 		if err != nil {
 			return err
@@ -185,10 +182,6 @@ func (s *Service) Txn(ctx context.Context, in KVTxnInput) (KVTxnResult, error) {
 	})
 	if err != nil {
 		return KVTxnResult{}, fmt.Errorf("txn tx: %w", err)
-	}
-
-	if owner {
-		pending.Flush(ctx)
 	}
 
 	return res, nil

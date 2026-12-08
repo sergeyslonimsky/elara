@@ -7,6 +7,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/service/content"
+	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 )
 
 func (s *Service) Create(ctx context.Context, cfg *domain.Config) (*domain.Config, error) {
@@ -50,7 +51,7 @@ func (s *Service) Create(ctx context.Context, cfg *domain.Config) (*domain.Confi
 		return nil, fmt.Errorf("schema validation: %w", err)
 	}
 
-	err = s.txm.WithTx(ctx, func(ctx context.Context) error {
+	err = s.events.WithTx(ctx, func(ctx context.Context) error {
 		if err := s.storage.Create(ctx, cfg); err != nil {
 			return fmt.Errorf("create config: %w", mapStorageErr(err, cfg.Path))
 		}
@@ -58,13 +59,13 @@ func (s *Service) Create(ctx context.Context, cfg *domain.Config) (*domain.Confi
 		// namespace timestamp is cosmetic; failure must not abort the config write.
 		_ = s.namespaceProvider.UpdateTimestamp(ctx, cfg.Namespace)
 
+		txevents.Add(ctx, func(ctx context.Context) { s.watcher.NotifyCreated(ctx, cfg) })
+
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create config tx: %w", err)
 	}
-
-	s.watcher.NotifyCreated(ctx, cfg)
 
 	return cfg, nil
 }

@@ -38,9 +38,15 @@ func TestService_Copy(t *testing.T) {
 					Get(ctx, "dst").
 					Return(&domain.Namespace{Name: "dst"}, nil)
 
-				m.storage.EXPECT().Create(ctx, gomock.Any()).Return(nil)
-				m.namespaceProvider.EXPECT().UpdateTimestamp(ctx, "dst").Return(nil)
-				m.watcher.EXPECT().NotifyCreated(ctx, gomock.Any())
+				m.txm.EXPECT().WithTx(gomock.Any(), gomock.Any()).DoAndReturn(
+					func(ctx context.Context, fn func(context.Context) error) error {
+						return fn(ctx)
+					},
+				)
+
+				m.storage.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil)
+				m.namespaceProvider.EXPECT().UpdateTimestamp(gomock.Any(), "dst").Return(nil)
+				m.watcher.EXPECT().NotifyCreated(gomock.Any(), gomock.Any())
 			},
 		},
 	}

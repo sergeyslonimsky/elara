@@ -7,7 +7,6 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
-	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 )
 
 // Revoke deletes a lease and every key attached to it.
@@ -23,17 +22,11 @@ import (
 // commits — and a watcher told of a delete it cannot yet read goes on waiting
 // for an event that has already been sent.
 func (s *Service) Revoke(ctx context.Context, id int64) error {
-	outer, pending, owner := txevents.Install(ctx)
-
-	err := s.txm.WithTx(outer, func(ctx context.Context) error {
+	err := s.events.WithTx(ctx, func(ctx context.Context) error {
 		return s.revokeTx(ctx, id)
 	})
 	if err != nil {
 		return fmt.Errorf("revoke lease %d: %w", id, err)
-	}
-
-	if owner {
-		pending.Flush(ctx)
 	}
 
 	return nil

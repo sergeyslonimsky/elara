@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 	"github.com/sergeyslonimsky/elara/internal/util/maputil"
 )
 
@@ -64,13 +65,21 @@ func (s *Service) Copy(ctx context.Context, in CopyInput) (*domain.Config, error
 	dest.GenerateHash()
 	dest.Version = 1
 
-	if err := s.storage.Create(ctx, dest); err != nil {
-		return nil, fmt.Errorf("create copy: %w", mapStorageErr(err, dest.Path))
-	}
+	err = s.events.WithTx(ctx, func(ctx context.Context) error {
+		if err := s.storage.Create(ctx, dest); err != nil {
+			return fmt.Errorf("create copy: %w", mapStorageErr(err, dest.Path))
+		}
 
-	// best-effort: namespace timestamp is cosmetic; failure must not abort the config write.
-	_ = s.namespaceProvider.UpdateTimestamp(ctx, in.DestNamespace)
-	s.watcher.NotifyCreated(ctx, dest)
+		// best-effort: namespace timestamp is cosmetic; failure must not abort the config write.
+		_ = s.namespaceProvider.UpdateTimestamp(ctx, in.DestNamespace)
+
+		txevents.Add(ctx, func(ctx context.Context) { s.watcher.NotifyCreated(ctx, dest) })
+
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("copy config tx: %w", err)
+	}
 
 	return dest, nil
 }

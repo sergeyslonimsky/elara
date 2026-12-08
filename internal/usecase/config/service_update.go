@@ -6,6 +6,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/service/content"
+	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
 )
 
 func (s *Service) Update(ctx context.Context, cfg *domain.Config) (*domain.Config, error) {
@@ -37,7 +38,7 @@ func (s *Service) Update(ctx context.Context, cfg *domain.Config) (*domain.Confi
 		return nil, fmt.Errorf("schema validation: %w", err)
 	}
 
-	err = s.txm.WithTx(ctx, func(ctx context.Context) error {
+	err = s.events.WithTx(ctx, func(ctx context.Context) error {
 		if err := s.storage.Update(ctx, cfg); err != nil {
 			return fmt.Errorf("update config: %w", mapStorageErr(err, cfg.Path))
 		}
@@ -45,13 +46,13 @@ func (s *Service) Update(ctx context.Context, cfg *domain.Config) (*domain.Confi
 		// namespace timestamp is cosmetic; failure must not abort the config write.
 		_ = s.namespaceProvider.UpdateTimestamp(ctx, cfg.Namespace)
 
+		txevents.Add(ctx, func(ctx context.Context) { s.watcher.NotifyUpdated(ctx, cfg) })
+
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("update config tx: %w", err)
 	}
-
-	s.watcher.NotifyUpdated(ctx, cfg)
 
 	return cfg, nil
 }
@@ -62,9 +63,7 @@ type LockInput struct {
 }
 
 func (s *Service) Lock(ctx context.Context, in LockInput) error {
-	var cfg *domain.Config
-
-	err := s.txm.WithTx(ctx, func(ctx context.Context) error {
+	err := s.events.WithTx(ctx, func(ctx context.Context) error {
 		if err := s.storage.LockConfig(ctx, in.Namespace, in.Path); err != nil {
 			return fmt.Errorf("lock: %w", mapStorageErr(err, in.Path))
 		}
@@ -73,15 +72,14 @@ func (s *Service) Lock(ctx context.Context, in LockInput) error {
 		if err != nil {
 			return fmt.Errorf("get config after lock: %w", mapStorageErr(err, in.Path))
 		}
-		cfg = c
+
+		txevents.Add(ctx, func(ctx context.Context) { s.watcher.NotifyConfigLocked(ctx, c) })
 
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("lock config tx: %w", err)
 	}
-
-	s.watcher.NotifyConfigLocked(ctx, cfg)
 
 	return nil
 }
@@ -92,9 +90,7 @@ type UnlockInput struct {
 }
 
 func (s *Service) Unlock(ctx context.Context, in UnlockInput) error {
-	var cfg *domain.Config
-
-	err := s.txm.WithTx(ctx, func(ctx context.Context) error {
+	err := s.events.WithTx(ctx, func(ctx context.Context) error {
 		if err := s.storage.UnlockConfig(ctx, in.Namespace, in.Path); err != nil {
 			return fmt.Errorf("unlock: %w", mapStorageErr(err, in.Path))
 		}
@@ -103,15 +99,14 @@ func (s *Service) Unlock(ctx context.Context, in UnlockInput) error {
 		if err != nil {
 			return fmt.Errorf("get config after unlock: %w", mapStorageErr(err, in.Path))
 		}
-		cfg = c
+
+		txevents.Add(ctx, func(ctx context.Context) { s.watcher.NotifyConfigUnlocked(ctx, c) })
 
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("unlock config tx: %w", err)
 	}
-
-	s.watcher.NotifyConfigUnlocked(ctx, cfg)
 
 	return nil
 }
