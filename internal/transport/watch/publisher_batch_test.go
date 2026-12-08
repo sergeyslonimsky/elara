@@ -93,7 +93,7 @@ func TestPublisher_NotifyBatch_SubscribeBatches(t *testing.T) {
 			p := watchadapter.NewPublisher()
 			t.Cleanup(func() { _ = p.Shutdown(t.Context()) })
 
-			batches, cleanup := p.SubscribeBatches(t.Context(), "/app", "default")
+			batches, cleanup, _ := p.SubscribeBatches(t.Context(), "/app", "default")
 			t.Cleanup(cleanup)
 
 			p.NotifyBatch(t.Context(), tt.events)
@@ -109,7 +109,7 @@ func TestPublisher_NotifyBatch_SubscribeGetsEventsOneByOne(t *testing.T) {
 	p := watchadapter.NewPublisher()
 	t.Cleanup(func() { _ = p.Shutdown(t.Context()) })
 
-	events, cleanup := p.Subscribe(t.Context(), "/app", "default")
+	events, cleanup, _ := p.Subscribe(t.Context(), "/app", "default")
 	t.Cleanup(cleanup)
 
 	p.NotifyBatch(t.Context(), []domain.WatchEvent{
@@ -142,7 +142,7 @@ func TestPublisher_SingleNotify_ReachesBatchSubscriberAsOneElementSlice(t *testi
 	p := watchadapter.NewPublisher()
 	t.Cleanup(func() { _ = p.Shutdown(t.Context()) })
 
-	batches, cleanup := p.SubscribeBatches(t.Context(), "", "default")
+	batches, cleanup, _ := p.SubscribeBatches(t.Context(), "", "default")
 	t.Cleanup(cleanup)
 
 	p.NotifyCreated(t.Context(), &domain.Config{Path: "/foo", Namespace: "default", Revision: 4})
@@ -164,14 +164,14 @@ func TestPublisher_SubscribeBatches_CleanupAndShutdownClose(t *testing.T) {
 
 	p := watchadapter.NewPublisher()
 
-	first, cleanup := p.SubscribeBatches(t.Context(), "", "")
+	first, cleanup, _ := p.SubscribeBatches(t.Context(), "", "")
 	cleanup()
 	cleanup() // idempotent
 
 	_, ok := <-first
 	assert.False(t, ok, "cleanup closes the batch channel")
 
-	second, cleanup2 := p.SubscribeBatches(t.Context(), "", "")
+	second, cleanup2, _ := p.SubscribeBatches(t.Context(), "", "")
 	t.Cleanup(cleanup2)
 
 	require.NoError(t, p.Shutdown(t.Context()))

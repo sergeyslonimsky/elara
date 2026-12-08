@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/user/v1/userv1connect"

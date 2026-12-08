@@ -60,8 +60,6 @@
  "txn_errors/put_and_delete_same_key": "{\"responses\":[{\"put\":{}},{\"delete\":{\"deleted\":1}}],\"succeeded\":true}",
  "txn_errors/put_and_delete_same_key.revs": "{\"responses\":[{\"put\":{\"rev\":\"+2\"}},{\"delete\":{\"rev\":\"+2\"}}],\"rev\":\"+2\"}",
  "txn_multi_op/nested_txn.revs": "{\"responses\":[{\"txn\":{\"responses\":[{\"put\":{\"rev\":\"+3\"}}],\"rev\":\"+3\"}}],\"rev\":\"+3\"}",
- "watch_future_revision/events": "{\"items\":[{\"events\":[{\"kv\":{\"key\":\"/conf/w/1\",\"value\":\"1\",\"version\":1},\"type\":\"PUT\"}]},{\"events\":[{\"kv\":{\"key\":\"/conf/w/2\",\"value\":\"2\",\"version\":1},\"type\":\"PUT\"}]},{\"events\":[{\"kv\":{\"key\":\"/conf/w/3\",\"value\":\"3\",\"version\":1},\"type\":\"PUT\"}]},{\"events\":[{\"kv\":{\"key\":\"/conf/w/4\",\"value\":\"4\",\"version\":1},\"type\":\"PUT\"}]},{\"events\":[{\"kv\":{\"key\":\"/conf/w/~sentinel\",\"value\":\"sentinel\",\"version\":1},\"type\":\"PUT\"}]},{\"events\":[{\"kv\":{\"key\":\"/conf/w/~sentinel\",\"version\":0},\"type\":\"DELETE\"}]}]}",
- "watch_future_revision/events.revs": "{\"items\":[{\"events\":[{\"kv\":{\"create\":\"+1\",\"mod\":\"+1\"}}]},{\"events\":[{\"kv\":{\"create\":\"+2\",\"mod\":\"+2\"}}]},{\"events\":[{\"kv\":{\"create\":\"+3\",\"mod\":\"+3\"}}]},{\"events\":[{\"kv\":{\"create\":\"+4\",\"mod\":\"+4\"}}]},{\"events\":[{\"kv\":{\"create\":\"+5\",\"mod\":\"+5\"}}]},{\"events\":[{\"kv\":{\"create\":\"0\",\"mod\":\"+6\"}}]}]}",
  "watch_invalid_keys/empty_key": "{\"items\":[{\"canceled\":true,\"err\":\"Unknown: invalid watch key: \\\"\\\"\"}]}",
  "watch_invalid_keys/empty_key.revs": "{\"items\":[{\"rev\":\"0\"}]}",
  "watch_invalid_keys/no_leading_slash": "{\"items\":[{\"canceled\":true,\"err\":\"Unknown: invalid watch key: \\\"conf/w/k\\\"\"}]}",

@@ -214,19 +214,20 @@ type fakeSub struct {
 	namespace string
 	ch        chan []domain.WatchEvent
 	canceled  bool
+	lagged    bool
 }
 
 func (p *fakeWatchPublisher) SubscribeBatches(
 	_ context.Context,
 	prefix, ns string,
-) (<-chan []domain.WatchEvent, func()) {
+) (<-chan []domain.WatchEvent, func(), func() error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	s := &fakeSub{prefix: prefix, namespace: ns, ch: make(chan []domain.WatchEvent, 64)}
 	p.subscriptions = append(p.subscriptions, s)
 
-	return s.ch, func() {
+	cleanup := func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 
@@ -234,6 +235,39 @@ func (p *fakeWatchPublisher) SubscribeBatches(
 			s.canceled = true
 			close(s.ch)
 		}
+	}
+
+	errFn := func() error {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+
+		if s.lagged {
+			return domain.ErrWatchLagged
+		}
+
+		return nil
+	}
+
+	return s.ch, cleanup, errFn
+}
+
+// lag ends every open subscription the way the real publisher does when a
+// subscriber's buffer is full: the channel is closed after the values already
+// buffered, the subscription stops receiving pushes and stops counting as
+// active, and its err func reports domain.ErrWatchLagged. The subscription
+// stays recorded, so subscribeCalls still counts it.
+func (p *fakeWatchPublisher) lag() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	for _, s := range p.subscriptions {
+		if s.canceled {
+			continue
+		}
+
+		s.canceled = true
+		s.lagged = true
+		close(s.ch)
 	}
 }
 

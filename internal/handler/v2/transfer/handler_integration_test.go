@@ -30,18 +30,22 @@ func setupAuth(t *testing.T, app *itest.Suite) {
 	// 2. Fix RBAC policies missing "namespace:" prefix
 	// We need to add policies with the prefix because PDP.HasNamespace expects it.
 	policies := app.Managers.Enforcer.GetPolicy()
-	_ = app.Managers.Enforcer.WriteTx(ctx, app.Adapters.StorageManager, func(ctx context.Context, txe *casbin.TxEnforcer) error {
-		for _, p := range policies {
-			// p format: [sub, dom, obj, act]
-			if p[1] != "*" && p[2] == string(domain.ObjectNamespace) {
-				newDom := domain.NamespaceResource(p[1])
-				if newDom != p[1] {
-					_ = txe.AddPolicy(p[0], newDom, p[2], p[3])
+	_ = app.Managers.Enforcer.WriteTx(
+		ctx,
+		app.Adapters.StorageManager,
+		func(ctx context.Context, txe *casbin.TxEnforcer) error {
+			for _, p := range policies {
+				// p format: [sub, dom, obj, act]
+				if p[1] != "*" && p[2] == string(domain.ObjectNamespace) {
+					newDom := domain.NamespaceResource(p[1])
+					if newDom != p[1] {
+						_ = txe.AddPolicy(p[0], newDom, p[2], p[3])
+					}
 				}
 			}
-		}
-		return nil
-	})
+			return nil
+		},
+	)
 	_ = app.Managers.Enforcer.LoadPolicy()
 }
 

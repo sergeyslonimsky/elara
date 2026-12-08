@@ -107,7 +107,7 @@ type (
 		Subscribe(
 			ctx context.Context,
 			pathPrefix, namespace string,
-		) (<-chan domain.WatchEvent, func())
+		) (<-chan domain.WatchEvent, func(), func() error)
 	}
 
 	namespaceProvider interface {

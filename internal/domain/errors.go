@@ -33,6 +33,11 @@ var (
 	// ErrRevisionUnavailable is a read at a past revision the store cannot
 	// answer exactly; etcd calls such a revision compacted.
 	ErrRevisionUnavailable = errors.New("revision is no longer available")
+	// ErrWatchLagged ends a watch subscription whose subscriber fell so far
+	// behind that the next event did not fit its buffer: every event before it
+	// was delivered, none after it will be, and the subscriber must catch up
+	// some other way.
+	ErrWatchLagged = errors.New("watch subscriber fell behind")
 	// ErrPATRevoked and ErrPATExpired wrap ErrInvalidCredential: on the wire every
 	// PAT authentication failure looks the same; the reason is for logs.
 	ErrPATRevoked      = fmt.Errorf("personal access token revoked: %w", ErrInvalidCredential)

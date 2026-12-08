@@ -110,7 +110,7 @@ func BenchmarkPublisher_SubscribeUnsubscribe(b *testing.B) {
 	b.ResetTimer()
 
 	for b.Loop() {
-		_, cleanup := pub.Subscribe(ctx, "/svc/", "ns")
+		_, cleanup, _ := pub.Subscribe(ctx, "/svc/", "ns")
 		cleanup()
 	}
 }
@@ -129,7 +129,7 @@ func subscribeN(
 	chans := make([]<-chan domain.WatchEvent, 0, n)
 
 	for range n {
-		ch, cleanup := pub.Subscribe(b.Context(), pathPrefix, namespace)
+		ch, cleanup, _ := pub.Subscribe(b.Context(), pathPrefix, namespace)
 		b.Cleanup(cleanup)
 		chans = append(chans, ch)
 	}
