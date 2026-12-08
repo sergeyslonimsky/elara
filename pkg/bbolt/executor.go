@@ -1,6 +1,7 @@
 package bbolt
 
 import (
+	"bytes"
 	"fmt"
 )
 
@@ -73,12 +74,7 @@ func List[T any](q Querier, bucket string) ([]T, error) {
 func ListWithCodec[T any](q Querier, bucket string, codec Codec[T]) ([]T, error) {
 	var out []T
 
-	err := q.Bucket(bucket).ForEach(func(_, v []byte) error {
-		var item T
-		if err := codec.Unmarshal(v, &item); err != nil {
-			return fmt.Errorf("decode: %w", err)
-		}
-
+	err := EachWithCodec(q, bucket, nil, codec, func(_ []byte, item T) error {
 		out = append(out, item)
 
 		return nil
@@ -104,31 +100,67 @@ func ScanWithCodec[T any](
 	prefix []byte,
 	codec Codec[T],
 ) ([]T, error) {
+	// A nil prefix would make Each take the ForEach path; Scan stays
+	// cursor-only so a missing bucket or an autoQuerier still yields nothing.
+	if prefix == nil {
+		prefix = []byte{}
+	}
+
 	var out []T
 
-	c := q.Bucket(bucket).Cursor()
-	for k, v := c.Seek(prefix); k != nil && hasPrefix(k, prefix); k, v = c.Next() {
-		var item T
-		if err := codec.Unmarshal(v, &item); err != nil {
-			return nil, fmt.Errorf("decode %q: %w", k, err)
-		}
-
+	err := EachWithCodec(q, bucket, prefix, codec, func(_ []byte, item T) error {
 		out = append(out, item)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	return out, nil
 }
 
-func hasPrefix(s, prefix []byte) bool {
-	if len(s) < len(prefix) {
-		return false
+// Each decodes every value in bucket whose key starts with prefix (nil = all)
+// and calls fn with its key, in key order; fn's error stops iteration and is
+// returned.
+//
+// A non-nil prefix needs a cursor, so the Querier MUST come from WithTx /
+// WithReadTx — on an autoQuerier a prefixed Each visits nothing. A nil prefix
+// iterates with ForEach and works on either Querier.
+//
+// The key passed to fn is valid only for the lifetime of the transaction;
+// copy it if it must outlive the call.
+func Each[T any](q Querier, bucket string, prefix []byte, fn func(key []byte, v T) error) error {
+	return EachWithCodec(q, bucket, prefix, JSONCodec[T]{}, fn)
+}
+
+// EachWithCodec is the explicit-codec variant of Each.
+func EachWithCodec[T any](
+	q Querier,
+	bucket string,
+	prefix []byte,
+	codec Codec[T],
+	fn func(key []byte, v T) error,
+) error {
+	visit := func(k, v []byte) error {
+		var item T
+		if err := codec.Unmarshal(v, &item); err != nil {
+			return fmt.Errorf("decode %q: %w", k, err)
+		}
+
+		return fn(k, item)
 	}
 
-	for i := range prefix {
-		if s[i] != prefix[i] {
-			return false
+	if prefix == nil {
+		return q.Bucket(bucket).ForEach(visit)
+	}
+
+	c := q.Bucket(bucket).Cursor()
+	for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
+		if err := visit(k, v); err != nil {
+			return err
 		}
 	}
 
-	return true
+	return nil
 }
