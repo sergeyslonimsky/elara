@@ -34,7 +34,7 @@ func TestMaintenance_Alarm_ReturnsEmpty(t *testing.T) {
 func TestCluster_MemberList(t *testing.T) {
 	t.Parallel()
 
-	c := NewClusterServer(&stubRepo{rev: 3}, prodAuthz())
+	c := NewClusterServer(&stubRepo{rev: 3}, prodAuthz(), []string{"http://elara:2379"})
 
 	resp, err := c.MemberList(authDisabledCtx(t), &etcdserverpb.MemberListRequest{})
 	require.NoError(t, err)

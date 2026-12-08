@@ -35,6 +35,27 @@ func EtcdAuthFromConfig(cfg config.Config) EtcdAuth {
 	}
 }
 
+// EtcdSettings is what the etcd port's handlers take from configuration, in
+// one place, so a new setting is a field here rather than another parameter
+// threaded through every caller.
+type EtcdSettings struct {
+	Auth EtcdAuth
+	// ClientURLs are the URLs the port advertises for itself
+	// (client.etcd.advertise_urls).
+	ClientURLs []string
+	// Watch paces the Watch API (progress notifications).
+	Watch config.Watch
+}
+
+// EtcdSettingsFromConfig derives EtcdSettings from the configuration.
+func EtcdSettingsFromConfig(cfg config.Config) EtcdSettings {
+	return EtcdSettings{
+		Auth:       EtcdAuthFromConfig(cfg),
+		ClientURLs: cfg.Client.EtcdAdvertiseURLs,
+		Watch:      cfg.Watch,
+	}
+}
+
 type EtcdHandlers struct {
 	Auth        *etcdv3.AuthServer
 	KV          *etcdv3.KVServer
@@ -56,9 +77,9 @@ type EtcdHandlers struct {
 // judged against services.PATPermissions, a PDP that never skips checks.
 // Config validation already keeps skip-permissions away from every
 // configuration that admits PATs; this does not depend on that.
-//
-// watch paces the Watch API (progress notifications).
-func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth, watch config.Watch) *EtcdHandlers {
+func NewEtcdHandlers(adapters *Adapters, services *Services, settings EtcdSettings) *EtcdHandlers {
+	auth := settings.Auth
+
 	authz := etcdauthz.New(tokenscope.New(), nil)
 	if auth.PATs {
 		authz = etcdauthz.New(tokenscope.New(), patscope.New(services.PATPermissions))
@@ -74,7 +95,7 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth, watc
 	// ID is stashed by the gRPC stats.Handler at TagConn time.
 	watchServer := etcdv3.NewWatchServer(adapters.ConfigRepo, adapters.Watch, authz).
 		WithTracker(adapters.ClientRegistry, grpctransport.ConnIDFromContext).
-		WithProgressNotifyInterval(watch.ProgressNotifyInterval)
+		WithProgressNotifyInterval(settings.Watch.ProgressNotifyInterval)
 
 	return &EtcdHandlers{
 		Auth:  etcdv3.NewAuthServer(services.Token, adapters.ConfigRepo, authz, auth.Enabled, authOpts...),
@@ -87,7 +108,7 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, auth EtcdAuth, watc
 			adapters.StorageSnapshots,
 			authz,
 		),
-		Cluster: etcdv3.NewClusterServer(adapters.ConfigRepo, authz),
+		Cluster: etcdv3.NewClusterServer(adapters.ConfigRepo, authz, settings.ClientURLs),
 		Lease:   etcdv3.NewLeaseServer(services.Lease, adapters.ConfigRepo, authz),
 	}
 }

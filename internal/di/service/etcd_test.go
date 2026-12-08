@@ -11,7 +11,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/sergeyslonimsky/elara/internal/authctx"
-	diconfig "github.com/sergeyslonimsky/elara/internal/di/config"
 	"github.com/sergeyslonimsky/elara/internal/di/service"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage/bbolt"
@@ -62,13 +61,22 @@ func TestNewEtcdHandlers(t *testing.T) {
 			t.Cleanup(func() { _ = store.Close() })
 
 			adapters := &service.Adapters{ConfigRepo: configrepo.NewRepository(pkgbbolt.NewManager(store.DB()))}
-			handlers := service.NewEtcdHandlers(adapters, &service.Services{}, tt.auth, diconfig.Watch{})
+			clientURLs := []string{"http://elara.test:2379"}
+			handlers := service.NewEtcdHandlers(adapters, &service.Services{}, service.EtcdSettings{
+				Auth:       tt.auth,
+				ClientURLs: clientURLs,
+			})
 
 			ctx := authctx.WithPrincipal(t.Context(), tt.principal)
 
-			_, err = handlers.Cluster.MemberList(ctx, &etcdserverpb.MemberListRequest{})
+			resp, err := handlers.Cluster.MemberList(ctx, &etcdserverpb.MemberListRequest{})
 
 			assert.Equal(t, tt.wantCode, status.Code(err), "err: %v", err)
+
+			if err == nil {
+				require.Len(t, resp.GetMembers(), 1)
+				assert.Equal(t, clientURLs, resp.GetMembers()[0].GetClientURLs(), "the configured URLs are advertised")
+			}
 		})
 	}
 }
