@@ -78,22 +78,29 @@ func TestIntegration_CreateNamespace(t *testing.T) {
 			// EL-50: namespace domains are now prefixed with "namespace:".
 			// Suite.New seeds them without prefix, so we re-seed for the personas we use.
 			if tc.user == "devops" || tc.user == "tester" || tc.user == "developer" {
-				require.NoError(t, app.Managers.Enforcer.WriteTx(t.Context(), app.Adapters.StorageManager, func(ctx context.Context, txe *casbin.TxEnforcer) error {
-					for _, p := range itest.DefaultGroupPermissions {
-						if p.Group == tc.user {
-							// Add prefixed version of the policy
-							if err := txe.AddPolicy(
-								domain.GroupResource(p.Group),
-								domain.NamespaceResource(p.Domain),
-								string(p.Object),
-								string(p.Action),
-							); err != nil {
-								return err
+				require.NoError(
+					t,
+					app.Managers.Enforcer.WriteTx(
+						t.Context(),
+						app.Adapters.StorageManager,
+						func(ctx context.Context, txe *casbin.TxEnforcer) error {
+							for _, p := range itest.DefaultGroupPermissions {
+								if p.Group == tc.user {
+									// Add prefixed version of the policy
+									if err := txe.AddPolicy(
+										domain.GroupResource(p.Group),
+										domain.NamespaceResource(p.Domain),
+										string(p.Object),
+										string(p.Action),
+									); err != nil {
+										return err
+									}
+								}
 							}
-						}
-					}
-					return nil
-				}))
+							return nil
+						},
+					),
+				)
 				require.NoError(t, app.Managers.Enforcer.LoadPolicy())
 			}
 
@@ -179,22 +186,29 @@ func TestIntegration_GetNamespace(t *testing.T) {
 			// EL-50: namespace domains are now prefixed with "namespace:".
 			// Suite.New seeds them without prefix, so we re-seed for the personas we use.
 			if tc.user == "devops" || tc.user == "tester" || tc.user == "developer" {
-				require.NoError(t, app.Managers.Enforcer.WriteTx(t.Context(), app.Adapters.StorageManager, func(ctx context.Context, txe *casbin.TxEnforcer) error {
-					for _, p := range itest.DefaultGroupPermissions {
-						if p.Group == tc.user {
-							// Add prefixed version of the policy
-							if err := txe.AddPolicy(
-								domain.GroupResource(p.Group),
-								domain.NamespaceResource(p.Domain),
-								string(p.Object),
-								string(p.Action),
-							); err != nil {
-								return err
+				require.NoError(
+					t,
+					app.Managers.Enforcer.WriteTx(
+						t.Context(),
+						app.Adapters.StorageManager,
+						func(ctx context.Context, txe *casbin.TxEnforcer) error {
+							for _, p := range itest.DefaultGroupPermissions {
+								if p.Group == tc.user {
+									// Add prefixed version of the policy
+									if err := txe.AddPolicy(
+										domain.GroupResource(p.Group),
+										domain.NamespaceResource(p.Domain),
+										string(p.Object),
+										string(p.Action),
+									); err != nil {
+										return err
+									}
+								}
 							}
-						}
-					}
-					return nil
-				}))
+							return nil
+						},
+					),
+				)
 				require.NoError(t, app.Managers.Enforcer.LoadPolicy())
 			}
 
@@ -250,22 +264,29 @@ func TestIntegration_UpdateNamespace(t *testing.T) {
 			// EL-50: namespace domains are now prefixed with "namespace:".
 			// Suite.New seeds them without prefix, so we re-seed for the personas we use.
 			if tc.user == "devops" || tc.user == "tester" || tc.user == "developer" {
-				require.NoError(t, app.Managers.Enforcer.WriteTx(t.Context(), app.Adapters.StorageManager, func(ctx context.Context, txe *casbin.TxEnforcer) error {
-					for _, p := range itest.DefaultGroupPermissions {
-						if p.Group == tc.user {
-							// Add prefixed version of the policy
-							if err := txe.AddPolicy(
-								domain.GroupResource(p.Group),
-								domain.NamespaceResource(p.Domain),
-								string(p.Object),
-								string(p.Action),
-							); err != nil {
-								return err
+				require.NoError(
+					t,
+					app.Managers.Enforcer.WriteTx(
+						t.Context(),
+						app.Adapters.StorageManager,
+						func(ctx context.Context, txe *casbin.TxEnforcer) error {
+							for _, p := range itest.DefaultGroupPermissions {
+								if p.Group == tc.user {
+									// Add prefixed version of the policy
+									if err := txe.AddPolicy(
+										domain.GroupResource(p.Group),
+										domain.NamespaceResource(p.Domain),
+										string(p.Object),
+										string(p.Action),
+									); err != nil {
+										return err
+									}
+								}
 							}
-						}
-					}
-					return nil
-				}))
+							return nil
+						},
+					),
+				)
 				require.NoError(t, app.Managers.Enforcer.LoadPolicy())
 			}
 
@@ -345,22 +366,29 @@ func TestIntegration_ListNamespaces(t *testing.T) {
 			// EL-50: namespace domains are now prefixed with "namespace:".
 			// Suite.New seeds them without prefix, so we re-seed for the personas we use.
 			if tc.user == "devops" || tc.user == "tester" || tc.user == "developer" {
-				require.NoError(t, app.Managers.Enforcer.WriteTx(t.Context(), app.Adapters.StorageManager, func(ctx context.Context, txe *casbin.TxEnforcer) error {
-					for _, p := range itest.DefaultGroupPermissions {
-						if p.Group == tc.user {
-							// Add prefixed version of the policy
-							if err := txe.AddPolicy(
-								domain.GroupResource(p.Group),
-								domain.NamespaceResource(p.Domain),
-								string(p.Object),
-								string(p.Action),
-							); err != nil {
-								return err
+				require.NoError(
+					t,
+					app.Managers.Enforcer.WriteTx(
+						t.Context(),
+						app.Adapters.StorageManager,
+						func(ctx context.Context, txe *casbin.TxEnforcer) error {
+							for _, p := range itest.DefaultGroupPermissions {
+								if p.Group == tc.user {
+									// Add prefixed version of the policy
+									if err := txe.AddPolicy(
+										domain.GroupResource(p.Group),
+										domain.NamespaceResource(p.Domain),
+										string(p.Object),
+										string(p.Action),
+									); err != nil {
+										return err
+									}
+								}
 							}
-						}
-					}
-					return nil
-				}))
+							return nil
+						},
+					),
+				)
 				require.NoError(t, app.Managers.Enforcer.LoadPolicy())
 			}
 
@@ -434,22 +462,29 @@ func TestIntegration_DeleteNamespace(t *testing.T) {
 			// EL-50: namespace domains are now prefixed with "namespace:".
 			// Suite.New seeds them without prefix, so we re-seed for the personas we use.
 			if tc.user == "devops" || tc.user == "tester" || tc.user == "developer" {
-				require.NoError(t, app.Managers.Enforcer.WriteTx(t.Context(), app.Adapters.StorageManager, func(ctx context.Context, txe *casbin.TxEnforcer) error {
-					for _, p := range itest.DefaultGroupPermissions {
-						if p.Group == tc.user {
-							// Add prefixed version of the policy
-							if err := txe.AddPolicy(
-								domain.GroupResource(p.Group),
-								domain.NamespaceResource(p.Domain),
-								string(p.Object),
-								string(p.Action),
-							); err != nil {
-								return err
+				require.NoError(
+					t,
+					app.Managers.Enforcer.WriteTx(
+						t.Context(),
+						app.Adapters.StorageManager,
+						func(ctx context.Context, txe *casbin.TxEnforcer) error {
+							for _, p := range itest.DefaultGroupPermissions {
+								if p.Group == tc.user {
+									// Add prefixed version of the policy
+									if err := txe.AddPolicy(
+										domain.GroupResource(p.Group),
+										domain.NamespaceResource(p.Domain),
+										string(p.Object),
+										string(p.Action),
+									); err != nil {
+										return err
+									}
+								}
 							}
-						}
-					}
-					return nil
-				}))
+							return nil
+						},
+					),
+				)
 				require.NoError(t, app.Managers.Enforcer.LoadPolicy())
 			}
 
@@ -505,22 +540,29 @@ func TestIntegration_LockNamespace(t *testing.T) {
 			// EL-50: namespace domains are now prefixed with "namespace:".
 			// Suite.New seeds them without prefix, so we re-seed for the personas we use.
 			if tc.user == "devops" || tc.user == "tester" || tc.user == "developer" {
-				require.NoError(t, app.Managers.Enforcer.WriteTx(t.Context(), app.Adapters.StorageManager, func(ctx context.Context, txe *casbin.TxEnforcer) error {
-					for _, p := range itest.DefaultGroupPermissions {
-						if p.Group == tc.user {
-							// Add prefixed version of the policy
-							if err := txe.AddPolicy(
-								domain.GroupResource(p.Group),
-								domain.NamespaceResource(p.Domain),
-								string(p.Object),
-								string(p.Action),
-							); err != nil {
-								return err
+				require.NoError(
+					t,
+					app.Managers.Enforcer.WriteTx(
+						t.Context(),
+						app.Adapters.StorageManager,
+						func(ctx context.Context, txe *casbin.TxEnforcer) error {
+							for _, p := range itest.DefaultGroupPermissions {
+								if p.Group == tc.user {
+									// Add prefixed version of the policy
+									if err := txe.AddPolicy(
+										domain.GroupResource(p.Group),
+										domain.NamespaceResource(p.Domain),
+										string(p.Object),
+										string(p.Action),
+									); err != nil {
+										return err
+									}
+								}
 							}
-						}
-					}
-					return nil
-				}))
+							return nil
+						},
+					),
+				)
 				require.NoError(t, app.Managers.Enforcer.LoadPolicy())
 			}
 
@@ -576,22 +618,29 @@ func TestIntegration_UnlockNamespace(t *testing.T) {
 			// EL-50: namespace domains are now prefixed with "namespace:".
 			// Suite.New seeds them without prefix, so we re-seed for the personas we use.
 			if tc.user == "devops" || tc.user == "tester" || tc.user == "developer" {
-				require.NoError(t, app.Managers.Enforcer.WriteTx(t.Context(), app.Adapters.StorageManager, func(ctx context.Context, txe *casbin.TxEnforcer) error {
-					for _, p := range itest.DefaultGroupPermissions {
-						if p.Group == tc.user {
-							// Add prefixed version of the policy
-							if err := txe.AddPolicy(
-								domain.GroupResource(p.Group),
-								domain.NamespaceResource(p.Domain),
-								string(p.Object),
-								string(p.Action),
-							); err != nil {
-								return err
+				require.NoError(
+					t,
+					app.Managers.Enforcer.WriteTx(
+						t.Context(),
+						app.Adapters.StorageManager,
+						func(ctx context.Context, txe *casbin.TxEnforcer) error {
+							for _, p := range itest.DefaultGroupPermissions {
+								if p.Group == tc.user {
+									// Add prefixed version of the policy
+									if err := txe.AddPolicy(
+										domain.GroupResource(p.Group),
+										domain.NamespaceResource(p.Domain),
+										string(p.Object),
+										string(p.Action),
+									); err != nil {
+										return err
+									}
+								}
 							}
-						}
-					}
-					return nil
-				}))
+							return nil
+						},
+					),
+				)
 				require.NoError(t, app.Managers.Enforcer.LoadPolicy())
 			}
 

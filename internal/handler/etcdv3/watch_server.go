@@ -36,9 +36,13 @@ type WatchRepo interface {
 
 // WatchPublisher is the pub/sub surface for realtime events. Each value
 // received holds the events of one revision, which etcd delivers in one
-// WatchResponse.
+// WatchResponse. Once the channel is closed, err reports domain.ErrWatchLagged
+// if the publisher ended the subscription because the watcher fell behind.
 type WatchPublisher interface {
-	SubscribeBatches(ctx context.Context, pathPrefix, namespace string) (<-chan []domain.WatchEvent, func())
+	SubscribeBatches(
+		ctx context.Context,
+		pathPrefix, namespace string,
+	) (<-chan []domain.WatchEvent, func(), func() error)
 }
 
 // WatchTracker is the optional surface for the monitor registry. WatchServer
@@ -338,7 +342,8 @@ func (s *WatchServer) createWatcher(
 
 	// Subscribe to realtime events *before* replaying history so we don't miss events.
 	subCtx, cancel := context.WithCancel(ctx)
-	events, unsubscribe := s.publisher.SubscribeBatches(subCtx, subPrefix, subNamespace)
+	events, release, lagged := s.publisher.SubscribeBatches(subCtx, subPrefix, subNamespace)
+	sub := &liveSubscription{release: release}
 
 	noPut, noDelete := watchFilters(req.GetFilters())
 
@@ -350,13 +355,22 @@ func (s *WatchServer) createWatcher(
 		noPut:       noPut,
 		noDelete:    noDelete,
 		cancel:      cancel,
-		unsubscribe: unsubscribe,
+		unsubscribe: sub.close,
 		readable:    s.readScope(ctx),
 	}
 
 	s.trackWatcher(ctx, w, req)
 
-	go s.runWatcher(subCtx, w, req.GetStartRevision(), currentRev, events, send)
+	// The first revision the watcher reports. Without a start revision that is
+	// the next one after the revision the client was just told; replaying from
+	// it, rather than only listening, covers a write that committed between
+	// reading currentRev and subscribing.
+	from := req.GetStartRevision()
+	if from <= 0 {
+		from = currentRev + 1
+	}
+
+	go s.runWatcher(subCtx, w, from, sub, liveFeed{events: events, lagged: lagged}, send)
 
 	return w, nil
 }
@@ -556,20 +570,27 @@ func (s *WatchServer) releaseWatcher(w *watcher) {
 	}
 }
 
+// runWatcher sends the watcher every revision starting at from: first what the
+// revision log already holds, then live events.
+//
+// The live subscription is opened before the log is read, so a revision
+// committed meanwhile arrives both ways; lastSent drops the live copy. The same
+// handover serves a watcher that falls behind: when the publisher ends its
+// subscription, it subscribes again and catches up from the log after the
+// last revision it sent — or is cancelled with the compact revision, as etcd
+// cancels a watcher whose next revision was compacted away.
 func (s *WatchServer) runWatcher(
 	ctx context.Context,
 	w *watcher,
-	startRevision, currentRev int64,
-	events <-chan []domain.WatchEvent,
+	from int64,
+	sub *liveSubscription,
+	feed liveFeed,
 	send func(*etcdserverpb.WatchResponse) error,
 ) {
-	var lastSent int64
+	lastSent := from - 1
 
-	// Historical catch-up. We subscribed *before* replay to avoid gaps; as a result,
-	// realtime events for revisions already covered by replay may arrive duplicated
-	// via `events`. Track lastSent to dedupe.
-	if startRevision > 0 && startRevision <= currentRev {
-		lastRev, err := s.replayHistory(ctx, w, startRevision, send)
+	for {
+		replayed, err := s.replayHistory(ctx, w, lastSent+1, send)
 		if err != nil {
 			if !s.cancelOnAuthzError(ctx, w, err, send) && !s.cancelOnCompacted(ctx, w, err, send) {
 				slog.Warn("watch replay failed", "error", err, "watch_id", w.id)
@@ -578,29 +599,49 @@ func (s *WatchServer) runWatcher(
 			return
 		}
 
-		lastSent = lastRev
-	}
+		lastSent = max(lastSent, replayed)
 
-	s.forwardRealtime(ctx, w, events, lastSent, send)
+		var lagged bool
+
+		lastSent, lagged = s.forwardRealtime(ctx, w, feed, lastSent, send)
+		if !lagged {
+			return
+		}
+
+		slog.Debug("watch fell behind; catching up from the revision log",
+			"watch_id", w.id, "from", lastSent+1)
+
+		subNamespace, subPrefix := subscribeFilter(w.keys)
+		events, release, laggedErr := s.publisher.SubscribeBatches(ctx, subPrefix, subNamespace)
+
+		if !sub.replace(release) {
+			// Released meanwhile: the watch is over.
+			return
+		}
+
+		feed = liveFeed{events: events, lagged: laggedErr}
+	}
 }
 
 // forwardRealtime forwards live events until the watch ends, the stream
-// fails, or an event cannot be authorized.
+// fails, an event cannot be authorized, or the publisher ends the
+// subscription. Returns the last revision sent, and whether the subscription
+// ended because the watcher fell behind.
 func (s *WatchServer) forwardRealtime(
 	ctx context.Context,
 	w *watcher,
-	events <-chan []domain.WatchEvent,
+	feed liveFeed,
 	lastSent int64,
 	send func(*etcdserverpb.WatchResponse) error,
-) {
+) (int64, bool) {
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return lastSent, false
 
-		case batch, ok := <-events:
+		case batch, ok := <-feed.events:
 			if !ok {
-				return
+				return lastSent, errors.Is(feed.lagged(), domain.ErrWatchLagged)
 			}
 
 			newLastSent, err := s.forwardBatch(w, batch, lastSent, send)
@@ -609,7 +650,7 @@ func (s *WatchServer) forwardRealtime(
 					slog.Debug("watch send failed", "error", err, "watch_id", w.id)
 				}
 
-				return
+				return lastSent, false
 			}
 
 			lastSent = newLastSent
@@ -651,7 +692,11 @@ func (s *WatchServer) forwardBatch(
 	}
 
 	if len(events) == 0 {
-		return lastSent, nil
+		// Nothing to send, but the revision is accounted for: a catch-up after
+		// falling behind starts past it, not at the last one sent, which for a
+		// narrow watch may lie far back — below a compaction that removed
+		// nothing it needed.
+		return max(lastSent, rev), nil
 	}
 
 	resp := &etcdserverpb.WatchResponse{
@@ -677,7 +722,8 @@ func (s *WatchServer) forwardBatch(
 // with a watchCompactedError, as etcd refuses it, and so does a replay the
 // retention window overtook between two pages — what it would read next may
 // already be gone, and etcd cancels a watcher that falls behind compaction the
-// same way. Returns the last main revision sent.
+// same way. Returns the last main revision it read, sent or not (startRevision
+// - 1 if there was none), which a live event must exceed to be new.
 func (s *WatchServer) replayHistory(
 	ctx context.Context,
 	w *watcher,
@@ -707,7 +753,7 @@ func (s *WatchServer) replayHistory(
 		}
 
 		if len(page.Records) == 0 {
-			return lastSent, nil
+			return max(lastSent, since), nil
 		}
 
 		newLastSent, err := s.replayPage(ctx, w, page, lastSent, send)
@@ -719,7 +765,7 @@ func (s *WatchServer) replayHistory(
 		since = page.Records[len(page.Records)-1].Rev.Main
 
 		if len(page.Records) < batchSize {
-			return lastSent, nil
+			return max(lastSent, since), nil
 		}
 	}
 }

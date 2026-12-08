@@ -43,7 +43,7 @@ type (
 		Copy(ctx context.Context, in configuc.CopyInput) (*domain.Config, error)
 		Validate(ctx context.Context, in configuc.ValidateInput) (*domain.ValidationResult, error)
 		Diff(ctx context.Context, in configuc.DiffInput) (*domain.ConfigDiff, error)
-		Watch(ctx context.Context, in configuc.WatchInput) (<-chan domain.WatchEvent, func(), error)
+		Watch(ctx context.Context, in configuc.WatchInput) (configuc.WatchStream, error)
 		Lock(ctx context.Context, in configuc.LockInput) error
 		Unlock(ctx context.Context, in configuc.UnlockInput) error
 	}
@@ -409,7 +409,7 @@ func (h *ConfigHandler) WatchConfigs(
 		return v2.ToConnectError(err)
 	}
 
-	events, cancel, err := h.svc.Watch(ctx, configuc.WatchInput{
+	watch, err := h.svc.Watch(ctx, configuc.WatchInput{
 		PathPrefix: req.Msg.GetPathPrefix(),
 		Namespace:  req.Msg.GetNamespace(),
 	})
@@ -417,14 +417,20 @@ func (h *ConfigHandler) WatchConfigs(
 		return fmt.Errorf("watch configs: %w", err)
 	}
 
-	defer cancel()
+	defer watch.Close()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("watch configs: %w", ctx.Err())
-		case event, ok := <-events:
+		case event, ok := <-watch.Events:
 			if !ok {
+				// A reader that fell behind is told so rather than left with a
+				// stream that silently skipped events: it must re-list.
+				if err := watch.Err(); err != nil {
+					return v2.ToConnectError(err)
+				}
+
 				return nil
 			}
 

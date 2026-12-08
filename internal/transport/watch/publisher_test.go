@@ -42,7 +42,7 @@ func TestPublisher_NotifyCreated_DeliversEvent(t *testing.T) {
 	defer require.NoError(t, p.Shutdown(t.Context()))
 
 	ctx := context.Background()
-	events, cleanup := p.Subscribe(ctx, "", "default")
+	events, cleanup, _ := p.Subscribe(ctx, "", "default")
 	defer cleanup()
 
 	cfg := &domain.Config{
@@ -69,7 +69,7 @@ func TestPublisher_NotifyUpdated_DeliversEvent(t *testing.T) {
 	defer require.NoError(t, p.Shutdown(t.Context()))
 
 	ctx := context.Background()
-	events, cleanup := p.Subscribe(ctx, "", "default")
+	events, cleanup, _ := p.Subscribe(ctx, "", "default")
 	defer cleanup()
 
 	cfg := &domain.Config{Path: "/foo", Namespace: "default", Revision: 2}
@@ -88,7 +88,7 @@ func TestPublisher_NotifyDeleted_CarriesRevision(t *testing.T) {
 	defer require.NoError(t, p.Shutdown(t.Context()))
 
 	ctx := context.Background()
-	events, cleanup := p.Subscribe(ctx, "", "default")
+	events, cleanup, _ := p.Subscribe(ctx, "", "default")
 	defer cleanup()
 
 	p.NotifyDeleted(ctx, "/foo", "default", 7)
@@ -108,7 +108,7 @@ func TestPublisher_NamespaceFilter(t *testing.T) {
 	defer require.NoError(t, p.Shutdown(t.Context()))
 
 	ctx := context.Background()
-	events, cleanup := p.Subscribe(ctx, "", "default")
+	events, cleanup, _ := p.Subscribe(ctx, "", "default")
 	defer cleanup()
 
 	p.NotifyCreated(ctx, &domain.Config{Path: "/a", Namespace: "prod", Revision: 1})
@@ -127,7 +127,7 @@ func TestPublisher_PathPrefixFilter(t *testing.T) {
 	defer require.NoError(t, p.Shutdown(t.Context()))
 
 	ctx := context.Background()
-	events, cleanup := p.Subscribe(ctx, "/services/", "default")
+	events, cleanup, _ := p.Subscribe(ctx, "/services/", "default")
 	defer cleanup()
 
 	p.NotifyCreated(ctx, &domain.Config{Path: "/other", Namespace: "default", Revision: 1})
@@ -146,7 +146,7 @@ func TestPublisher_EmptyFilters_MatchEverything(t *testing.T) {
 	defer require.NoError(t, p.Shutdown(t.Context()))
 
 	ctx := context.Background()
-	events, cleanup := p.Subscribe(ctx, "", "")
+	events, cleanup, _ := p.Subscribe(ctx, "", "")
 	defer cleanup()
 
 	p.NotifyCreated(ctx, &domain.Config{Path: "/a", Namespace: "default", Revision: 1})
@@ -169,7 +169,7 @@ func TestPublisher_Cleanup_IsIdempotent(t *testing.T) {
 	defer require.NoError(t, p.Shutdown(t.Context()))
 
 	ctx := context.Background()
-	events, cleanup := p.Subscribe(ctx, "", "ns")
+	events, cleanup, _ := p.Subscribe(ctx, "", "ns")
 
 	cleanup()
 	cleanup() // must not panic
@@ -186,7 +186,7 @@ func TestPublisher_Cleanup_UnsubscribesFromFurtherNotifications(t *testing.T) {
 	defer require.NoError(t, p.Shutdown(t.Context()))
 
 	ctx := context.Background()
-	events, cleanup := p.Subscribe(ctx, "", "ns")
+	events, cleanup, _ := p.Subscribe(ctx, "", "ns")
 
 	cleanup()
 
@@ -206,9 +206,9 @@ func TestPublisher_MultipleSubscribers_IndependentDelivery(t *testing.T) {
 
 	ctx := context.Background()
 
-	ev1, c1 := p.Subscribe(ctx, "", "ns1")
+	ev1, c1, _ := p.Subscribe(ctx, "", "ns1")
 	defer c1()
-	ev2, c2 := p.Subscribe(ctx, "", "ns2")
+	ev2, c2, _ := p.Subscribe(ctx, "", "ns2")
 	defer c2()
 
 	p.NotifyCreated(ctx, &domain.Config{Path: "/x", Namespace: "ns1", Revision: 1})
@@ -233,7 +233,7 @@ func TestPublisher_Shutdown_ClosesAllSubscribers(t *testing.T) {
 	p := watchadapter.NewPublisher()
 
 	ctx := context.Background()
-	ev, _ := p.Subscribe(ctx, "", "ns")
+	ev, _, _ := p.Subscribe(ctx, "", "ns")
 
 	require.NoError(t, p.Shutdown(t.Context()))
 
@@ -241,17 +241,17 @@ func TestPublisher_Shutdown_ClosesAllSubscribers(t *testing.T) {
 	assert.False(t, ok, "Shutdown must close subscriber channels")
 }
 
-func TestPublisher_BufferFull_DropsWithoutBlocking(t *testing.T) {
+func TestPublisher_BufferFull_EndsSubscriberWithoutBlocking(t *testing.T) {
 	t.Parallel()
 
-	// This test confirms that a slow consumer doesn't block the publisher.
-	// We subscribe but don't read from the channel, then send more than the
-	// buffer capacity of notifications (default 100).
+	// This test confirms that a slow consumer doesn't block the publisher and
+	// is ended as lagged instead. We subscribe but don't read from the channel,
+	// then send more than the buffer capacity of notifications.
 	p := watchadapter.NewPublisher()
 	defer require.NoError(t, p.Shutdown(t.Context()))
 
 	ctx := context.Background()
-	_, cleanup := p.Subscribe(ctx, "", "ns")
+	events, cleanup, errFn := p.Subscribe(ctx, "", "ns")
 	defer cleanup()
 
 	// Fire many events — publisher must not block even with a full buffer.
@@ -267,8 +267,17 @@ func TestPublisher_BufferFull_DropsWithoutBlocking(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		t.Fatal("publisher blocked when buffer was full — events should be dropped instead")
+		t.Fatal("publisher blocked when buffer was full — the subscriber should be ended instead")
 	}
+
+	// The buffered values are still delivered, then the channel is closed.
+	received := 0
+	for range events {
+		received++
+	}
+
+	assert.Equal(t, bufferSize, received, "only the values that fit the buffer are delivered")
+	require.ErrorIs(t, errFn(), domain.ErrWatchLagged)
 }
 
 func TestPublisher_NotifyConfigLocked_DeliversLockedEvent(t *testing.T) {
@@ -278,7 +287,7 @@ func TestPublisher_NotifyConfigLocked_DeliversLockedEvent(t *testing.T) {
 	defer require.NoError(t, p.Shutdown(t.Context()))
 
 	ctx := context.Background()
-	events, cleanup := p.Subscribe(ctx, "", "prod")
+	events, cleanup, _ := p.Subscribe(ctx, "", "prod")
 	defer cleanup()
 
 	cfg := &domain.Config{Path: "/a.json", Namespace: "prod", Locked: true, Revision: 7}
@@ -302,7 +311,7 @@ func TestPublisher_NotifyNamespaceLocked_DeliveredToPathFilteredSubscribers(t *t
 
 	// Subscriber with a narrow path prefix — would normally not match namespace
 	// events (path == ""), but the publisher special-cases namespace-level events.
-	events, cleanup := p.Subscribe(ctx, "/services/", "prod")
+	events, cleanup, _ := p.Subscribe(ctx, "/services/", "prod")
 	defer cleanup()
 
 	p.NotifyNamespaceLocked(ctx, "prod")
@@ -321,7 +330,7 @@ func TestPublisher_NotifyNamespaceLocked_FiltersOtherNamespaces(t *testing.T) {
 	defer require.NoError(t, p.Shutdown(t.Context()))
 
 	ctx := context.Background()
-	events, cleanup := p.Subscribe(ctx, "", "staging")
+	events, cleanup, _ := p.Subscribe(ctx, "", "staging")
 	defer cleanup()
 
 	p.NotifyNamespaceLocked(ctx, "prod")

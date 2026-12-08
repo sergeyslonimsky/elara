@@ -282,8 +282,12 @@ func TestConfigHandler_WatchConfigs_ForwardsEventThenClosesOnChannelClose(t *tes
 	var cancelled bool
 	uc.EXPECT().
 		Watch(gomock.Any(), configuc.WatchInput{PathPrefix: "/app", Namespace: "prod"}).
-		DoAndReturn(func(_ context.Context, _ configuc.WatchInput) (<-chan domain.WatchEvent, func(), error) {
-			return ch, func() { cancelled = true }, nil
+		DoAndReturn(func(_ context.Context, _ configuc.WatchInput) (configuc.WatchStream, error) {
+			return configuc.WatchStream{
+				Events: ch,
+				Close:  func() { cancelled = true },
+				Err:    func() error { return nil },
+			}, nil
 		})
 
 	h := config.NewConfigHandler(az, uc)

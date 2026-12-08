@@ -29,7 +29,8 @@ func TestService_Watch(t *testing.T) {
 			mockFunc: func(ctx context.Context, m mocks) {
 				ch := make(chan domain.WatchEvent)
 				cancel := func() {}
-				m.watcher.EXPECT().Subscribe(ctx, "/app", "prod").Return(ch, cancel)
+				errFn := func() error { return nil }
+				m.watcher.EXPECT().Subscribe(ctx, "/app", "prod").Return(ch, cancel, errFn)
 			},
 		},
 	}
@@ -43,7 +44,7 @@ func TestService_Watch(t *testing.T) {
 			ctx := t.Context()
 			tt.mockFunc(ctx, m)
 
-			ch, cancel, err := svc.Watch(ctx, tt.input)
+			stream, err := svc.Watch(ctx, tt.input)
 
 			if tt.errIs != nil {
 				require.ErrorIs(t, err, tt.errIs)
@@ -51,8 +52,9 @@ func TestService_Watch(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.NotNil(t, ch)
-			assert.NotNil(t, cancel)
+			assert.NotNil(t, stream.Events)
+			assert.NotNil(t, stream.Close)
+			assert.NotNil(t, stream.Err)
 		})
 	}
 }

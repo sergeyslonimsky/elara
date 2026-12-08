@@ -40,7 +40,9 @@ func TestDispatcher_EventDispatchedToMatchingWebhook(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 	lister.EXPECT().List(gomock.Any()).Return([]*domain.Webhook{
@@ -101,7 +103,9 @@ func TestDispatcher_HMACHeaderPresentAndCorrect(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 	lister.EXPECT().List(gomock.Any()).Return([]*domain.Webhook{
@@ -161,7 +165,9 @@ func TestDispatcher_NonMatchingNamespaceSkipped(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 	lister.EXPECT().List(gomock.Any()).Return([]*domain.Webhook{
@@ -257,7 +263,7 @@ func TestDispatcher_EventNotDelivered(t *testing.T) {
 			pub := webhookmock.NewMockeventPublisher(ctrl)
 			pub.EXPECT().
 				Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
-				Return(chRecv, func() {})
+				Return(chRecv, func() {}, func() error { return nil })
 
 			wh := tt.webhook
 			wh.URL = srv.URL
@@ -296,7 +302,9 @@ func TestDispatcher_DeliveryHistoryRecorded(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 	lister.EXPECT().List(gomock.Any()).Return([]*domain.Webhook{
@@ -371,7 +379,9 @@ func TestDispatcher_PayloadContents(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 	lister.EXPECT().List(gomock.Any()).Return([]*domain.Webhook{
@@ -429,7 +439,9 @@ func TestDeliveryRingBuffer_Push60ReturnsLast50(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 	lister.EXPECT().List(gomock.Any()).Return([]*domain.Webhook{
@@ -498,7 +510,9 @@ func TestDispatcher_ClearHistory_RemovesHistory(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 	lister.EXPECT().List(gomock.Any()).Return([]*domain.Webhook{
@@ -541,7 +555,9 @@ func TestDispatcher_Stop_ExitsStartLoop(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 
@@ -575,7 +591,9 @@ func TestDispatcher_DispatchListError_NoDelivery(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 	lister.EXPECT().List(gomock.Any()).Return(nil, errors.New("db error")).AnyTimes()
@@ -647,7 +665,7 @@ func TestDispatcher_RetryOnFailure_EventuallySucceeds(t *testing.T) {
 			pub := webhookmock.NewMockeventPublisher(ctrl)
 			pub.EXPECT().
 				Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
-				Return(chRecv, func() {})
+				Return(chRecv, func() {}, func() error { return nil })
 
 			webhookID := "wh-retry-" + tt.name
 			lister := webhookmock.NewMockwebhookLister(ctrl)
@@ -723,7 +741,9 @@ func TestDispatcher_BuildPayload_ContentHashPresent(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 	lister.EXPECT().List(gomock.Any()).Return([]*domain.Webhook{
@@ -779,7 +799,9 @@ func TestDispatcher_SendRequest_NetworkError_RecordsFailure(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	webhookID := "wh-net-err"
 	lister := webhookmock.NewMockwebhookLister(ctrl)
@@ -834,7 +856,9 @@ func TestDispatcher_ConcurrentDeliveries_SemaphoreNotExceeded(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 	lister.EXPECT().List(gomock.Any()).Return([]*domain.Webhook{
@@ -881,7 +905,7 @@ func TestDispatcher_Run_RecoversFromPanic(t *testing.T) {
 	pub := webhookmock.NewMockeventPublisher(ctrl)
 	pub.EXPECT().
 		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(context.Context, string, string) (<-chan domain.WatchEvent, func()) {
+		DoAndReturn(func(context.Context, string, string) (<-chan domain.WatchEvent, func(), func() error) {
 			panic("boom")
 		})
 
@@ -925,7 +949,9 @@ func TestDispatcher_Shutdown_TimesOutWithInflightDelivery(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 	lister.EXPECT().List(gomock.Any()).Return([]*domain.Webhook{
@@ -1002,7 +1028,9 @@ func TestDispatcher_DeletedEventPayload(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	lister := webhookmock.NewMockwebhookLister(ctrl)
 	lister.EXPECT().List(gomock.Any()).Return([]*domain.Webhook{
@@ -1052,7 +1080,9 @@ func TestDispatcher_SendRequest_InvalidURL_RecordsFailure(t *testing.T) {
 	ch := make(chan domain.WatchEvent, 10)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	webhookID := "wh-invalid-url"
 	lister := webhookmock.NewMockwebhookLister(ctrl)
@@ -1114,7 +1144,9 @@ func TestDispatcher_GetOrCreateBuffer_ConcurrentInitRace(t *testing.T) {
 	ch := make(chan domain.WatchEvent, numEvents)
 	var chRecv <-chan domain.WatchEvent = ch
 	pub := webhookmock.NewMockeventPublisher(ctrl)
-	pub.EXPECT().Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).Return(chRecv, func() {})
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
 
 	webhookID := "wh-race"
 	lister := webhookmock.NewMockwebhookLister(ctrl)

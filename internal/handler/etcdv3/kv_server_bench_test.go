@@ -393,6 +393,6 @@ func (benchWatcher) NotifyConfigUnlocked(context.Context, *domain.Config) {}
 func (benchWatcher) Subscribe(
 	context.Context,
 	string, string,
-) (<-chan domain.WatchEvent, func()) {
-	return nil, func() {}
+) (<-chan domain.WatchEvent, func(), func() error) {
+	return nil, func() {}, func() error { return nil }
 }

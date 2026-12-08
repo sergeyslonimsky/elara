@@ -81,12 +81,13 @@ func (m *MockeventPublisher) EXPECT() *MockeventPublisherMockRecorder {
 }
 
 // Subscribe mocks base method.
-func (m *MockeventPublisher) Subscribe(ctx context.Context, pathPrefix, namespace string) (<-chan domain.WatchEvent, func()) {
+func (m *MockeventPublisher) Subscribe(ctx context.Context, pathPrefix, namespace string) (<-chan domain.WatchEvent, func(), func() error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Subscribe", ctx, pathPrefix, namespace)
 	ret0, _ := ret[0].(<-chan domain.WatchEvent)
 	ret1, _ := ret[1].(func())
-	return ret0, ret1
+	ret2, _ := ret[2].(func() error)
+	return ret0, ret1, ret2
 }
 
 // Subscribe indicates an expected call of Subscribe.

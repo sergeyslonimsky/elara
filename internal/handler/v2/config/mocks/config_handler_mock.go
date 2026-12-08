@@ -301,13 +301,12 @@ func (mr *MockconfigUsecaseMockRecorder) Validate(ctx, in any) *gomock.Call {
 }
 
 // Watch mocks base method.
-func (m *MockconfigUsecase) Watch(ctx context.Context, in config.WatchInput) (<-chan domain.WatchEvent, func(), error) {
+func (m *MockconfigUsecase) Watch(ctx context.Context, in config.WatchInput) (config.WatchStream, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Watch", ctx, in)
-	ret0, _ := ret[0].(<-chan domain.WatchEvent)
-	ret1, _ := ret[1].(func())
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
+	ret0, _ := ret[0].(config.WatchStream)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // Watch indicates an expected call of Watch.

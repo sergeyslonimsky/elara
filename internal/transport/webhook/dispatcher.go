@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/big"
@@ -37,7 +38,9 @@ type webhookLister interface {
 }
 
 type eventPublisher interface {
-	Subscribe(ctx context.Context, pathPrefix, namespace string) (<-chan domain.WatchEvent, func())
+	// Subscribe's err reports, once the channel is closed, whether it was
+	// closed because the subscriber fell behind (domain.ErrWatchLagged).
+	Subscribe(ctx context.Context, pathPrefix, namespace string) (<-chan domain.WatchEvent, func(), func() error)
 }
 
 type webhookPayload struct {
@@ -104,26 +107,11 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 		}
 	}()
 
-	events, cleanup := d.publisher.Subscribe(innerCtx, "", "")
-	defer cleanup()
-
-	for {
-		select {
-		case event, ok := <-events:
-			if !ok {
-				return nil
-			}
-
-			d.inflight.Add(1)
-
-			go func(ev domain.WatchEvent) {
-				defer d.inflight.Done()
-				d.dispatch(innerCtx, ev)
-			}(event)
-		case <-innerCtx.Done():
-			return nil
-		}
+	for d.consume(innerCtx) {
+		d.recordGap(innerCtx)
 	}
+
+	return nil
 }
 
 // Shutdown signals Run to stop and waits for inflight deliveries to drain
@@ -168,6 +156,58 @@ func (d *Dispatcher) ClearHistory(webhookID string) {
 	defer d.historyMu.Unlock()
 
 	delete(d.history, webhookID)
+}
+
+// consume dispatches events from one subscription until it ends. Reports true
+// if it ended because the dispatcher fell behind and missed events, in which
+// case Run subscribes again.
+func (d *Dispatcher) consume(ctx context.Context) bool {
+	events, cleanup, subErr := d.publisher.Subscribe(ctx, "", "")
+	defer cleanup()
+
+	for {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				return errors.Is(subErr(), domain.ErrWatchLagged)
+			}
+
+			d.inflight.Add(1)
+
+			go func(ev domain.WatchEvent) {
+				defer d.inflight.Done()
+				d.dispatch(ctx, ev)
+			}(event)
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+// recordGap notes in every webhook's delivery history that events were missed
+// and never delivered: the dispatcher fell behind the event stream, and the
+// events it skipped cannot be recovered from it. The publisher counts these
+// too; the history is what shows an operator which hooks are affected.
+func (d *Dispatcher) recordGap(ctx context.Context) {
+	slog.ErrorContext(ctx, "webhook dispatcher fell behind; events were not delivered")
+
+	webhooks, err := d.repo.List(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "webhook dispatcher: list webhooks to record a gap", "error", err)
+
+		return
+	}
+
+	gap := domain.DeliveryAttempt{
+		Error:     "events missed: the dispatcher fell behind and did not deliver them",
+		Timestamp: time.Now(),
+	}
+
+	for _, wh := range webhooks {
+		if wh.Enabled {
+			d.getOrCreateBuffer(wh.ID).Push(gap)
+		}
+	}
 }
 
 func (d *Dispatcher) dispatch(ctx context.Context, event domain.WatchEvent) {

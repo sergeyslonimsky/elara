@@ -24,7 +24,7 @@ func ToConnectError(err error) *connect.Error {
 		return connect.NewError(connect.CodePermissionDenied, err)
 	case errors.Is(err, domain.ErrIdentityTaken):
 		return connect.NewError(connect.CodeAlreadyExists, err)
-	case errors.Is(err, domain.ErrVersionConflict):
+	case errors.Is(err, domain.ErrVersionConflict), errors.Is(err, domain.ErrWatchLagged):
 		return connect.NewError(connect.CodeAborted, err)
 	case errors.Is(err, domain.ErrLocked):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
