@@ -32,7 +32,9 @@ func (s *Session) IsActive() bool {
 }
 
 func (s *Session) IsExpired(now time.Time) bool {
-	return now.After(s.ExpiresAt)
+	// ExpiresAt is the first instant the session is no longer valid, the same
+	// boundary PAT.IsExpired uses.
+	return !now.Before(s.ExpiresAt)
 }
 
 func (s *Session) EnsureActive(now time.Time) error {
