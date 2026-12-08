@@ -1270,6 +1270,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#watch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Watch
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#demo-mode" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1876,6 +1887,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#watch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Watch
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#demo-mode" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2214,6 +2236,25 @@ reads and watches below it fail with <code>ErrCompacted</code>.</p>
 <td><code>history.prune.batch</code></td>
 <td><code>1000</code></td>
 <td>Changes discarded per write transaction, so pruning a large backlog never holds the single database writer for long. Values <code>&lt;= 0</code> fall back to the default.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="watch">Watch</h2>
+<table>
+<thead>
+<tr>
+<th>Env Var</th>
+<th>Config Key</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>WATCH_PROGRESSNOTIFY_INTERVAL</code></td>
+<td><code>watch.progressNotify.interval</code></td>
+<td><code>10m</code></td>
+<td>How often a watch created with <code>progress_notify</code> is sent the current revision when no event reached it during the last interval — etcd's <code>--experimental-watch-progress-notify-interval</code>, same default. Values <code>&lt;= 0</code> fall back to the default.</td>
 </tr>
 </tbody>
 </table>
