@@ -60,7 +60,7 @@ func TestService_Namespaces(t *testing.T) {
 					List(gomock.Any(), domain.NamespaceFilter{
 						Names:  map[string]struct{}{"dev": {}, "prod": {}},
 						Search: "",
-					}, domain.NamespaceListParams{}).
+					}, domain.PageParams{}).
 					Return([]*domain.Namespace{{Name: "dev"}, {Name: "prod"}}, 2, nil)
 
 				return filter.New(perms, ns, nil, nil)
@@ -90,7 +90,7 @@ func TestService_Namespaces(t *testing.T) {
 
 				ns := filtermock.NewMocknamespaceLister(ctrl)
 				ns.EXPECT().
-					List(gomock.Any(), domain.NamespaceFilter{Wildcard: true, Search: "p"}, domain.NamespaceListParams{}).
+					List(gomock.Any(), domain.NamespaceFilter{Wildcard: true, Search: "p"}, domain.PageParams{}).
 					Return([]*domain.Namespace{{Name: "prod"}, {Name: "play"}}, 2, nil)
 
 				return filter.New(perms, ns, nil, nil)
@@ -144,7 +144,7 @@ func TestService_Namespaces(t *testing.T) {
 
 				ns := filtermock.NewMocknamespaceLister(ctrl)
 				ns.EXPECT().
-					List(gomock.Any(), domain.NamespaceFilter{Wildcard: true}, domain.NamespaceListParams{}).
+					List(gomock.Any(), domain.NamespaceFilter{Wildcard: true}, domain.PageParams{}).
 					Return([]*domain.Namespace{{Name: "dev"}}, 1, nil)
 
 				return filter.New(perms, ns, nil, nil)

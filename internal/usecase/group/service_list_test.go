@@ -18,7 +18,7 @@ func TestService_List(t *testing.T) {
 	tests := []struct {
 		name    string
 		setup   func(t *testing.T, st testStack) (domain.AuthInfo, group.ListParams)
-		assert  func(t *testing.T, got *group.ListResult)
+		assert  func(t *testing.T, got *domain.Page[*domain.Group])
 		wantErr string
 	}{
 		{
@@ -35,13 +35,13 @@ func TestService_List(t *testing.T) {
 
 				return adminAuth(), group.ListParams{}
 			},
-			assert: func(t *testing.T, got *group.ListResult) {
+			assert: func(t *testing.T, got *domain.Page[*domain.Group]) {
 				t.Helper()
 
 				assert.Equal(t, 3, got.Total)
-				require.Len(t, got.Groups, 3)
+				require.Len(t, got.Items, 3)
 				assert.Equal(t, []string{"alpha", "beta", "gamma"}, []string{
-					got.Groups[0].Name, got.Groups[1].Name, got.Groups[2].Name,
+					got.Items[0].Name, got.Items[1].Name, got.Items[2].Name,
 				})
 			},
 		},
@@ -74,12 +74,12 @@ func TestService_List(t *testing.T) {
 
 				return domain.AuthInfo{UserID: delegatedID, Email: "delegated@example.com"}, group.ListParams{}
 			},
-			assert: func(t *testing.T, got *group.ListResult) {
+			assert: func(t *testing.T, got *domain.Page[*domain.Group]) {
 				t.Helper()
 
 				assert.Equal(t, 1, got.Total)
-				require.Len(t, got.Groups, 1)
-				assert.Equal(t, "dev", got.Groups[0].Name)
+				require.Len(t, got.Items, 1)
+				assert.Equal(t, "dev", got.Items[0].Name)
 			},
 		},
 		{
@@ -94,11 +94,11 @@ func TestService_List(t *testing.T) {
 
 				return domain.AuthInfo{Email: "nobody@example.com"}, group.ListParams{}
 			},
-			assert: func(t *testing.T, got *group.ListResult) {
+			assert: func(t *testing.T, got *domain.Page[*domain.Group]) {
 				t.Helper()
 
 				assert.Equal(t, 0, got.Total)
-				assert.Empty(t, got.Groups)
+				assert.Empty(t, got.Items)
 				assert.Equal(t, 20, got.Limit)
 			},
 		},
@@ -111,7 +111,7 @@ func TestService_List(t *testing.T) {
 
 				return adminAuth(), group.ListParams{Limit: 0}
 			},
-			assert: func(t *testing.T, got *group.ListResult) {
+			assert: func(t *testing.T, got *domain.Page[*domain.Group]) {
 				t.Helper()
 
 				assert.Equal(t, 20, got.Limit)
@@ -131,17 +131,17 @@ func TestService_List(t *testing.T) {
 
 				return adminAuth(), group.ListParams{Limit: 2, Offset: 2}
 			},
-			assert: func(t *testing.T, got *group.ListResult) {
+			assert: func(t *testing.T, got *domain.Page[*domain.Group]) {
 				t.Helper()
 
 				assert.Equal(t, 6, got.Total)
 				assert.Equal(t, 2, got.Limit)
 				assert.Equal(t, 2, got.Offset)
-				require.Len(t, got.Groups, 2)
+				require.Len(t, got.Items, 2)
 				assert.Equal(
 					t,
 					[]string{"c", "d"},
-					[]string{got.Groups[0].Name, got.Groups[1].Name},
+					[]string{got.Items[0].Name, got.Items[1].Name},
 				)
 			},
 		},

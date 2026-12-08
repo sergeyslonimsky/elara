@@ -30,13 +30,6 @@ type TokenFilter struct {
 	QueryParams     []string
 }
 
-// TokenListParams carries pagination and sort options for token list queries.
-type TokenListParams struct {
-	Limit  int
-	Offset int
-	Sort   SortParams
-}
-
 // Token is a service credential issued by a user for use by external etcd clients.
 //
 // Name is the prefix the issuer chose; Username is Name plus a

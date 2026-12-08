@@ -24,7 +24,7 @@ type (
 		List(
 			ctx context.Context,
 			filter domain.UserFilter,
-			params domain.UserListParams,
+			params domain.PageParams,
 		) ([]*domain.User, int, error)
 		Delete(ctx context.Context, id uuid.UUID) error
 		SetPassword(ctx context.Context, userID uuid.UUID, hash string, changeRequired bool) error

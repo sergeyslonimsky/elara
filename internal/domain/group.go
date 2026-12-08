@@ -21,13 +21,6 @@ type GroupFilter struct {
 	Search   string
 }
 
-// GroupListParams carries pagination and sort options for group list queries.
-type GroupListParams struct {
-	Limit  int
-	Offset int
-	Sort   SortParams
-}
-
 // Group is the bbolt-persisted entity. Members and permissions live in
 // Casbin (g-rules / p-rules); the service layer composes them with this
 // entity at the response boundary and they never round-trip through bbolt.

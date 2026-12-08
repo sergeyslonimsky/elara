@@ -233,7 +233,7 @@ func TestRepository_List(t *testing.T) {
 		name      string
 		seedNames []string
 		filter    domain.GroupFilter
-		params    domain.GroupListParams
+		params    domain.PageParams
 		wantNames []string
 		wantTotal int
 	}{
@@ -276,7 +276,7 @@ func TestRepository_List(t *testing.T) {
 			name:      "pagination offset+limit slices, total preserved",
 			seedNames: []string{"a", "b", "c", "d", "e"},
 			filter:    domain.GroupFilter{Wildcard: true},
-			params:    domain.GroupListParams{Offset: 2, Limit: 2},
+			params:    domain.PageParams{Offset: 2, Limit: 2},
 			wantNames: []string{"c", "d"},
 			wantTotal: 5,
 		},
@@ -284,7 +284,7 @@ func TestRepository_List(t *testing.T) {
 			name:      "offset beyond length returns empty slice but full total",
 			seedNames: []string{"a", "b"},
 			filter:    domain.GroupFilter{Wildcard: true},
-			params:    domain.GroupListParams{Offset: 99, Limit: 10},
+			params:    domain.PageParams{Offset: 99, Limit: 10},
 			wantNames: []string{},
 			wantTotal: 2,
 		},
@@ -306,7 +306,7 @@ func TestRepository_List(t *testing.T) {
 			name:      "sort by name desc",
 			seedNames: []string{"a", "b", "c"},
 			filter:    domain.GroupFilter{Wildcard: true},
-			params:    domain.GroupListParams{Sort: domain.SortParams{Field: "name", Desc: true}},
+			params:    domain.PageParams{Sort: domain.SortParams{Field: "name", Desc: true}},
 			wantNames: []string{"c", "b", "a"},
 			wantTotal: 3,
 		},

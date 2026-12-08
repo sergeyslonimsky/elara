@@ -10,27 +10,19 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 )
 
-const defaultSearchLimit = 20
-
-func (s *Service) Search(ctx context.Context, params SearchParams) (*SearchResult, error) {
+func (s *Service) Search(ctx context.Context, params SearchParams) (*domain.Page[*domain.ConfigSummary], error) {
 	info, err := authctx.AuthInfoFromContext(ctx)
 	if err != nil {
 		return nil, domain.ErrUnauthorized
 	}
 
-	limit := params.Limit
-	if limit <= 0 {
-		limit = defaultSearchLimit
-	}
+	page := params.WithDefaults()
 
 	scope := s.pdp.EffectiveNamespaces(info.UserID, domain.ActionRead)
 	if scope.IsEmpty() {
-		return &SearchResult{
-			Results: nil,
-			Total:   0,
-			Limit:   limit,
-			Offset:  params.Offset,
-		}, nil
+		empty := domain.EmptyPage[*domain.ConfigSummary](page)
+
+		return &empty, nil
 	}
 
 	// Fetch all matching results (bbolt is fast for this).
@@ -54,17 +46,11 @@ func (s *Service) Search(ctx context.Context, params SearchParams) (*SearchResul
 	// Sort.
 	sortSummaries(results, params.Sort)
 
-	total := len(results)
-	offset := params.Offset
-
-	// Paginate.
-	paginated := sliceutil.Paginate(results, offset, limit)
-
-	return &SearchResult{
-		Results: paginated,
-		Total:   total,
-		Limit:   limit,
-		Offset:  offset,
+	return &domain.Page[*domain.ConfigSummary]{
+		Items:  sliceutil.Paginate(results, page.Offset, page.Limit),
+		Total:  len(results),
+		Limit:  page.Limit,
+		Offset: page.Offset,
 	}, nil
 }
 

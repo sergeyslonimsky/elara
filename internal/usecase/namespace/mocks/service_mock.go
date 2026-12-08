@@ -166,7 +166,7 @@ func (mr *MockstoreMockRecorder) Get(ctx, name any) *gomock.Call {
 }
 
 // List mocks base method.
-func (m *Mockstore) List(ctx context.Context, filter domain.NamespaceFilter, params domain.NamespaceListParams) ([]*domain.Namespace, int, error) {
+func (m *Mockstore) List(ctx context.Context, filter domain.NamespaceFilter, params domain.PageParams) ([]*domain.Namespace, int, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx, filter, params)
 	ret0, _ := ret[0].([]*domain.Namespace)

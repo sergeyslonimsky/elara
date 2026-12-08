@@ -87,7 +87,7 @@ func (mr *MockUserReaderMockRecorder) GetByIdentity(ctx, provider, subject any) 
 }
 
 // List mocks base method.
-func (m *MockUserReader) List(ctx context.Context, filter domain.UserFilter, params domain.UserListParams) ([]*domain.User, int, error) {
+func (m *MockUserReader) List(ctx context.Context, filter domain.UserFilter, params domain.PageParams) ([]*domain.User, int, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx, filter, params)
 	ret0, _ := ret[0].([]*domain.User)

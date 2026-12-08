@@ -9,7 +9,6 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	v2 "github.com/sergeyslonimsky/elara/internal/handler/v2"
 	"github.com/sergeyslonimsky/elara/internal/handler/v2/permission"
-	commonv1 "github.com/sergeyslonimsky/elara/internal/proto/elara/common/v1"
 	v1 "github.com/sergeyslonimsky/elara/internal/proto/elara/group/v1"
 	groupuc "github.com/sergeyslonimsky/elara/internal/usecase/group"
 )
@@ -53,7 +52,7 @@ type (
 			ctx context.Context,
 			user domain.AuthInfo,
 			params groupuc.ListParams,
-		) (*groupuc.ListResult, error)
+		) (*domain.Page[*domain.Group], error)
 	}
 )
 
@@ -263,36 +262,26 @@ func (h *Handler) ListGroups(
 		return nil, v2.ToConnectError(err)
 	}
 
-	limit, err := v2.NormalizeLimit(req.Msg.GetPagination().GetLimit())
-	if err != nil {
-		return nil, err
-	}
-
-	offset, err := v2.NormalizeOffset(req.Msg.GetPagination().GetOffset())
+	page, err := v2.PageParams(req.Msg.GetPagination(), domain.SortParams{})
 	if err != nil {
 		return nil, err
 	}
 
 	result, err := h.uc.List(ctx, user, groupuc.ListParams{
-		Limit:  limit,
-		Offset: offset,
-		Query:  req.Msg.GetSearch(),
+		PageParams: page,
+		Query:      req.Msg.GetSearch(),
 	})
 	if err != nil {
 		return nil, v2.ToConnectError(err)
 	}
 
-	protos := make([]*v1.Group, 0, len(result.Groups))
-	for _, g := range result.Groups {
+	protos := make([]*v1.Group, 0, len(result.Items))
+	for _, g := range result.Items {
 		protos = append(protos, domainGroupToProto(g))
 	}
 
 	return connect.NewResponse(&v1.ListGroupsResponse{
-		Groups: protos,
-		Pagination: &commonv1.PaginationResponse{
-			Total:  int32(result.Total),
-			Limit:  int32(result.Limit),
-			Offset: int32(result.Offset),
-		},
+		Groups:     protos,
+		Pagination: v2.PageResponse(*result),
 	}), nil
 }

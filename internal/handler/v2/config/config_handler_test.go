@@ -263,8 +263,8 @@ func TestConfigHandler_ListConfigs(t *testing.T) {
 		Return(nil)
 	uc.EXPECT().
 		List(gomock.Any(), gomock.Any()).
-		Return(&configuc.ListResult{
-			Entries: []*configuc.DirectoryEntry{
+		Return(&domain.Page[*configuc.DirectoryEntry]{
+			Items: []*configuc.DirectoryEntry{
 				{Name: "a.json", FullPath: "/a.json", IsFile: true, Format: domain.FormatJSON},
 			},
 			Total: 1,
@@ -335,9 +335,9 @@ func TestConfigHandler_SearchConfigs(t *testing.T) {
 	h, _, uc := setupHandler(t)
 	uc.EXPECT().
 		Search(gomock.Any(), gomock.Any()).
-		Return(&configuc.SearchResult{
-			Results: []*domain.ConfigSummary{{Path: "/app/1.json", Namespace: "prod"}},
-			Total:   1,
+		Return(&domain.Page[*domain.ConfigSummary]{
+			Items: []*domain.ConfigSummary{{Path: "/app/1.json", Namespace: "prod"}},
+			Total: 1,
 		}, nil)
 
 	resp, err := h.SearchConfigs(

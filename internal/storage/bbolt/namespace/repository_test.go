@@ -298,35 +298,35 @@ func TestRepository_List(t *testing.T) {
 	tests := []struct {
 		name     string
 		filter   domain.NamespaceFilter
-		params   domain.NamespaceListParams
+		params   domain.PageParams
 		wantLen  int
 		wantHead string
 	}{
 		{
 			name:     "wildcard returns all sorted by name",
 			filter:   domain.NamespaceFilter{Wildcard: true},
-			params:   domain.NamespaceListParams{},
+			params:   domain.PageParams{},
 			wantLen:  3,
 			wantHead: "alpha",
 		},
 		{
 			name:     "scoped by names",
 			filter:   domain.NamespaceFilter{Names: map[string]struct{}{"alpha": {}, "gamma": {}}},
-			params:   domain.NamespaceListParams{},
+			params:   domain.PageParams{},
 			wantLen:  2,
 			wantHead: "alpha",
 		},
 		{
 			name:     "search filters",
 			filter:   domain.NamespaceFilter{Wildcard: true, Search: "be"},
-			params:   domain.NamespaceListParams{},
+			params:   domain.PageParams{},
 			wantLen:  1,
 			wantHead: "beta",
 		},
 		{
 			name:     "limit caps result",
 			filter:   domain.NamespaceFilter{Wildcard: true},
-			params:   domain.NamespaceListParams{Sort: domain.SortParams{}, Offset: 0, Limit: 2},
+			params:   domain.PageParams{Sort: domain.SortParams{}, Offset: 0, Limit: 2},
 			wantLen:  2,
 			wantHead: "alpha",
 		},

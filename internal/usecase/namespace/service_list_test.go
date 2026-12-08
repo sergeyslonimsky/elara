@@ -30,7 +30,7 @@ func TestService_List(t *testing.T) {
 		mockFunc func(ctx context.Context, mock mocks) context.Context
 		errIs    error
 		wantErr  string
-		want     *namespace.ListResult
+		want     *domain.Page[*domain.Namespace]
 		wantWant map[string]bool // ns name -> CanWrite expectation
 	}{
 		{
@@ -60,7 +60,7 @@ func TestService_List(t *testing.T) {
 					Wildcard: true,
 					Search:   "",
 				}
-				expectedParams := domain.NamespaceListParams{Limit: 10, Offset: 0}
+				expectedParams := domain.PageParams{Limit: 10, Offset: 0}
 
 				m.store.EXPECT().
 					List(ctx, expectedFilter, expectedParams).
@@ -78,7 +78,7 @@ func TestService_List(t *testing.T) {
 
 				return ctx
 			},
-			want: &namespace.ListResult{
+			want: &domain.Page[*domain.Namespace]{
 				Total:  2,
 				Limit:  10,
 				Offset: 0,
@@ -105,7 +105,7 @@ func TestService_List(t *testing.T) {
 					Wildcard: false,
 					Search:   "",
 				}
-				expectedParams := domain.NamespaceListParams{Limit: 5, Offset: 0}
+				expectedParams := domain.PageParams{Limit: 5, Offset: 0}
 
 				mock.store.EXPECT().
 					List(ctx, expectedFilter, expectedParams).
@@ -123,7 +123,7 @@ func TestService_List(t *testing.T) {
 
 				return ctx
 			},
-			want: &namespace.ListResult{
+			want: &domain.Page[*domain.Namespace]{
 				Total:  2,
 				Limit:  5,
 				Offset: 0,
@@ -148,12 +148,8 @@ func TestService_List(t *testing.T) {
 
 				return ctx
 			},
-			want: &namespace.ListResult{
-				Namespaces: []*domain.Namespace{},
-				Total:      0,
-				Limit:      10,
-				Offset:     0,
-			},
+			want: &domain.Page[*domain.Namespace]{Items: []*domain.Namespace{}, Total: 0, Limit: 10, Offset: 0},
+
 			wantWant: map[string]bool{},
 		},
 		{
@@ -176,7 +172,7 @@ func TestService_List(t *testing.T) {
 					Wildcard: true,
 					Search:   "prod",
 				}
-				expectedParams := domain.NamespaceListParams{Limit: 10, Offset: 0}
+				expectedParams := domain.PageParams{Limit: 10, Offset: 0}
 
 				m.store.EXPECT().
 					List(ctx, expectedFilter, expectedParams).
@@ -189,7 +185,7 @@ func TestService_List(t *testing.T) {
 
 				return ctx
 			},
-			want: &namespace.ListResult{
+			want: &domain.Page[*domain.Namespace]{
 				Total:  1,
 				Limit:  10,
 				Offset: 0,
@@ -215,7 +211,7 @@ func TestService_List(t *testing.T) {
 					Wildcard: true,
 					Search:   "",
 				}
-				expectedParams := domain.NamespaceListParams{Limit: 5, Offset: 10}
+				expectedParams := domain.PageParams{Limit: 5, Offset: 10}
 
 				mock.store.EXPECT().
 					List(ctx, expectedFilter, expectedParams).
@@ -223,12 +219,8 @@ func TestService_List(t *testing.T) {
 
 				return ctx
 			},
-			want: &namespace.ListResult{
-				Namespaces: []*domain.Namespace{},
-				Total:      42,
-				Limit:      5,
-				Offset:     10,
-			},
+			want: &domain.Page[*domain.Namespace]{Items: []*domain.Namespace{}, Total: 42, Limit: 5, Offset: 10},
+
 			wantWant: map[string]bool{},
 		},
 		{
@@ -251,7 +243,7 @@ func TestService_List(t *testing.T) {
 					Search:   "",
 				}
 				// defaultListLimit = 20 (private constant; locked in by test).
-				expectedParams := domain.NamespaceListParams{Limit: 20, Offset: 0}
+				expectedParams := domain.PageParams{Limit: 20, Offset: 0}
 
 				m.store.EXPECT().
 					List(ctx, expectedFilter, expectedParams).
@@ -259,12 +251,8 @@ func TestService_List(t *testing.T) {
 
 				return ctx
 			},
-			want: &namespace.ListResult{
-				Namespaces: []*domain.Namespace{},
-				Total:      0,
-				Limit:      20,
-				Offset:     0,
-			},
+			want: &domain.Page[*domain.Namespace]{Items: []*domain.Namespace{}, Total: 0, Limit: 20, Offset: 0},
+
 			wantWant: map[string]bool{},
 		},
 		{
@@ -342,8 +330,8 @@ func TestService_List(t *testing.T) {
 			assert.Equal(t, tt.want.Limit, got.Limit, "Limit mismatch")
 			assert.Equal(t, tt.want.Offset, got.Offset, "Offset mismatch")
 
-			assert.Len(t, got.Namespaces, len(tt.wantWant))
-			for _, ns := range got.Namespaces {
+			assert.Len(t, got.Items, len(tt.wantWant))
+			for _, ns := range got.Items {
 				wantWrite, ok := tt.wantWant[ns.Name]
 				require.Truef(t, ok, "unexpected namespace %q in result", ns.Name)
 				assert.Truef(t, ns.CanRead, "CanRead must be true for %q", ns.Name)

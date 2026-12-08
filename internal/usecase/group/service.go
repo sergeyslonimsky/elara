@@ -20,7 +20,7 @@ type GroupReader interface {
 	List(
 		ctx context.Context,
 		filter domain.GroupFilter,
-		params domain.GroupListParams,
+		params domain.PageParams,
 	) ([]*domain.Group, int, error)
 }
 
@@ -53,8 +53,6 @@ const (
 	errGetGroup    = "get group: %w"
 	errUpdateGroup = "update group: %w"
 )
-
-const defaultListLimit = 20
 
 // loadMutableGroup fetches a group within the given context (potentially carrying
 // a transaction) and rejects system groups via EnsureMutable.

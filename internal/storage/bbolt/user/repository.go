@@ -28,6 +28,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
+	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
@@ -376,7 +377,7 @@ func (r *Repository) Delete(ctx context.Context, id uuid.UUID) error {
 func (r *Repository) List(
 	ctx context.Context,
 	filter domain.UserFilter,
-	params domain.UserListParams,
+	params domain.PageParams,
 ) ([]*domain.User, int, error) {
 	matches, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.User, error) {
 		bucket := r.dbm.GetQuerier(ctx).Bucket(bucketName)
@@ -415,7 +416,7 @@ func (r *Repository) List(
 
 	sortUsers(matches, params.Sort)
 	total := len(matches)
-	paginated := paginateUsers(matches, params.Offset, params.Limit)
+	paginated := sliceutil.Paginate(matches, params.Offset, params.Limit)
 
 	return paginated, total, nil
 }
@@ -424,7 +425,7 @@ func (r *Repository) List(
 // callers that genuinely need the global view; new code that filters by
 // caller permissions MUST use List.
 func (r *Repository) ListAll(ctx context.Context) ([]*domain.User, error) {
-	users, _, err := r.List(ctx, domain.UserFilter{AnyUser: true}, domain.UserListParams{})
+	users, _, err := r.List(ctx, domain.UserFilter{AnyUser: true}, domain.PageParams{})
 	if err != nil {
 		return nil, err
 	}
@@ -580,21 +581,4 @@ func sortUsers(users []*domain.User, params domain.SortParams) {
 
 		return less
 	})
-}
-
-func paginateUsers(users []*domain.User, offset, limit int) []*domain.User {
-	if offset < 0 {
-		offset = 0
-	}
-
-	if offset >= len(users) {
-		return []*domain.User{}
-	}
-
-	end := len(users)
-	if limit > 0 && offset+limit < end {
-		end = offset + limit
-	}
-
-	return users[offset:end]
 }

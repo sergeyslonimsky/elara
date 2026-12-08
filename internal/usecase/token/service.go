@@ -44,7 +44,7 @@ type (
 		List(
 			ctx context.Context,
 			filter domain.TokenFilter,
-			params domain.TokenListParams,
+			params domain.PageParams,
 		) ([]*domain.Token, int, error)
 		Delete(ctx context.Context, id string) error
 		GetByID(ctx context.Context, id string) (*domain.Token, error)

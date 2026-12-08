@@ -24,6 +24,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
+	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
@@ -114,7 +115,7 @@ func (r *Repository) Delete(ctx context.Context, name string) error {
 func (r *Repository) List(
 	ctx context.Context,
 	filter domain.NamespaceFilter,
-	params domain.NamespaceListParams,
+	params domain.PageParams,
 ) ([]*domain.Namespace, int, error) {
 	matches, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.Namespace, error) {
 		bucket := r.dbm.GetQuerier(ctx).Bucket(bucketName)
@@ -165,7 +166,7 @@ func (r *Repository) List(
 
 	sortNamespaces(matches, params.Sort)
 	total := len(matches)
-	paginated := paginate(matches, params.Offset, params.Limit)
+	paginated := sliceutil.Paginate(matches, params.Offset, params.Limit)
 
 	return paginated, total, nil
 }
@@ -178,7 +179,7 @@ func (r *Repository) ListAll(ctx context.Context) ([]*domain.Namespace, error) {
 	out, _, err := r.List(
 		ctx,
 		domain.NamespaceFilter{Wildcard: true},
-		domain.NamespaceListParams{},
+		domain.PageParams{},
 	)
 	if err != nil {
 		return nil, err
@@ -338,21 +339,4 @@ func sortNamespaces(out []*domain.Namespace, params domain.SortParams) {
 
 		return less
 	})
-}
-
-func paginate(out []*domain.Namespace, offset, limit int) []*domain.Namespace {
-	if offset < 0 {
-		offset = 0
-	}
-
-	if offset >= len(out) {
-		return []*domain.Namespace{}
-	}
-
-	end := len(out)
-	if limit > 0 && offset+limit < end {
-		end = offset + limit
-	}
-
-	return out[offset:end]
 }

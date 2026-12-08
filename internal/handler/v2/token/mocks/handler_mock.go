@@ -112,10 +112,10 @@ func (mr *MockusecaseMockRecorder) Get(ctx, user, id any) *gomock.Call {
 }
 
 // List mocks base method.
-func (m *Mockusecase) List(ctx context.Context, user domain.AuthInfo, params token.ListParams) (*token.ListResult, error) {
+func (m *Mockusecase) List(ctx context.Context, user domain.AuthInfo, params token.ListParams) (*domain.Page[*domain.Token], error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx, user, params)
-	ret0, _ := ret[0].(*token.ListResult)
+	ret0, _ := ret[0].(*domain.Page[*domain.Token])
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

@@ -9,7 +9,6 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	v2 "github.com/sergeyslonimsky/elara/internal/handler/v2"
-	commonv1 "github.com/sergeyslonimsky/elara/internal/proto/elara/common/v1"
 	configv2 "github.com/sergeyslonimsky/elara/internal/proto/elara/config/v1"
 	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
 )
@@ -33,13 +32,13 @@ type (
 		Get(ctx context.Context, in configuc.GetInput) (*domain.Config, error)
 		Update(ctx context.Context, cfg *domain.Config) (*domain.Config, error)
 		Delete(ctx context.Context, in configuc.DeleteInput) error
-		List(ctx context.Context, params configuc.ListParams) (*configuc.ListResult, error)
+		List(ctx context.Context, params configuc.ListParams) (*domain.Page[*configuc.DirectoryEntry], error)
 		History(ctx context.Context, in configuc.HistoryInput) ([]*domain.HistoryEntry, error)
 		GetAtRevision(
 			ctx context.Context,
 			in configuc.GetAtRevisionInput,
 		) (*domain.HistoryEntry, error)
-		Search(ctx context.Context, params configuc.SearchParams) (*configuc.SearchResult, error)
+		Search(ctx context.Context, params configuc.SearchParams) (*domain.Page[*domain.ConfigSummary], error)
 		Copy(ctx context.Context, in configuc.CopyInput) (*domain.Config, error)
 		Validate(ctx context.Context, in configuc.ValidateInput) (*domain.ValidationResult, error)
 		Diff(ctx context.Context, in configuc.DiffInput) (*domain.ConfigDiff, error)
@@ -159,45 +158,29 @@ func (h *ConfigHandler) ListConfigs(
 		return nil, v2.ToConnectError(err)
 	}
 
-	params := configuc.ListParams{
-		Namespace: req.Msg.GetNamespace(),
-		Path:      req.Msg.GetPath(),
-		Sort:      v2.ProtoSortToDomain(req.Msg.GetSort()),
-		Query:     req.Msg.GetQuery(),
+	page, err := v2.PageParams(req.Msg.GetPagination(), v2.ProtoSortToDomain(req.Msg.GetSort()))
+	if err != nil {
+		return nil, err
 	}
 
-	if p := req.Msg.GetPagination(); p != nil {
-		limit, err := v2.NormalizeLimit(p.GetLimit())
-		if err != nil {
-			return nil, fmt.Errorf("normalize limit: %w", err)
-		}
-
-		offset, err := v2.NormalizeOffset(p.GetOffset())
-		if err != nil {
-			return nil, fmt.Errorf("normalize offset: %w", err)
-		}
-
-		params.Limit = limit
-		params.Offset = offset
-	}
-
-	result, err := h.svc.List(ctx, params)
+	result, err := h.svc.List(ctx, configuc.ListParams{
+		PageParams: page,
+		Namespace:  req.Msg.GetNamespace(),
+		Path:       req.Msg.GetPath(),
+		Query:      req.Msg.GetQuery(),
+	})
 	if err != nil {
 		return nil, v2.ToConnectError(err)
 	}
 
-	entries := make([]*configv2.DirectoryEntry, 0, len(result.Entries))
-	for _, e := range result.Entries {
+	entries := make([]*configv2.DirectoryEntry, 0, len(result.Items))
+	for _, e := range result.Items {
 		entries = append(entries, directoryEntryToProto(e))
 	}
 
 	return connect.NewResponse(&configv2.ListConfigsResponse{
-		Entries: entries,
-		Pagination: &commonv1.PaginationResponse{
-			Total:  int32(result.Total),
-			Limit:  int32(result.Limit),
-			Offset: int32(result.Offset),
-		},
+		Entries:    entries,
+		Pagination: v2.PageResponse(*result),
 	}), nil
 }
 
@@ -259,44 +242,28 @@ func (h *ConfigHandler) SearchConfigs(
 	ctx context.Context,
 	req *connect.Request[configv2.SearchConfigsRequest],
 ) (*connect.Response[configv2.SearchConfigsResponse], error) {
-	params := configuc.SearchParams{
-		Query:     req.Msg.GetQuery(),
-		Namespace: req.Msg.GetNamespace(),
-		Sort:      v2.ProtoSortToDomain(req.Msg.GetSort()),
+	page, err := v2.PageParams(req.Msg.GetPagination(), v2.ProtoSortToDomain(req.Msg.GetSort()))
+	if err != nil {
+		return nil, err
 	}
 
-	if p := req.Msg.GetPagination(); p != nil {
-		limit, err := v2.NormalizeLimit(p.GetLimit())
-		if err != nil {
-			return nil, fmt.Errorf("normalize limit: %w", err)
-		}
-
-		offset, err := v2.NormalizeOffset(p.GetOffset())
-		if err != nil {
-			return nil, fmt.Errorf("normalize offset: %w", err)
-		}
-
-		params.Limit = limit
-		params.Offset = offset
-	}
-
-	result, err := h.svc.Search(ctx, params)
+	result, err := h.svc.Search(ctx, configuc.SearchParams{
+		PageParams: page,
+		Query:      req.Msg.GetQuery(),
+		Namespace:  req.Msg.GetNamespace(),
+	})
 	if err != nil {
 		return nil, v2.ToConnectError(err)
 	}
 
-	protos := make([]*configv2.ConfigSummary, 0, len(result.Results))
-	for _, s := range result.Results {
+	protos := make([]*configv2.ConfigSummary, 0, len(result.Items))
+	for _, s := range result.Items {
 		protos = append(protos, domainSummaryToProto(s))
 	}
 
 	return connect.NewResponse(&configv2.SearchConfigsResponse{
-		Results: protos,
-		Pagination: &commonv1.PaginationResponse{
-			Total:  int32(result.Total),
-			Limit:  int32(result.Limit),
-			Offset: int32(result.Offset),
-		},
+		Results:    protos,
+		Pagination: v2.PageResponse(*result),
 	}), nil
 }
 

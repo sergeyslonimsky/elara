@@ -39,7 +39,7 @@ func TestService_List(t *testing.T) {
 		name     string
 		params   config.ListParams
 		mockFunc func(ctx context.Context, m mocks)
-		want     *config.ListResult
+		want     *domain.Page[*config.DirectoryEntry]
 	}{
 		{
 			name: "root level browsing",
@@ -51,7 +51,7 @@ func TestService_List(t *testing.T) {
 			mockFunc: func(ctx context.Context, m mocks) {
 				m.storage.EXPECT().ListSummariesByPrefix(ctx, "/", "default").Return(summaries, nil)
 			},
-			want: &config.ListResult{
+			want: &domain.Page[*config.DirectoryEntry]{
 				Total: 3,
 			},
 		},
@@ -71,10 +71,10 @@ func TestService_List(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.want.Total, result.Total)
 			if tt.name == "root level browsing" {
-				require.Len(t, result.Entries, 3)
-				assert.Equal(t, "databases", result.Entries[0].Name)
-				assert.Equal(t, "services", result.Entries[1].Name)
-				assert.Equal(t, "config.json", result.Entries[2].Name)
+				require.Len(t, result.Items, 3)
+				assert.Equal(t, "databases", result.Items[0].Name)
+				assert.Equal(t, "services", result.Items[1].Name)
+				assert.Equal(t, "config.json", result.Items[2].Name)
 			}
 		})
 	}

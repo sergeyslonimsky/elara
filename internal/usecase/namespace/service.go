@@ -30,7 +30,7 @@ type (
 		List(
 			ctx context.Context,
 			filter domain.NamespaceFilter,
-			params domain.NamespaceListParams,
+			params domain.PageParams,
 		) ([]*domain.Namespace, int, error)
 		Update(ctx context.Context, ns *domain.Namespace) error
 		LockNamespace(ctx context.Context, name string) error

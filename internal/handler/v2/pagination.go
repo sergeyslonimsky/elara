@@ -1,9 +1,12 @@
 package v2
 
 import (
+	"fmt"
+
 	"connectrpc.com/connect"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	commonv1 "github.com/sergeyslonimsky/elara/internal/proto/elara/common/v1"
 )
 
 const (
@@ -58,4 +61,29 @@ func NormalizeOffset(offset int32) (int, error) {
 	}
 
 	return int(offset), nil
+}
+
+// PageParams validates the client's pagination window and pairs it with sort.
+// A nil p yields a zero window, which the usecase replaces with its defaults.
+func PageParams(p *commonv1.PaginationRequest, sort domain.SortParams) (domain.PageParams, error) {
+	limit, err := NormalizeLimit(p.GetLimit())
+	if err != nil {
+		return domain.PageParams{}, fmt.Errorf("normalize limit: %w", err)
+	}
+
+	offset, err := NormalizeOffset(p.GetOffset())
+	if err != nil {
+		return domain.PageParams{}, fmt.Errorf("normalize offset: %w", err)
+	}
+
+	return domain.PageParams{Limit: limit, Offset: offset, Sort: sort}, nil
+}
+
+// PageResponse describes the window a list response holds.
+func PageResponse[T any](p domain.Page[T]) *commonv1.PaginationResponse {
+	return &commonv1.PaginationResponse{
+		Total:  int32(p.Total),
+		Limit:  int32(p.Limit),
+		Offset: int32(p.Offset),
+	}
 }

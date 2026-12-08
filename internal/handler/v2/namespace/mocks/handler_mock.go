@@ -153,10 +153,10 @@ func (mr *MockusecaseMockRecorder) Get(ctx, name any) *gomock.Call {
 }
 
 // List mocks base method.
-func (m *Mockusecase) List(ctx context.Context, params namespace.ListParams) (*namespace.ListResult, error) {
+func (m *Mockusecase) List(ctx context.Context, params namespace.ListParams) (*domain.Page[*domain.Namespace], error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx, params)
-	ret0, _ := ret[0].(*namespace.ListResult)
+	ret0, _ := ret[0].(*domain.Page[*domain.Namespace])
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

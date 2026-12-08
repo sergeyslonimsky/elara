@@ -27,13 +27,6 @@ type UserFilter struct {
 	Search  string
 }
 
-// UserListParams carries pagination and sort options for user list queries.
-type UserListParams struct {
-	Limit  int
-	Offset int
-	Sort   SortParams
-}
-
 type User struct {
 	ID                     uuid.UUID
 	Email                  string // login hint; required, globally unique (see EL-50 §3.3)

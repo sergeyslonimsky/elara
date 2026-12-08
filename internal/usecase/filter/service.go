@@ -19,7 +19,7 @@ type (
 		List(
 			ctx context.Context,
 			filter domain.NamespaceFilter,
-			params domain.NamespaceListParams,
+			params domain.PageParams,
 		) ([]*domain.Namespace, int, error)
 	}
 
@@ -27,7 +27,7 @@ type (
 		List(
 			ctx context.Context,
 			filter domain.GroupFilter,
-			params domain.GroupListParams,
+			params domain.PageParams,
 		) ([]*domain.Group, int, error)
 	}
 
@@ -35,7 +35,7 @@ type (
 		List(
 			ctx context.Context,
 			filter domain.UserFilter,
-			params domain.UserListParams,
+			params domain.PageParams,
 		) ([]*domain.User, int, error)
 	}
 )

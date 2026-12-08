@@ -45,15 +45,13 @@ func TestHandler_ListUsers(t *testing.T) {
 			mockFunc: func(ctx context.Context, ctrl *gomock.Controller) (*user.Handler, context.Context) {
 				ctx = withActor(ctx, "actor@example.com")
 				uc := user_mock.NewMockusecase(ctrl)
-				uc.EXPECT().List(ctx, actorInfo("actor@example.com"), useruc.ListParams{
-					Limit:  10,
-					Offset: 0,
-					Query:  "bob",
-				}).Return(&useruc.ListResult{
-					Users: []*domain.User{{ID: uuid.New(), Email: "bob@example.com"}},
-					Total: 1,
-					Limit: 10,
-				}, nil)
+				uc.EXPECT().
+					List(ctx, actorInfo("actor@example.com"), useruc.ListParams{Limit: 10, Offset: 0, Query: "bob"}).
+					Return(&domain.Page[*domain.User]{
+						Items: []*domain.User{{ID: uuid.New(), Email: "bob@example.com"}},
+						Total: 1,
+						Limit: 10,
+					}, nil)
 
 				return user.New(uc, domain.AuthTypeBasicAuth), ctx
 			},

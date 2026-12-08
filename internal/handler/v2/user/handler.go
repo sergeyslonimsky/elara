@@ -12,7 +12,6 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	handler "github.com/sergeyslonimsky/elara/internal/handler/v2"
-	commonproto "github.com/sergeyslonimsky/elara/internal/proto/elara/common/v1"
 	userproto "github.com/sergeyslonimsky/elara/internal/proto/elara/user/v1"
 	useruc "github.com/sergeyslonimsky/elara/internal/usecase/user"
 )
@@ -30,7 +29,7 @@ type (
 			ctx context.Context,
 			actor domain.AuthInfo,
 			params useruc.ListParams,
-		) (*useruc.ListResult, error)
+		) (*domain.Page[*domain.User], error)
 		Get(ctx context.Context, actor domain.AuthInfo, userID uuid.UUID) (*useruc.GetResult, error)
 		Create(
 			ctx context.Context,
@@ -81,37 +80,27 @@ func (h *Handler) ListUsers(
 		return nil, handler.ToConnectError(err)
 	}
 
-	limit, err := handler.NormalizeLimit(req.Msg.GetPagination().GetLimit())
-	if err != nil {
-		return nil, err
-	}
-
-	offset, err := handler.NormalizeOffset(req.Msg.GetPagination().GetOffset())
+	page, err := handler.PageParams(req.Msg.GetPagination(), domain.SortParams{})
 	if err != nil {
 		return nil, err
 	}
 
 	result, err := h.uc.List(ctx, actor, useruc.ListParams{
-		Limit:  limit,
-		Offset: offset,
-		Query:  req.Msg.GetSearch(),
+		PageParams: page,
+		Query:      req.Msg.GetSearch(),
 	})
 	if err != nil {
 		return nil, handler.ToConnectError(err)
 	}
 
-	protos := make([]*userproto.User, 0, len(result.Users))
-	for _, u := range result.Users {
+	protos := make([]*userproto.User, 0, len(result.Items))
+	for _, u := range result.Items {
 		protos = append(protos, domainUserToProto(u))
 	}
 
 	return connect.NewResponse(&userproto.ListUsersResponse{
-		Users: protos,
-		Pagination: &commonproto.PaginationResponse{
-			Total:  int32(result.Total),
-			Limit:  int32(result.Limit),
-			Offset: int32(result.Offset),
-		},
+		Users:      protos,
+		Pagination: handler.PageResponse(*result),
 	}), nil
 }
 

@@ -2,7 +2,6 @@ package token
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"connectrpc.com/connect"
@@ -38,7 +37,7 @@ type (
 			ctx context.Context,
 			user domain.AuthInfo,
 			params tokenuc.ListParams,
-		) (*tokenuc.ListResult, error)
+		) (*domain.Page[*domain.Token], error)
 		Get(ctx context.Context, user domain.AuthInfo, id string) (*domain.Token, error)
 		Revoke(ctx context.Context, user domain.AuthInfo, id string) error
 	}
@@ -105,9 +104,12 @@ func (h *Handler) ListTokens(
 		return nil, v2.ToConnectError(err)
 	}
 
-	params := tokenuc.ListParams{
-		Sort: v2.ProtoSortToDomain(req.Msg.GetSorting()),
+	page, err := v2.PageParams(req.Msg.GetPagination(), v2.ProtoSortToDomain(req.Msg.GetSorting()))
+	if err != nil {
+		return nil, err
 	}
+
+	params := tokenuc.ListParams{PageParams: page}
 
 	if f := req.Msg.GetFilters(); f != nil {
 		params.QueryParams = f.GetQueryParams()
@@ -115,39 +117,20 @@ func (h *Handler) ListTokens(
 		params.Namespaces = f.GetNamespaces()
 	}
 
-	if p := req.Msg.GetPagination(); p != nil {
-		limit, err := v2.NormalizeLimit(p.GetLimit())
-		if err != nil {
-			return nil, fmt.Errorf("normalize limit: %w", err)
-		}
-
-		offset, err := v2.NormalizeOffset(p.GetOffset())
-		if err != nil {
-			return nil, fmt.Errorf("normalize offset: %w", err)
-		}
-
-		params.Limit = limit
-		params.Offset = offset
-	}
-
 	result, err := h.uc.List(ctx, user, params)
 	if err != nil {
 		return nil, v2.ToConnectError(err)
 	}
 
-	protos := make([]*tokenv1.Token, 0, len(result.Tokens))
-	for _, t := range result.Tokens {
+	protos := make([]*tokenv1.Token, 0, len(result.Items))
+	for _, t := range result.Items {
 		protos = append(protos, domainTokenToProto(t))
 	}
 
 	return connect.NewResponse(&tokenv1.ListTokensResponse{
-		Tokens: protos,
-		Pagination: &commonv1.PaginationResponse{
-			Total:  int32(result.Total),
-			Limit:  int32(result.Limit),
-			Offset: int32(result.Offset),
-		},
-		Sorting: domainSortToProtoResponse(params.Sort),
+		Tokens:     protos,
+		Pagination: v2.PageResponse(*result),
+		Sorting:    domainSortToProtoResponse(params.Sort),
 	}), nil
 }
 

@@ -61,7 +61,7 @@ func TestService_Users(t *testing.T) {
 
 				users := filtermock.NewMockuserLister(ctrl)
 				users.EXPECT().
-					List(gomock.Any(), domain.UserFilter{AnyUser: true, Search: "a"}, domain.UserListParams{}).
+					List(gomock.Any(), domain.UserFilter{AnyUser: true, Search: "a"}, domain.PageParams{}).
 					Return([]*domain.User{
 						{
 							ID:          uuid.MustParse("00000000-0000-0000-0000-00000000000a"),
@@ -117,7 +117,7 @@ func TestService_Users(t *testing.T) {
 
 				users := filtermock.NewMockuserLister(ctrl)
 				users.EXPECT().
-					List(gomock.Any(), domain.UserFilter{AnyUser: true}, domain.UserListParams{}).
+					List(gomock.Any(), domain.UserFilter{AnyUser: true}, domain.PageParams{}).
 					Return([]*domain.User{
 						{
 							ID:          uuid.MustParse("00000000-0000-0000-0000-00000000000a"),

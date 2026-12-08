@@ -9,6 +9,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
+	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
@@ -73,20 +74,7 @@ func (r *EventRepository) ListByUser(
 		return nil, fmt.Errorf("list session events by user: %w", err)
 	}
 
-	if offset < 0 {
-		offset = 0
-	}
-
-	if offset >= len(all) {
-		return []*domain.SessionEvent{}, nil
-	}
-
-	end := len(all)
-	if limit > 0 && offset+limit < end {
-		end = offset + limit
-	}
-
-	return all[offset:end], nil
+	return sliceutil.Paginate(all, offset, limit), nil
 }
 
 // listByPrefix scans the given index bucket for keys matching prefix, loads
