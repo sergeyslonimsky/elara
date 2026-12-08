@@ -553,3 +553,50 @@ func TestHandler_ListGroups(t *testing.T) {
 		})
 	}
 }
+
+func TestHandler_ListGroups_InvalidPagination(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		pagination *commonv1.PaginationRequest
+		wantErr    string
+	}{
+		{
+			name:       "negative limit",
+			pagination: &commonv1.PaginationRequest{Limit: -1},
+			wantErr:    "limit: must be non-negative",
+		},
+		{
+			name:       "limit above maximum",
+			pagination: &commonv1.PaginationRequest{Limit: 10_001},
+			wantErr:    "limit: exceeds maximum allowed",
+		},
+		{
+			name:       "negative offset",
+			pagination: &commonv1.PaginationRequest{Limit: 10, Offset: -1},
+			wantErr:    "offset: must be non-negative",
+		},
+		{
+			name:       "offset above maximum",
+			pagination: &commonv1.PaginationRequest{Limit: 10, Offset: 1_000_001},
+			wantErr:    "offset: exceeds maximum allowed",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctrl := gomock.NewController(t)
+			// No expectations: neither authz nor the usecase may be called.
+			h := group.NewHandler(group_mock.NewMockauthz(ctrl), group_mock.NewMockgroupUsecase(ctrl))
+
+			_, err := h.ListGroups(withActor(t.Context(), "actor@example.com"),
+				connect.NewRequest(&v1.ListGroupsRequest{Pagination: tt.pagination}))
+
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		})
+	}
+}
