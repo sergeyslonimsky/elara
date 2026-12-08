@@ -2117,8 +2117,8 @@ underlying domain fields this maps to.</p>
 </tr>
 <tr>
 <td><code>Snapshot</code></td>
-<td>❌ Unimplemented</td>
-<td>No online backup RPC. See <a href="../troubleshooting/#backup-restore">Troubleshooting → Backup &amp; Restore</a>.</td>
+<td>⚠️ Elara's own format</td>
+<td>Online backup, streamed the way etcd streams it — 32 KiB chunks with <code>remaining_bytes</code>, then the sha256 of the whole copy — so <code>etcdctl snapshot save</code> works unchanged. The bytes are Elara's bbolt database, not an etcd backend: <code>etcdutl snapshot restore</code> and <code>etcdutl snapshot status</code> cannot read them. Restore by placing the file, less its 32-byte checksum, as Elara's database — see <a href="../troubleshooting/#backup-restore">Troubleshooting → Backup &amp; Restore</a>. The copy holds every credential hash, so it needs a <a href="#superadmin-capable-credentials">superadmin-capable credential</a>. A slow client keeps one read transaction open until the copy is sent; like etcd's, a write that has to grow the file waits for it.</td>
 </tr>
 <tr>
 <td><code>HashKV</code></td>
@@ -2271,7 +2271,7 @@ leadership moving to a waiting candidate) are covered by the integration suite.<
 no etcd equivalent and are not listed. <code>etcdctl user list</code>, <code>user get &lt;email&gt;</code>,
 <code>role list</code> and <code>role get &lt;group&gt;</code> work; every write RPC stays unsupported.</p>
 <h2 id="superadmin-capable-credentials">Superadmin-capable credentials</h2>
-<p><code>Snapshot</code> (once served), <code>HashKV</code> and the read-only Auth RPCs reach the whole
+<p><code>Snapshot</code>, <code>HashKV</code> and the read-only Auth RPCs reach the whole
 store or its access model. With client authentication on they need a
 <strong>superadmin-capable</strong> credential: a <a href="../../auth/personal-access-tokens/">personal access token</a>
 whose owner holds every permission — <code>*</code>, <code>*</code>, <code>*</code>, through any group; the

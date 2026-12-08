@@ -1599,6 +1599,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Backup &amp; Restore">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#online-backup-with-etcdctl-snapshot-save" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Online backup with etcdctl snapshot save
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#restore" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Restore
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#offline-backup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Offline backup
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2035,6 +2074,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Backup &amp; Restore">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#online-backup-with-etcdctl-snapshot-save" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Online backup with etcdctl snapshot save
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#restore" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Restore
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#offline-backup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Offline backup
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2156,20 +2234,52 @@ or detach the schema — see
 not schema-checked. A <code>Put</code> of opaque bytes (a distributed lock, a
 leader-election payload) under a path no schema pattern matches is unaffected.</p>
 <h2 id="backup-restore">Backup &amp; Restore</h2>
-<p>Elara does not yet expose an online backup RPC (<code>Maintenance/Snapshot</code> is
-unimplemented — see
-<a href="../etcd-compatibility/#supported-rpcs">etcd API compatibility</a>). Until it
-does, back up by copying the bbolt file while the process is <strong>stopped</strong>:</p>
+<h3 id="online-backup-with-etcdctl-snapshot-save">Online backup with <code>etcdctl snapshot save</code></h3>
+<p>A running Elara serves <code>Maintenance/Snapshot</code> on the etcd port: a consistent
+copy of the whole store, taken without stopping the service. With client
+authentication on, it needs a
+<a href="../etcd-compatibility/#superadmin-capable-credentials">superadmin-capable credential</a> —
+a personal access token of a superadmin whose scope does not narrow
+namespaces. Service tokens are always refused.</p>
+<div class="highlight"><pre><span></span><code>etcdctl<span class="w"> </span>--endpoints<span class="o">=</span>elara.example:2379<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--user<span class="o">=</span>admin@example.com<span class="w"> </span>--password<span class="o">=</span>elp_…<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>snapshot<span class="w"> </span>save<span class="w"> </span>/backup/elara-<span class="k">$(</span>date<span class="w"> </span>+%F<span class="k">)</span>.snap
+</code></pre></div>
+<blockquote>
+<p><strong>The snapshot is the whole database</strong>, not just config: users and
+password hashes, groups and permission rules, sessions, token and PAT
+hashes, and audit events. Store it with the same care as the live data
+directory — restricted permissions, encrypted at rest.</p>
+</blockquote>
+<h3 id="restore">Restore</h3>
+<p>The file <code>etcdctl</code> saves is Elara's bbolt database followed by its 32-byte
+sha256 checksum. It is <strong>not</strong> an etcd backend: <code>etcdutl snapshot restore</code>
+and <code>etcdutl snapshot status</code> cannot read it. To restore, check the
+checksum, drop it, and put the database in place while Elara is stopped:</p>
+<div class="highlight"><pre><span></span><code><span class="nv">snap</span><span class="o">=</span>/backup/elara-2026-12-08.snap
+<span class="nv">size</span><span class="o">=</span><span class="k">$((</span><span class="w"> </span><span class="k">$(</span>wc<span class="w"> </span>-c<span class="w"> </span>&lt;<span class="w"> </span><span class="s2">"</span><span class="nv">$snap</span><span class="s2">"</span><span class="k">)</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="m">32</span><span class="w"> </span><span class="k">))</span>
+
+<span class="c1"># 1. the last 32 bytes must equal the sha256 of everything before them</span>
+<span class="o">[</span><span class="w"> </span><span class="s2">"</span><span class="k">$(</span>head<span class="w"> </span>-c<span class="w"> </span><span class="s2">"</span><span class="nv">$size</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$snap</span><span class="s2">"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sha256sum<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-d<span class="s1">' '</span><span class="w"> </span>-f1<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="s2">"</span><span class="k">$(</span>tail<span class="w"> </span>-c<span class="w"> </span><span class="m">32</span><span class="w"> </span><span class="s2">"</span><span class="nv">$snap</span><span class="s2">"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>od<span class="w"> </span>-An<span class="w"> </span>-tx1<span class="w"> </span><span class="p">|</span><span class="w"> </span>tr<span class="w"> </span>-d<span class="w"> </span><span class="s1">' \n'</span><span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="o">]</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"checksum mismatch"</span>
+
+<span class="c1"># 2. stop elara, then:</span>
+head<span class="w"> </span>-c<span class="w"> </span><span class="s2">"</span><span class="nv">$size</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$snap</span><span class="s2">"</span><span class="w"> </span>&gt;<span class="w"> </span>/var/lib/elara/elara.db
+<span class="c1"># 3. start elara</span>
+</code></pre></div>
+<p>On macOS, use <code>shasum -a 256</code> in place of <code>sha256sum</code>.</p>
+<h3 id="offline-backup">Offline backup</h3>
+<p>Copying the bbolt file works too, but only while the process is <strong>stopped</strong>:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># stop elara, then:</span>
 cp<span class="w"> </span>/var/lib/elara/elara.db<span class="w"> </span>/backup/elara-<span class="k">$(</span>date<span class="w"> </span>+%F<span class="k">)</span>.db
 <span class="c1"># restart elara</span>
 </code></pre></div>
 <p>Copying the file while Elara is running is unsafe — bbolt's on-disk format
 requires a consistent snapshot, and a live file copy can capture a
-torn/inconsistent write. If you need online backups, take periodic
-<a href="../../concepts/bundles/">Bundle exports</a> instead (<code>TransferService</code>) — those
-are safe to run against a live instance, though they capture config content,
-not the full store (RBAC policy, sessions, tokens, webhook history).</p>
+torn/inconsistent write. Use <code>etcdctl snapshot save</code> for a live instance.
+<a href="../../concepts/bundles/">Bundle exports</a> (<code>TransferService</code>) are another
+live option, though they capture config content only, not the full store
+(RBAC policy, sessions, tokens, webhook history).</p>
 <h2 id="general-error-reference">General error reference</h2>
 <p>For what a given error code/message means across both APIs, see
 <a href="../errors-catalog/">Reference → Errors catalog</a>.</p>

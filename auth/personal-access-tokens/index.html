@@ -1962,7 +1962,7 @@ which is a write in etcd — needs a PAT that is not read-only and an owner who
 can write to at least one namespace the PAT reaches. Lease and cluster queries
 (<code>lease timetolive</code>, <code>lease list</code>, <code>endpoint status</code>, <code>alarm list</code>,
 <code>member list</code>) are open to any PAT. <code>endpoint hashkv</code>, <code>user list</code>/<code>user get</code>,
-<code>role list</code>/<code>role get</code> (and <code>Snapshot</code>, once served) need a
+<code>role list</code>/<code>role get</code> and <code>snapshot save</code> need a
 <a href="../../reference/etcd-compatibility/#superadmin-capable-credentials">superadmin-capable</a>
 PAT: its owner holds every permission (<code>*</code>, <code>*</code>, <code>*</code> — as members of
 <code>superadmin</code> do) and its scope does not narrow namespaces.</p>
