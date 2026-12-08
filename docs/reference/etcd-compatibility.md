@@ -54,7 +54,7 @@ underlying domain fields this maps to.
 |---|---|---|
 | `Status` | ✅ Single node | Describes the one Elara node as an etcd member describes itself. `version` is the [etcd version Elara speaks](#reported-etcd-version) and `storage_version` its `major.minor.0`. `db_size` is the size of the bbolt database and `db_size_in_use` that size less its free pages, computed as etcd computes them for its own bbolt backend, so `etcdctl endpoint status` and monitoring built on it read real numbers; the difference is the space a compaction of the file would give back. With no raft log behind it, `raft_index` and `raft_applied_index` are both the current revision, `raft_term` is `1`, the leader is the node itself, and `db_size_quota` is `0` (Elara enforces no size quota). If the revision or the size cannot be read, the field is `0` and the error is logged; the call still succeeds. |
 | `Alarm` | ⚠️ Always empty | Accepted; always returns no alarms. Elara has no equivalent of etcd's NOSPACE/CORRUPT alarms. |
-| `Snapshot` | ❌ Unimplemented | No online backup RPC. See [Troubleshooting → Backup & Restore](troubleshooting.md#backup-restore). |
+| `Snapshot` | ⚠️ Elara's own format | Online backup, streamed the way etcd streams it — 32 KiB chunks with `remaining_bytes`, then the sha256 of the whole copy — so `etcdctl snapshot save` works unchanged. The bytes are Elara's bbolt database, not an etcd backend: `etcdutl snapshot restore` and `etcdutl snapshot status` cannot read them. Restore by placing the file, less its 32-byte checksum, as Elara's database — see [Troubleshooting → Backup & Restore](troubleshooting.md#backup-restore). The copy holds every credential hash, so it needs a [superadmin-capable credential](#superadmin-capable-credentials). A slow client keeps one read transaction open until the copy is sent; like etcd's, a write that has to grow the file waits for it. |
 | `HashKV` | ⚠️ Current revision only | A CRC-32 over every key with its value, revisions, version and lease, read from one snapshot — stable across calls, changed by any write, and not comparable with etcd's hash for the same data. Only the current revision (`0` or its number) can be hashed: an older one answers `etcdserver: mvcc: required revision has been compacted` and a later one `…is a future revision`; `compact_revision` is reported as the hashed revision. This is deliberate: `Range` still reads older revisions down to the compaction revision, but an older key space cannot be rebuilt exactly enough to hash. Needs a [superadmin-capable credential](#superadmin-capable-credentials). |
 | `Defragment`, `Hash`, `MoveLeader`, `Downgrade` | ❌ Unimplemented | Not applicable to a single bbolt-backed instance. |
 
@@ -118,7 +118,7 @@ no etcd equivalent and are not listed. `etcdctl user list`, `user get <email>`,
 
 ## Superadmin-capable credentials
 
-`Snapshot` (once served), `HashKV` and the read-only Auth RPCs reach the whole
+`Snapshot`, `HashKV` and the read-only Auth RPCs reach the whole
 store or its access model. With client authentication on they need a
 **superadmin-capable** credential: a [personal access token](../auth/personal-access-tokens.md)
 whose owner holds every permission — `*`, `*`, `*`, through any group; the
