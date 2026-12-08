@@ -13,24 +13,27 @@ package pat
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
 	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/collection"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/ownerindex"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
+	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
 type Repository struct {
-	dbm  bbolt.Manager
-	pats collection.Collection[internal.PATMeta, *domain.PAT]
+	dbm    bbolt.Manager
+	pats   collection.Collection[internal.PATMeta, *domain.PAT]
+	byUser ownerindex.Index // a user's PATs
 }
 
 func NewRepository(dbm bbolt.Manager) *Repository {
 	return &Repository{
-		dbm: dbm,
+		dbm:    dbm,
+		byUser: ownerindex.Index{Bucket: bucketPATsByUser},
 		pats: collection.Collection[internal.PATMeta, *domain.PAT]{
 			DBM:    dbm,
 			Bucket: bucketPATs,
@@ -64,7 +67,7 @@ func (r *Repository) Create(ctx context.Context, p *domain.PAT) error {
 		return fmt.Errorf("create pat: hash index: %w", err)
 	}
 
-	if err := q.Bucket(bucketPATsByUser).Put(byOwnerKey(p.UserID, p.ID), nil); err != nil {
+	if err := r.byUser.Add(q, p.UserID, p.ID); err != nil {
 		return fmt.Errorf("create pat: user index: %w", err)
 	}
 
@@ -95,27 +98,10 @@ func (r *Repository) Update(ctx context.Context, p *domain.PAT) error {
 
 // ListByUser returns every PAT of userID, revoked ones included, in ID order.
 func (r *Repository) ListByUser(ctx context.Context, userID string) ([]*domain.PAT, error) {
-	q := r.dbm.GetQuerier(ctx)
-
-	ids, err := childIDs(q.Bucket(bucketPATsByUser), userID)
+	metas, err := r.byUser.Load[internal.PATMeta](r.dbm.GetQuerier(ctx), userID, bucketPATs)
 	if err != nil {
 		return nil, fmt.Errorf("list pats by user: %w", err)
 	}
 
-	pats := make([]*domain.PAT, 0, len(ids))
-
-	for _, id := range ids {
-		m, err := bbolt.Get[internal.PATMeta](q, bucketPATs, []byte(id))
-		if errors.Is(err, bbolt.ErrNotFound) {
-			continue // orphaned index entry
-		}
-
-		if err != nil {
-			return nil, fmt.Errorf("list pats by user: get %s: %w", id, err)
-		}
-
-		pats = append(pats, internal.PATMetaToDomain(m))
-	}
-
-	return pats, nil
+	return sliceutil.Map(metas, internal.PATMetaToDomain), nil
 }

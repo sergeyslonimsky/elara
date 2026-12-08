@@ -20,22 +20,27 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/collection"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/ownerindex"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
+	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
 type Repository struct {
 	dbm      bbolt.Manager
 	sessions collection.Collection[internal.SessionMeta, *domain.Session]
+	byUser   ownerindex.Index // a user's sessions
 }
 
 func NewRepository(dbm bbolt.Manager) *Repository {
 	return &Repository{
-		dbm: dbm,
+		dbm:    dbm,
+		byUser: ownerindex.Index{Bucket: bucketSessionsByUser},
 		sessions: collection.Collection[internal.SessionMeta, *domain.Session]{
 			DBM:    dbm,
 			Bucket: bucketSessions,
@@ -64,7 +69,7 @@ func (r *Repository) Create(ctx context.Context, s *domain.Session) error {
 		return fmt.Errorf("create session: %w", err)
 	}
 
-	if err := q.Bucket(bucketSessionsByUser).Put(sessionByUserKey(s.UserID, s.ID), nil); err != nil {
+	if err := r.byUser.Add(q, s.UserID, s.ID); err != nil {
 		return fmt.Errorf("create session: index: %w", err)
 	}
 
@@ -105,10 +110,9 @@ func (r *Repository) ListActiveByUser(ctx context.Context, userID string) ([]*do
 // usecases that need a consistent snapshot MUST wrap this call.
 func (r *Repository) RevokeAllForUser(ctx context.Context, userID, revokedBy string) (int, error) {
 	q := r.dbm.GetQuerier(ctx)
-	prefix := sessionByUserPrefix(userID)
 	now := time.Now()
 
-	ids, err := collectSessionIDsForUser(q, prefix)
+	ids, err := r.byUser.Children(q, userID)
 	if err != nil {
 		return 0, fmt.Errorf("revoke all sessions for user: %w", err)
 	}
@@ -129,67 +133,24 @@ func (r *Repository) RevokeAllForUser(ctx context.Context, userID, revokedBy str
 	return count, nil
 }
 
-// listByUserPrefix scans the sessions_by_user index for all sessions owned by
-// userID and fetches each from the primary bucket. When activeOnly is true,
-// revoked sessions are excluded.
+// listByUserPrefix loads every session owned by userID through the
+// sessions_by_user index. When activeOnly is true, revoked sessions are
+// excluded.
 func (r *Repository) listByUserPrefix(
 	ctx context.Context,
 	userID string,
 	activeOnly bool,
 ) ([]*domain.Session, error) {
-	var sessions []*domain.Session
-
-	q := r.dbm.GetQuerier(ctx)
-	idx := q.Bucket(bucketSessionsByUser)
-	prefix := sessionByUserPrefix(userID)
-
-	err := idx.ForEach(func(k, _ []byte) error {
-		if len(k) <= len(prefix) || !hasPrefix(k, prefix) {
-			return nil
-		}
-
-		sessionID := string(k[len(prefix):])
-
-		m, err := bbolt.Get[internal.SessionMeta](q, bucketSessions, []byte(sessionID))
-		if errors.Is(err, bbolt.ErrNotFound) {
-			return nil // orphaned index entry — skip
-		}
-		if err != nil {
-			return fmt.Errorf("get session %s: %w", sessionID, err)
-		}
-
-		if activeOnly && m.RevokedAt != nil {
-			return nil
-		}
-
-		sessions = append(sessions, internal.SessionMetaToDomain(m))
-
-		return nil
-	})
+	metas, err := r.byUser.Load[internal.SessionMeta](r.dbm.GetQuerier(ctx), userID, bucketSessions)
 	if err != nil {
 		return nil, fmt.Errorf("scan sessions by user: %w", err)
 	}
 
-	return sessions, nil
-}
-
-// collectSessionIDsForUser scans the sessions_by_user index and returns all
-// session IDs whose key starts with prefix.
-func collectSessionIDsForUser(q bbolt.Querier, prefix []byte) ([]string, error) {
-	var ids []string
-
-	err := q.Bucket(bucketSessionsByUser).ForEach(func(k, _ []byte) error {
-		if len(k) > len(prefix) && hasPrefix(k, prefix) {
-			ids = append(ids, string(k[len(prefix):]))
-		}
-
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("scan sessions by user index: %w", err)
+	if activeOnly {
+		metas = slices.DeleteFunc(metas, func(m internal.SessionMeta) bool { return m.RevokedAt != nil })
 	}
 
-	return ids, nil
+	return sliceutil.Map(metas, internal.SessionMetaToDomain), nil
 }
 
 // revokeSessionIfActive loads the session, marks it revoked if it is not
