@@ -2,13 +2,14 @@ package pat
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/ownerindex"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
+	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
@@ -16,11 +17,12 @@ import (
 // writes the primary bucket and a by-PAT index; atomicity across them is the
 // caller's responsibility.
 type EventRepository struct {
-	dbm bbolt.Manager
+	dbm   bbolt.Manager
+	byPAT ownerindex.Index // a PAT's events
 }
 
 func NewEventRepository(dbm bbolt.Manager) *EventRepository {
-	return &EventRepository{dbm: dbm}
+	return &EventRepository{dbm: dbm, byPAT: ownerindex.Index{Bucket: bucketPATEventsByPAT}}
 }
 
 // Append validates and persists a new PATEvent.
@@ -35,7 +37,7 @@ func (r *EventRepository) Append(ctx context.Context, e *domain.PATEvent) error 
 		return fmt.Errorf("append pat event: %w", err)
 	}
 
-	if err := q.Bucket(bucketPATEventsByPAT).Put(byOwnerKey(e.PATID, e.ID), nil); err != nil {
+	if err := r.byPAT.Add(q, e.PATID, e.ID); err != nil {
 		return fmt.Errorf("append pat event: pat index: %w", err)
 	}
 
@@ -46,27 +48,12 @@ func (r *EventRepository) Append(ctx context.Context, e *domain.PATEvent) error 
 // end in a random event ID, so key order says nothing about time; events with
 // equal timestamps are ordered by ID to stay deterministic.
 func (r *EventRepository) ListByPAT(ctx context.Context, patID string) ([]*domain.PATEvent, error) {
-	q := r.dbm.GetQuerier(ctx)
-
-	ids, err := childIDs(q.Bucket(bucketPATEventsByPAT), patID)
+	metas, err := r.byPAT.Load[internal.PATEventMeta](r.dbm.GetQuerier(ctx), patID, bucketPATEvents)
 	if err != nil {
 		return nil, fmt.Errorf("list pat events: %w", err)
 	}
 
-	events := make([]*domain.PATEvent, 0, len(ids))
-
-	for _, id := range ids {
-		m, err := bbolt.Get[internal.PATEventMeta](q, bucketPATEvents, []byte(id))
-		if errors.Is(err, bbolt.ErrNotFound) {
-			continue
-		}
-
-		if err != nil {
-			return nil, fmt.Errorf("list pat events: get %s: %w", id, err)
-		}
-
-		events = append(events, internal.PATEventMetaToDomain(m))
-	}
+	events := sliceutil.Map(metas, internal.PATEventMetaToDomain)
 
 	slices.SortFunc(events, func(a, b *domain.PATEvent) int {
 		if c := a.Timestamp.Compare(b.Timestamp); c != 0 {

@@ -2,12 +2,12 @@ package session
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/ownerindex"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
@@ -18,11 +18,17 @@ import (
 // across them is the caller's responsibility (wrap Append in Manager.WithTx
 // when the partial state matters).
 type EventRepository struct {
-	dbm bbolt.Manager
+	dbm       bbolt.Manager
+	bySession ownerindex.Index // a session's events
+	byUser    ownerindex.Index // a user's session events
 }
 
 func NewEventRepository(dbm bbolt.Manager) *EventRepository {
-	return &EventRepository{dbm: dbm}
+	return &EventRepository{
+		dbm:       dbm,
+		bySession: ownerindex.Index{Bucket: bucketSessionEventsBySession},
+		byUser:    ownerindex.Index{Bucket: bucketSessionEventsByUser},
+	}
 }
 
 // Append validates and persists a new SessionEvent. Returns a validation error
@@ -38,13 +44,11 @@ func (r *EventRepository) Append(ctx context.Context, e *domain.SessionEvent) er
 		return fmt.Errorf("append session event: %w", err)
 	}
 
-	if err := q.Bucket(bucketSessionEventsBySession).
-		Put(sessionEventBySessionKey(e.SessionID, e.ID), nil); err != nil {
+	if err := r.bySession.Add(q, e.SessionID, e.ID); err != nil {
 		return fmt.Errorf("append session event: session index: %w", err)
 	}
 
-	if err := q.Bucket(bucketSessionEventsByUser).
-		Put(sessionEventByUserKey(e.UserID, e.ID), nil); err != nil {
+	if err := r.byUser.Add(q, e.UserID, e.ID); err != nil {
 		return fmt.Errorf("append session event: user index: %w", err)
 	}
 
@@ -53,7 +57,7 @@ func (r *EventRepository) Append(ctx context.Context, e *domain.SessionEvent) er
 
 // ListBySession returns all events for the given sessionID, oldest first.
 func (r *EventRepository) ListBySession(ctx context.Context, sessionID string) ([]*domain.SessionEvent, error) {
-	events, err := r.listByPrefix(ctx, bucketSessionEventsBySession, sessionEventBySessionPrefix(sessionID))
+	events, err := r.listByOwner(ctx, r.bySession, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("list session events by session: %w", err)
 	}
@@ -69,7 +73,7 @@ func (r *EventRepository) ListByUser(
 	userID string,
 	limit, offset int,
 ) ([]*domain.SessionEvent, error) {
-	all, err := r.listByPrefix(ctx, bucketSessionEventsByUser, sessionEventByUserPrefix(userID))
+	all, err := r.listByOwner(ctx, r.byUser, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list session events by user: %w", err)
 	}
@@ -77,41 +81,20 @@ func (r *EventRepository) ListByUser(
 	return sliceutil.Paginate(all, offset, limit), nil
 }
 
-// listByPrefix scans the given index bucket for keys matching prefix, loads
-// the corresponding events from the primary bucket and returns them oldest
-// first. Index keys end in a random event ID, so key order says nothing about
-// time; events with equal timestamps are ordered by ID to stay deterministic.
-func (r *EventRepository) listByPrefix(
+// listByOwner loads owner's events through idx and returns them oldest first.
+// Index keys end in a random event ID, so key order says nothing about time;
+// events with equal timestamps are ordered by ID to stay deterministic.
+func (r *EventRepository) listByOwner(
 	ctx context.Context,
-	indexBucket string,
-	prefix []byte,
+	idx ownerindex.Index,
+	owner string,
 ) ([]*domain.SessionEvent, error) {
-	var events []*domain.SessionEvent
-
-	q := r.dbm.GetQuerier(ctx)
-
-	err := q.Bucket(indexBucket).ForEach(func(k, _ []byte) error {
-		if len(k) <= len(prefix) || !hasPrefix(k, prefix) {
-			return nil
-		}
-
-		eventID := string(k[len(prefix):])
-
-		m, err := bbolt.Get[internal.SessionEventMeta](q, bucketSessionEvents, []byte(eventID))
-		if errors.Is(err, bbolt.ErrNotFound) {
-			return nil // orphaned index entry — skip
-		}
-		if err != nil {
-			return fmt.Errorf("get session event %s: %w", eventID, err)
-		}
-
-		events = append(events, internal.SessionEventMetaToDomain(m))
-
-		return nil
-	})
+	metas, err := idx.Load[internal.SessionEventMeta](r.dbm.GetQuerier(ctx), owner, bucketSessionEvents)
 	if err != nil {
 		return nil, fmt.Errorf("scan session events: %w", err)
 	}
+
+	events := sliceutil.Map(metas, internal.SessionEventMetaToDomain)
 
 	slices.SortFunc(events, func(a, b *domain.SessionEvent) int {
 		if c := a.Timestamp.Compare(b.Timestamp); c != 0 {
