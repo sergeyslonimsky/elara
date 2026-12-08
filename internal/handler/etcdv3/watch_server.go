@@ -494,6 +494,35 @@ func (s *WatchServer) cancelOnAuthzError(
 // compacted revision as CompactRevision, no CancelReason, and header revision
 // 0. clientv3 surfaces it as rpctypes.ErrCompacted on the watch channel. It
 // reports whether err was such an error.
+// cancelOnReplayError ends watcher w after reading the revision log failed.
+// A refused or compacted read is cancelled the way etcd cancels it. Any other
+// failure is cancelled too, with the reason: the watcher can no longer tell
+// what it missed, and a client left with a watch nobody serves would wait for
+// events forever. Nothing is sent if the watch itself has already ended.
+func (s *WatchServer) cancelOnReplayError(
+	ctx context.Context,
+	w *watcher,
+	err error,
+	send func(*etcdserverpb.WatchResponse) error,
+) {
+	if s.cancelOnAuthzError(ctx, w, err, send) || s.cancelOnCompacted(ctx, w, err, send) {
+		return
+	}
+
+	if ctx.Err() != nil {
+		return
+	}
+
+	slog.WarnContext(ctx, "watch replay failed; cancelling the watch", "error", err, "watch_id", w.id)
+
+	s.cancelWatch(ctx, w, &etcdserverpb.WatchResponse{
+		Header:       newHeader(0),
+		WatchId:      w.id,
+		Canceled:     true,
+		CancelReason: "watch replay failed",
+	}, send)
+}
+
 func (s *WatchServer) cancelOnCompacted(
 	ctx context.Context,
 	w *watcher,
@@ -592,9 +621,7 @@ func (s *WatchServer) runWatcher(
 	for {
 		replayed, err := s.replayHistory(ctx, w, lastSent+1, send)
 		if err != nil {
-			if !s.cancelOnAuthzError(ctx, w, err, send) && !s.cancelOnCompacted(ctx, w, err, send) {
-				slog.Warn("watch replay failed", "error", err, "watch_id", w.id)
-			}
+			s.cancelOnReplayError(ctx, w, err, send)
 
 			return
 		}

@@ -1345,32 +1345,51 @@ func TestWatchServer_Tracker_NoConnID_NoTracking(t *testing.T) {
 	assert.Equal(t, 0, tr.get(""), "no connID → no Inc/Dec calls")
 }
 
-func TestWatchServer_ReplayError_IsTolerated(t *testing.T) {
+// A watch whose revision log cannot be read is cancelled with a reason and
+// releases its subscription, rather than left open with nobody serving it;
+// the stream itself keeps running for its other watches.
+func TestWatchServer_ReplayError_CancelsTheWatch(t *testing.T) {
 	t.Parallel()
 
-	repo := &fakeWatchRepo{rev: 5, listErr: errors.New("db unavailable")}
-	ws := etcdv3.NewWatchServer(repo, &fakeWatchPublisher{}, testAuthz())
+	tests := []struct {
+		name          string
+		startRevision int64
+	}{
+		{name: "start revision in the past", startRevision: 1},
+		{name: "no start revision"},
+	}
 
-	ctx := t.Context()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	stream := newFakeStream(ctx)
-	done := make(chan error, 1)
-	go func() { done <- ws.Watch(stream) }()
+			repo := &fakeWatchRepo{rev: 5, listErr: errors.New("db unavailable")}
+			pub := &fakeWatchPublisher{}
+			ws := etcdv3.NewWatchServer(repo, pub, testAuthz())
 
-	stream.pushReq(&etcdserverpb.WatchRequest{
-		RequestUnion: &etcdserverpb.WatchRequest_CreateRequest{
-			CreateRequest: &etcdserverpb.WatchCreateRequest{
-				Key: []byte("/default/foo"), StartRevision: 1,
-			},
-		},
-	})
+			stream := newFakeStream(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- ws.Watch(stream) }()
 
-	// Even though replay errors, Watch() must keep running — replay failure is internal.
-	waitForResps(t, stream, 1) // Created ack delivered before replay starts
+			stream.pushReq(&etcdserverpb.WatchRequest{
+				RequestUnion: &etcdserverpb.WatchRequest_CreateRequest{
+					CreateRequest: &etcdserverpb.WatchCreateRequest{
+						Key: []byte("/default/foo"), StartRevision: tt.startRevision,
+					},
+				},
+			})
 
-	// Close stream to exit Watch cleanly.
-	stream.close()
-	awaitWatchExit(t, done)
+			resps := waitForResps(t, stream, 2)
+			assert.True(t, resps[0].GetCreated())
+			assert.True(t, resps[1].GetCanceled())
+			assert.Equal(t, resps[0].GetWatchId(), resps[1].GetWatchId())
+			assert.NotEmpty(t, resps[1].GetCancelReason())
+			waitForSubscriptions(t, pub, 0)
+
+			stream.close()
+			awaitWatchExit(t, done)
+		})
+	}
 }
 
 // watchedEvent is the part of a delivered event the filter tests compare.
