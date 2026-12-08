@@ -9,18 +9,9 @@ import (
 
 // ListParams carries pagination, sort, and search options accepted by List.
 type ListParams struct {
-	Limit  int
-	Offset int
-	Sort   domain.SortParams
-	Query  string
-}
+	domain.PageParams
 
-// ListResult is the paginated response returned by List.
-type ListResult struct {
-	Groups []*domain.Group
-	Total  int
-	Limit  int
-	Offset int
+	Query string
 }
 
 // List returns groups the authenticated caller can read.
@@ -34,20 +25,14 @@ func (s *Service) List(
 	ctx context.Context,
 	user domain.AuthInfo,
 	params ListParams,
-) (*ListResult, error) {
-	limit := params.Limit
-	if limit <= 0 {
-		limit = defaultListLimit
-	}
+) (*domain.Page[*domain.Group], error) {
+	page := params.WithDefaults()
 
 	scope := s.pdp.EffectiveDomains(user.UserID, domain.ObjectGroup, domain.ActionRead)
 	if scope.IsEmpty() {
-		return &ListResult{
-			Groups: []*domain.Group{},
-			Total:  0,
-			Limit:  limit,
-			Offset: params.Offset,
-		}, nil
+		empty := domain.EmptyPage[*domain.Group](page)
+
+		return &empty, nil
 	}
 
 	filter := domain.GroupFilter{
@@ -55,13 +40,8 @@ func (s *Service) List(
 		Wildcard: scope.Wildcard,
 		Search:   params.Query,
 	}
-	repoParams := domain.GroupListParams{
-		Limit:  limit,
-		Offset: params.Offset,
-		Sort:   params.Sort,
-	}
 
-	groups, total, err := s.store.List(ctx, filter, repoParams)
+	groups, total, err := s.store.List(ctx, filter, page)
 	if err != nil {
 		return nil, fmt.Errorf("list groups: %w", err)
 	}
@@ -70,10 +50,10 @@ func (s *Service) List(
 	// metadata view only. Callers needing the full composed view fetch
 	// individual groups through Get.
 
-	return &ListResult{
-		Groups: groups,
+	return &domain.Page[*domain.Group]{
+		Items:  groups,
 		Total:  total,
-		Limit:  limit,
-		Offset: params.Offset,
+		Limit:  page.Limit,
+		Offset: page.Offset,
 	}, nil
 }

@@ -30,7 +30,7 @@ func (s *Service) Groups(ctx context.Context, actor domain.AuthInfo, query Query
 	groups, _, err := s.groups.List(
 		ctx,
 		domain.GroupFilter{Wildcard: true, Search: query.Search},
-		domain.GroupListParams{},
+		domain.PageParams{},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list groups: %w", err)

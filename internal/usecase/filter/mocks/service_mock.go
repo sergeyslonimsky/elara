@@ -81,7 +81,7 @@ func (m *MocknamespaceLister) EXPECT() *MocknamespaceListerMockRecorder {
 }
 
 // List mocks base method.
-func (m *MocknamespaceLister) List(ctx context.Context, filter domain.NamespaceFilter, params domain.NamespaceListParams) ([]*domain.Namespace, int, error) {
+func (m *MocknamespaceLister) List(ctx context.Context, filter domain.NamespaceFilter, params domain.PageParams) ([]*domain.Namespace, int, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx, filter, params)
 	ret0, _ := ret[0].([]*domain.Namespace)
@@ -121,7 +121,7 @@ func (m *MockgroupLister) EXPECT() *MockgroupListerMockRecorder {
 }
 
 // List mocks base method.
-func (m *MockgroupLister) List(ctx context.Context, filter domain.GroupFilter, params domain.GroupListParams) ([]*domain.Group, int, error) {
+func (m *MockgroupLister) List(ctx context.Context, filter domain.GroupFilter, params domain.PageParams) ([]*domain.Group, int, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx, filter, params)
 	ret0, _ := ret[0].([]*domain.Group)
@@ -161,7 +161,7 @@ func (m *MockuserLister) EXPECT() *MockuserListerMockRecorder {
 }
 
 // List mocks base method.
-func (m *MockuserLister) List(ctx context.Context, filter domain.UserFilter, params domain.UserListParams) ([]*domain.User, int, error) {
+func (m *MockuserLister) List(ctx context.Context, filter domain.UserFilter, params domain.PageParams) ([]*domain.User, int, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx, filter, params)
 	ret0, _ := ret[0].([]*domain.User)

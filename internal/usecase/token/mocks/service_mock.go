@@ -183,7 +183,7 @@ func (mr *MockstoreMockRecorder) GetByUsername(ctx, username any) *gomock.Call {
 }
 
 // List mocks base method.
-func (m *Mockstore) List(ctx context.Context, filter domain.TokenFilter, params domain.TokenListParams) ([]*domain.Token, int, error) {
+func (m *Mockstore) List(ctx context.Context, filter domain.TokenFilter, params domain.PageParams) ([]*domain.Token, int, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx, filter, params)
 	ret0, _ := ret[0].([]*domain.Token)

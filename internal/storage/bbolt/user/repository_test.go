@@ -480,7 +480,7 @@ func TestRepository_List_Filter(t *testing.T) {
 		repo := newRepo(t)
 		seedListUsers(t, repo)
 
-		got, total, err := repo.List(t.Context(), domain.UserFilter{AnyUser: true}, domain.UserListParams{})
+		got, total, err := repo.List(t.Context(), domain.UserFilter{AnyUser: true}, domain.PageParams{})
 		require.NoError(t, err)
 		assert.Len(t, got, 3)
 		assert.Equal(t, 3, total)
@@ -499,7 +499,7 @@ func TestRepository_List_Filter(t *testing.T) {
 			},
 		}
 
-		got, total, err := repo.List(t.Context(), filter, domain.UserListParams{})
+		got, total, err := repo.List(t.Context(), filter, domain.PageParams{})
 		require.NoError(t, err)
 		assert.Len(t, got, 2)
 		assert.Equal(t, 2, total)
@@ -514,7 +514,7 @@ func TestRepository_List_Filter(t *testing.T) {
 		got, total, err := repo.List(
 			t.Context(),
 			domain.UserFilter{AnyUser: true, Search: "BOB"},
-			domain.UserListParams{},
+			domain.PageParams{},
 		)
 		require.NoError(t, err)
 		assert.Len(t, got, 1)
@@ -531,7 +531,7 @@ func TestRepository_List_Filter(t *testing.T) {
 		got, total, err := repo.List(
 			t.Context(),
 			domain.UserFilter{AnyUser: true, Search: "carol"},
-			domain.UserListParams{},
+			domain.PageParams{},
 		)
 		require.NoError(t, err)
 		assert.Len(t, got, 1)
@@ -549,7 +549,7 @@ func TestRepository_List_Pagination(t *testing.T) {
 	got, total, err := repo.List(
 		t.Context(),
 		domain.UserFilter{AnyUser: true},
-		domain.UserListParams{Offset: 1, Limit: 1},
+		domain.PageParams{Offset: 1, Limit: 1},
 	)
 	require.NoError(t, err)
 	assert.Len(t, got, 1)
@@ -609,7 +609,7 @@ func TestRepository_List_Sort(t *testing.T) {
 			got, _, err := repo.List(
 				t.Context(),
 				domain.UserFilter{AnyUser: true},
-				domain.UserListParams{Sort: tt.sort},
+				domain.PageParams{Sort: tt.sort},
 			)
 			require.NoError(t, err)
 			require.Len(t, got, 3)

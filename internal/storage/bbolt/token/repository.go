@@ -26,6 +26,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
+	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
@@ -238,7 +239,7 @@ func (r *Repository) UpdateLastUsed(ctx context.Context, tokenHash, ip string, a
 func (r *Repository) List(
 	ctx context.Context,
 	filter domain.TokenFilter,
-	params domain.TokenListParams,
+	params domain.PageParams,
 ) ([]*domain.Token, int, error) {
 	var matches []*domain.Token
 
@@ -279,14 +280,14 @@ func (r *Repository) List(
 
 	sortTokens(matches, params.Sort)
 	total := len(matches)
-	paginated := paginate(matches, params.Offset, params.Limit)
+	paginated := sliceutil.Paginate(matches, params.Offset, params.Limit)
 
 	return paginated, total, nil
 }
 
 // ListAll returns every token without filter / pagination.
 func (r *Repository) ListAll(ctx context.Context) ([]*domain.Token, error) {
-	tokens, _, err := r.List(ctx, domain.TokenFilter{AnyNamespace: true}, domain.TokenListParams{})
+	tokens, _, err := r.List(ctx, domain.TokenFilter{AnyNamespace: true}, domain.PageParams{})
 	if err != nil {
 		return nil, err
 	}
@@ -381,21 +382,4 @@ func lastUsedBefore(a, b *domain.Token) bool {
 	default:
 		return a.LastUsedAt.Before(*b.LastUsedAt)
 	}
-}
-
-func paginate(tokens []*domain.Token, offset, limit int) []*domain.Token {
-	if offset < 0 {
-		offset = 0
-	}
-
-	if offset >= len(tokens) {
-		return []*domain.Token{}
-	}
-
-	end := len(tokens)
-	if limit > 0 && offset+limit < end {
-		end = offset + limit
-	}
-
-	return tokens[offset:end]
 }

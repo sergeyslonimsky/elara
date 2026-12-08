@@ -7,22 +7,11 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
-const defaultListLimit = 20
-
 // ListParams carries pagination, sort, and search options accepted by List.
 type ListParams struct {
-	Limit  int
-	Offset int
-	Sort   domain.SortParams
-	Query  string
-}
+	domain.PageParams
 
-// ListResult is the paginated response returned by List.
-type ListResult struct {
-	Users  []*domain.User
-	Total  int
-	Limit  int
-	Offset int
+	Query string
 }
 
 // List returns users visible to the caller using a two-tier authorization
@@ -39,12 +28,9 @@ func (s *Service) List(
 	ctx context.Context,
 	actor domain.AuthInfo,
 	params ListParams,
-) (*ListResult, error) {
-	limit := params.Limit
-	if limit <= 0 {
-		limit = defaultListLimit
-	}
-
+) (*domain.Page[*domain.User], error) {
+	page := params.WithDefaults()
+	empty := domain.EmptyPage[*domain.User](page)
 	filter := domain.UserFilter{Search: params.Query}
 
 	// Fast path: global User:Read.
@@ -56,40 +42,25 @@ func (s *Service) List(
 		case groupScope.Wildcard:
 			filter.AnyUser = true
 		case groupScope.IsEmpty():
-			return emptyList(limit, params.Offset), nil
+			return &empty, nil
 		default:
 			userIDs := s.pap.MembersOfScope(groupScope)
 			if len(userIDs) == 0 {
-				return emptyList(limit, params.Offset), nil
+				return &empty, nil
 			}
 			filter.UserIDs = userIDs
 		}
 	}
 
-	repoParams := domain.UserListParams{
-		Limit:  limit,
-		Offset: params.Offset,
-		Sort:   params.Sort,
-	}
-
-	users, total, err := s.store.List(ctx, filter, repoParams)
+	users, total, err := s.store.List(ctx, filter, page)
 	if err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
 	}
 
-	return &ListResult{
-		Users:  users,
+	return &domain.Page[*domain.User]{
+		Items:  users,
 		Total:  total,
-		Limit:  limit,
-		Offset: params.Offset,
+		Limit:  page.Limit,
+		Offset: page.Offset,
 	}, nil
-}
-
-func emptyList(limit, offset int) *ListResult {
-	return &ListResult{
-		Users:  []*domain.User{},
-		Total:  0,
-		Limit:  limit,
-		Offset: offset,
-	}
 }

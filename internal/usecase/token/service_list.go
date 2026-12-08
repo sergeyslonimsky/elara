@@ -7,22 +7,12 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
 
-const defaultListLimit = 20
-
 type ListParams struct {
-	Limit       int
-	Offset      int
-	Sort        domain.SortParams
+	domain.PageParams
+
 	QueryParams []string
 	IssuedBy    []string // optional narrow to specific issuers
 	Namespaces  []string // optional narrow to tokens granting these namespaces
-}
-
-type ListResult struct {
-	Tokens []*domain.Token
-	Total  int
-	Limit  int
-	Offset int
 }
 
 // List returns tokens the authenticated caller can see, scoped by the
@@ -34,20 +24,14 @@ func (s *Service) List(
 	ctx context.Context,
 	user domain.AuthInfo,
 	params ListParams,
-) (*ListResult, error) {
-	limit := params.Limit
-	if limit <= 0 {
-		limit = defaultListLimit
-	}
+) (*domain.Page[*domain.Token], error) {
+	page := params.WithDefaults()
 
 	scope := s.pdp.EffectiveDomains(user.UserID, domain.ObjectToken, domain.ActionRead)
 	if scope.IsEmpty() {
-		return &ListResult{
-			Tokens: []*domain.Token{},
-			Total:  0,
-			Limit:  limit,
-			Offset: params.Offset,
-		}, nil
+		empty := domain.EmptyPage[*domain.Token](page)
+
+		return &empty, nil
 	}
 
 	filter := domain.TokenFilter{
@@ -57,21 +41,16 @@ func (s *Service) List(
 		Namespaces:      params.Namespaces,
 		QueryParams:     params.QueryParams,
 	}
-	repoParams := domain.TokenListParams{
-		Limit:  limit,
-		Offset: params.Offset,
-		Sort:   params.Sort,
-	}
 
-	tokens, total, err := s.store.List(ctx, filter, repoParams)
+	tokens, total, err := s.store.List(ctx, filter, page)
 	if err != nil {
 		return nil, fmt.Errorf("list tokens: %w", err)
 	}
 
-	return &ListResult{
-		Tokens: tokens,
+	return &domain.Page[*domain.Token]{
+		Items:  tokens,
 		Total:  total,
-		Limit:  limit,
-		Offset: params.Offset,
+		Limit:  page.Limit,
+		Offset: page.Offset,
 	}, nil
 }

@@ -29,7 +29,7 @@ func (s *Service) Users(ctx context.Context, actor domain.AuthInfo, query Query)
 	users, _, err := s.users.List(
 		ctx,
 		domain.UserFilter{AnyUser: true, Search: query.Search},
-		domain.UserListParams{},
+		domain.PageParams{},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list users: %w", err)

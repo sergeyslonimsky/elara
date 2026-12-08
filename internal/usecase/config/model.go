@@ -7,11 +7,10 @@ import (
 )
 
 type ListParams struct {
+	domain.PageParams
+
 	Namespace string
 	Path      string
-	Limit     int
-	Offset    int
-	Sort      domain.SortParams
 	Query     string
 }
 
@@ -28,26 +27,11 @@ type DirectoryEntry struct {
 	NamespaceLocked bool
 }
 
-type ListResult struct {
-	Entries []*DirectoryEntry
-	Total   int
-	Limit   int
-	Offset  int
-}
-
 type SearchParams struct {
+	domain.PageParams
+
 	Query     string
 	Namespace string
-	Limit     int
-	Offset    int
-	Sort      domain.SortParams
-}
-
-type SearchResult struct {
-	Results []*domain.ConfigSummary
-	Total   int
-	Limit   int
-	Offset  int
 }
 
 // KVHash is the hash of the whole key space at one revision.

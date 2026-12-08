@@ -34,7 +34,7 @@ func (s *Service) Namespaces(
 		filter.Wildcard = true
 	}
 
-	namespaces, _, err := s.namespaces.List(ctx, filter, domain.NamespaceListParams{})
+	namespaces, _, err := s.namespaces.List(ctx, filter, domain.PageParams{})
 	if err != nil {
 		return nil, fmt.Errorf("list namespaces: %w", err)
 	}

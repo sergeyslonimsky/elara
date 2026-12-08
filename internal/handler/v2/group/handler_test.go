@@ -494,15 +494,13 @@ func TestHandler_ListGroups(t *testing.T) {
 				actor := actorInfo("actor@example.com")
 
 				uc := group_mock.NewMockgroupUsecase(ctrl)
-				uc.EXPECT().List(ctx, actor, groupuc.ListParams{
-					Limit:  10,
-					Offset: 0,
-					Query:  "team",
-				}).Return(&groupuc.ListResult{
-					Groups: []*domain.Group{{Name: "team-a"}, {Name: "team-b"}},
-					Total:  2,
-					Limit:  10,
-				}, nil)
+				uc.EXPECT().
+					List(ctx, actor, groupuc.ListParams{Limit: 10, Offset: 0, Query: "team"}).
+					Return(&domain.Page[*domain.Group]{
+						Items: []*domain.Group{{Name: "team-a"}, {Name: "team-b"}},
+						Total: 2,
+						Limit: 10,
+					}, nil)
 
 				return group.NewHandler(group_mock.NewMockauthz(ctrl), uc), ctx
 			},

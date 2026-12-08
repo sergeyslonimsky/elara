@@ -213,10 +213,10 @@ func (mr *MockconfigUsecaseMockRecorder) History(ctx, in any) *gomock.Call {
 }
 
 // List mocks base method.
-func (m *MockconfigUsecase) List(ctx context.Context, params config.ListParams) (*config.ListResult, error) {
+func (m *MockconfigUsecase) List(ctx context.Context, params config.ListParams) (*domain.Page[*config.DirectoryEntry], error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx, params)
-	ret0, _ := ret[0].(*config.ListResult)
+	ret0, _ := ret[0].(*domain.Page[*config.DirectoryEntry])
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -242,10 +242,10 @@ func (mr *MockconfigUsecaseMockRecorder) Lock(ctx, in any) *gomock.Call {
 }
 
 // Search mocks base method.
-func (m *MockconfigUsecase) Search(ctx context.Context, params config.SearchParams) (*config.SearchResult, error) {
+func (m *MockconfigUsecase) Search(ctx context.Context, params config.SearchParams) (*domain.Page[*domain.ConfigSummary], error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Search", ctx, params)
-	ret0, _ := ret[0].(*config.SearchResult)
+	ret0, _ := ret[0].(*domain.Page[*domain.ConfigSummary])
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

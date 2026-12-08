@@ -358,13 +358,9 @@ func TestHandler_ListNamespaces(t *testing.T) {
 				az := namespace_mock.NewMockauthz(ctrl)
 				uc := namespace_mock.NewMockusecase(ctrl)
 				uc.EXPECT().
-					List(gomock.Any(), nsuc.ListParams{
-						Query:  "prod",
-						Limit:  10,
-						Offset: 0,
-					}).
-					Return(&nsuc.ListResult{
-						Namespaces: []*domain.Namespace{
+					List(gomock.Any(), nsuc.ListParams{Query: "prod", Limit: 10, Offset: 0}).
+					Return(&domain.Page[*domain.Namespace]{
+						Items: []*domain.Namespace{
 							{
 								Name:        "prod",
 								ConfigCount: 5,

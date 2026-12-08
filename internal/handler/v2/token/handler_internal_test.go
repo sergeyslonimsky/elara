@@ -124,10 +124,10 @@ func TestTokenHandler_ListTokens(t *testing.T) {
 					List(gomock.Any(), gomock.Any(), tokenuc.ListParams{
 						IssuedBy: []string{"user@example.com"},
 					}).
-					Return(&tokenuc.ListResult{
-						Tokens: []*domain.Token{{ID: "t1", IssuedBy: "user@example.com"}},
-						Total:  1,
-						Limit:  20,
+					Return(&domain.Page[*domain.Token]{
+						Items: []*domain.Token{{ID: "t1", IssuedBy: "user@example.com"}},
+						Total: 1,
+						Limit: 20,
 					}, nil)
 			},
 			wantLen: 1,
@@ -138,10 +138,10 @@ func TestTokenHandler_ListTokens(t *testing.T) {
 			mock: func(uc *token_mock.Mockusecase) {
 				uc.EXPECT().
 					List(gomock.Any(), gomock.Any(), tokenuc.ListParams{}).
-					Return(&tokenuc.ListResult{
-						Tokens: []*domain.Token{{ID: "t1", IssuedBy: "user@example.com"}},
-						Total:  1,
-						Limit:  20,
+					Return(&domain.Page[*domain.Token]{
+						Items: []*domain.Token{{ID: "t1", IssuedBy: "user@example.com"}},
+						Total: 1,
+						Limit: 20,
 					}, nil)
 			},
 			wantLen: 1,
@@ -393,7 +393,7 @@ func TestTokenHandler_ListTokens_Pagination(t *testing.T) {
 						Offset: 5,
 						Sort:   domain.SortParams{Field: "created_at", Desc: true},
 					}).
-					Return(&tokenuc.ListResult{}, nil)
+					Return(&domain.Page[*domain.Token]{}, nil)
 			},
 		},
 		{

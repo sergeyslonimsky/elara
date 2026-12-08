@@ -2,14 +2,12 @@ package namespace
 
 import (
 	"context"
-	"fmt"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	v2 "github.com/sergeyslonimsky/elara/internal/handler/v2"
-	commonv1 "github.com/sergeyslonimsky/elara/internal/proto/elara/common/v1"
 	namespacev2 "github.com/sergeyslonimsky/elara/internal/proto/elara/namespace/v1"
 	nsuc "github.com/sergeyslonimsky/elara/internal/usecase/namespace"
 )
@@ -32,7 +30,7 @@ type (
 		Create(ctx context.Context, ns *domain.Namespace) (*domain.Namespace, error)
 		Get(ctx context.Context, name string) (*domain.Namespace, error)
 		Update(ctx context.Context, name, description string) (*domain.Namespace, error)
-		List(ctx context.Context, params nsuc.ListParams) (*nsuc.ListResult, error)
+		List(ctx context.Context, params nsuc.ListParams) (*domain.Page[*domain.Namespace], error)
 		Delete(ctx context.Context, name string) error
 		Lock(ctx context.Context, name string) error
 		Unlock(ctx context.Context, name string) error
@@ -111,43 +109,27 @@ func (h *Handler) ListNamespaces(
 	ctx context.Context,
 	req *connect.Request[namespacev2.ListNamespacesRequest],
 ) (*connect.Response[namespacev2.ListNamespacesResponse], error) {
-	params := nsuc.ListParams{
-		Sort:  v2.ProtoSortToDomain(req.Msg.GetSort()),
-		Query: req.Msg.GetQuery(),
+	page, err := v2.PageParams(req.Msg.GetPagination(), v2.ProtoSortToDomain(req.Msg.GetSort()))
+	if err != nil {
+		return nil, err
 	}
 
-	if p := req.Msg.GetPagination(); p != nil {
-		limit, err := v2.NormalizeLimit(p.GetLimit())
-		if err != nil {
-			return nil, fmt.Errorf("normalize limit: %w", err)
-		}
-
-		offset, err := v2.NormalizeOffset(p.GetOffset())
-		if err != nil {
-			return nil, fmt.Errorf("normalize offset: %w", err)
-		}
-
-		params.Limit = limit
-		params.Offset = offset
-	}
-
-	result, err := h.uc.List(ctx, params)
+	result, err := h.uc.List(ctx, nsuc.ListParams{
+		PageParams: page,
+		Query:      req.Msg.GetQuery(),
+	})
 	if err != nil {
 		return nil, v2.ToConnectError(err)
 	}
 
-	protos := make([]*namespacev2.Namespace, 0, len(result.Namespaces))
-	for _, ns := range result.Namespaces {
+	protos := make([]*namespacev2.Namespace, 0, len(result.Items))
+	for _, ns := range result.Items {
 		protos = append(protos, domainNamespaceToProto(ns))
 	}
 
 	return connect.NewResponse(&namespacev2.ListNamespacesResponse{
 		Namespaces: protos,
-		Pagination: &commonv1.PaginationResponse{
-			Total:  int32(result.Total),
-			Limit:  int32(result.Limit),
-			Offset: int32(result.Offset),
-		},
+		Pagination: v2.PageResponse(*result),
 	}), nil
 }
 

@@ -55,7 +55,7 @@ func TestService_Groups(t *testing.T) {
 
 				groups := filtermock.NewMockgroupLister(ctrl)
 				groups.EXPECT().
-					List(gomock.Any(), domain.GroupFilter{Wildcard: true, Search: "x"}, domain.GroupListParams{}).
+					List(gomock.Any(), domain.GroupFilter{Wildcard: true, Search: "x"}, domain.PageParams{}).
 					Return([]*domain.Group{
 						{Name: "alpha", DisplayName: "Alpha Group"},
 						{Name: "beta", DisplayName: "Beta Group"},
@@ -84,7 +84,7 @@ func TestService_Groups(t *testing.T) {
 
 				groups := filtermock.NewMockgroupLister(ctrl)
 				groups.EXPECT().
-					List(gomock.Any(), domain.GroupFilter{Wildcard: true}, domain.GroupListParams{}).
+					List(gomock.Any(), domain.GroupFilter{Wildcard: true}, domain.PageParams{}).
 					Return([]*domain.Group{
 						{Name: "alpha", DisplayName: "Alpha Group"},
 						{Name: "beta", DisplayName: "Beta Group"},

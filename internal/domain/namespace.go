@@ -19,15 +19,6 @@ type NamespaceFilter struct {
 	Search   string
 }
 
-// NamespaceListParams carries pagination and sort options for namespace list
-// queries. It is consumed both by the use case (which forwards it) and the
-// storage adapter (which applies it after filter + search + sort).
-type NamespaceListParams struct {
-	Limit  int
-	Offset int
-	Sort   SortParams
-}
-
 type Namespace struct {
 	Name        string
 	DisplayName string

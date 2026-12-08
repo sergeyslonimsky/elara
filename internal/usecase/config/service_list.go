@@ -12,9 +12,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 )
 
-const defaultListLimit = 20
-
-func (s *Service) List(ctx context.Context, params ListParams) (*ListResult, error) {
+func (s *Service) List(ctx context.Context, params ListParams) (*domain.Page[*DirectoryEntry], error) {
 	path := pathutil.Normalize(params.Path)
 
 	prefix := path
@@ -43,20 +41,13 @@ func (s *Service) List(ctx context.Context, params ListParams) (*ListResult, err
 		entries = filtered
 	}
 
-	limit := params.Limit
-	if limit <= 0 {
-		limit = defaultListLimit
-	}
+	page := params.WithDefaults()
 
-	total := len(entries)
-	offset := params.Offset
-	paginated := sliceutil.Paginate(entries, offset, limit)
-
-	return &ListResult{
-		Entries: paginated,
-		Total:   total,
-		Limit:   limit,
-		Offset:  offset,
+	return &domain.Page[*DirectoryEntry]{
+		Items:  sliceutil.Paginate(entries, page.Offset, page.Limit),
+		Total:  len(entries),
+		Limit:  page.Limit,
+		Offset: page.Offset,
 	}, nil
 }
 

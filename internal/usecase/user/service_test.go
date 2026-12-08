@@ -291,7 +291,7 @@ func TestService_List(t *testing.T) {
 		assert.Equal(t, 2, got.Total)
 		assert.Equal(t, 20, got.Limit)
 		assert.Equal(t, 0, got.Offset)
-		assert.Len(t, got.Users, 2)
+		assert.Len(t, got.Items, 2)
 	})
 
 	t.Run("search filter forwarded to store", func(t *testing.T) {
@@ -304,8 +304,8 @@ func TestService_List(t *testing.T) {
 
 		got, err := st.svc.List(t.Context(), adminActor(), user.ListParams{Query: "ali"})
 		require.NoError(t, err)
-		require.Len(t, got.Users, 1)
-		assert.Equal(t, "alice@example.com", got.Users[0].Email)
+		require.Len(t, got.Items, 1)
+		assert.Equal(t, "alice@example.com", got.Items[0].Email)
 	})
 
 	t.Run("pagination forwarded to store", func(t *testing.T) {
@@ -322,7 +322,7 @@ func TestService_List(t *testing.T) {
 		assert.Equal(t, 1, got.Limit)
 		assert.Equal(t, 1, got.Offset)
 		assert.Equal(t, 3, got.Total)
-		assert.Len(t, got.Users, 1)
+		assert.Len(t, got.Items, 1)
 	})
 
 	t.Run("empty scope returns empty without enumerating users", func(t *testing.T) {
@@ -336,7 +336,7 @@ func TestService_List(t *testing.T) {
 
 		got, err := st.svc.List(t.Context(), actor(), user.ListParams{})
 		require.NoError(t, err)
-		assert.Empty(t, got.Users)
+		assert.Empty(t, got.Items)
 		assert.Equal(t, 0, got.Total)
 		assert.Equal(t, 20, got.Limit)
 	})
@@ -366,8 +366,8 @@ func TestService_List(t *testing.T) {
 
 		got, err := st.svc.List(t.Context(), actor(), user.ListParams{})
 		require.NoError(t, err)
-		require.Len(t, got.Users, 2)
-		emails := []string{got.Users[0].Email, got.Users[1].Email}
+		require.Len(t, got.Items, 2)
+		emails := []string{got.Items[0].Email, got.Items[1].Email}
 		assert.ElementsMatch(t, []string{"alice@x", "bob@x"}, emails)
 	})
 }

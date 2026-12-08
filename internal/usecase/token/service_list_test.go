@@ -26,7 +26,7 @@ func TestService_List(t *testing.T) {
 		caller   string
 		params   token.ListParams
 		mockFunc func(m mocks)
-		want     *token.ListResult
+		want     *domain.Page[*domain.Token]
 		errIs    error
 		wantErr  string
 	}{
@@ -41,15 +41,10 @@ func TestService_List(t *testing.T) {
 				m.store.EXPECT().List(gomock.Any(), domain.TokenFilter{
 					NamespaceScopes: nil,
 					AnyNamespace:    true,
-				}, domain.TokenListParams{Limit: 20}).
+				}, domain.PageParams{Limit: 20}).
 					Return(resultTokens, 2, nil)
 			},
-			want: &token.ListResult{
-				Tokens: resultTokens,
-				Total:  2,
-				Limit:  20,
-				Offset: 0,
-			},
+			want: &domain.Page[*domain.Token]{Items: resultTokens, Total: 2, Limit: 20, Offset: 0},
 		},
 		{
 			name:   "explicit token scope forwards NamespaceScopes",
@@ -64,15 +59,10 @@ func TestService_List(t *testing.T) {
 				m.store.EXPECT().List(gomock.Any(), domain.TokenFilter{
 					NamespaceScopes: map[string]struct{}{"ns1": {}, "ns2": {}},
 					AnyNamespace:    false,
-				}, domain.TokenListParams{Limit: 20}).
+				}, domain.PageParams{Limit: 20}).
 					Return(resultTokens, 2, nil)
 			},
-			want: &token.ListResult{
-				Tokens: resultTokens,
-				Total:  2,
-				Limit:  20,
-				Offset: 0,
-			},
+			want: &domain.Page[*domain.Token]{Items: resultTokens, Total: 2, Limit: 20, Offset: 0},
 		},
 		{
 			name:   "empty token scope returns empty result without calling store",
@@ -83,12 +73,7 @@ func TestService_List(t *testing.T) {
 					EffectiveDomains(testUserID, domain.ObjectToken, domain.ActionRead).
 					Return(authz.DomainSet{Explicit: map[string]struct{}{}})
 			},
-			want: &token.ListResult{
-				Tokens: []*domain.Token{},
-				Total:  0,
-				Limit:  20,
-				Offset: 0,
-			},
+			want: &domain.Page[*domain.Token]{Items: []*domain.Token{}, Total: 0, Limit: 20, Offset: 0},
 		},
 		{
 			name:   "IssuedBy forwarded to filter",
@@ -101,15 +86,10 @@ func TestService_List(t *testing.T) {
 				m.store.EXPECT().List(gomock.Any(), domain.TokenFilter{
 					AnyNamespace: true,
 					IssuedBy:     []string{"alice@example.com"},
-				}, domain.TokenListParams{Limit: 20}).
+				}, domain.PageParams{Limit: 20}).
 					Return(resultTokens[:1], 1, nil)
 			},
-			want: &token.ListResult{
-				Tokens: resultTokens[:1],
-				Total:  1,
-				Limit:  20,
-				Offset: 0,
-			},
+			want: &domain.Page[*domain.Token]{Items: resultTokens[:1], Total: 1, Limit: 20, Offset: 0},
 		},
 		{
 			name:   "QueryParams forwarded as filter.QueryParams",
@@ -122,15 +102,10 @@ func TestService_List(t *testing.T) {
 				m.store.EXPECT().List(gomock.Any(), domain.TokenFilter{
 					AnyNamespace: true,
 					QueryParams:  []string{"prod"},
-				}, domain.TokenListParams{Limit: 20}).
+				}, domain.PageParams{Limit: 20}).
 					Return(resultTokens, 2, nil)
 			},
-			want: &token.ListResult{
-				Tokens: resultTokens,
-				Total:  2,
-				Limit:  20,
-				Offset: 0,
-			},
+			want: &domain.Page[*domain.Token]{Items: resultTokens, Total: 2, Limit: 20, Offset: 0},
 		},
 		{
 			name:   "pagination forwarded",
@@ -142,15 +117,10 @@ func TestService_List(t *testing.T) {
 					Return(authz.DomainSet{Wildcard: true})
 				m.store.EXPECT().List(gomock.Any(), domain.TokenFilter{
 					AnyNamespace: true,
-				}, domain.TokenListParams{Limit: 5, Offset: 10}).
+				}, domain.PageParams{Limit: 5, Offset: 10}).
 					Return([]*domain.Token{}, 12, nil)
 			},
-			want: &token.ListResult{
-				Tokens: []*domain.Token{},
-				Total:  12,
-				Limit:  5,
-				Offset: 10,
-			},
+			want: &domain.Page[*domain.Token]{Items: []*domain.Token{}, Total: 12, Limit: 5, Offset: 10},
 		},
 		{
 			name:   "default limit when params.Limit is zero",
@@ -162,15 +132,10 @@ func TestService_List(t *testing.T) {
 					Return(authz.DomainSet{Wildcard: true})
 				m.store.EXPECT().List(gomock.Any(), domain.TokenFilter{
 					AnyNamespace: true,
-				}, domain.TokenListParams{Limit: 20}).
+				}, domain.PageParams{Limit: 20}).
 					Return(resultTokens, 2, nil)
 			},
-			want: &token.ListResult{
-				Tokens: resultTokens,
-				Total:  2,
-				Limit:  20,
-				Offset: 0,
-			},
+			want: &domain.Page[*domain.Token]{Items: resultTokens, Total: 2, Limit: 20, Offset: 0},
 		},
 		{
 			name:   "store error wrapped",
