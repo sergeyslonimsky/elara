@@ -4,9 +4,9 @@
 //   - Public methods preserve the legacy ConfigRepo signatures so callers in
 //     internal/usecase and internal/handler/etcdv3 are unchanged.
 //   - Multi-bucket writes (Create / Update / Delete / Lock / Unlock) reconcile
-//     the content, meta, history, changelog, lock_history, and lock_changelog
-//     buckets inside a single WithTx so reads never observe a half-applied
-//     state.
+//     the content, meta, history and changelog buckets and the lock audit
+//     trail (lockhistory) inside a single WithTx so reads never observe a
+//     half-applied state.
 //   - Errors are storage-level (storage.ErrResourceNotFound /
 //     storage.ErrResourceAlreadyExists) except for the domain-meaningful
 //     errors that remain as domain values (domain.ErrLocked,
@@ -31,21 +31,21 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/lockhistory"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
 const (
-	bucketContent       = "content"
-	bucketMeta          = "meta"
-	bucketNamespaces    = "namespaces"
-	bucketChangelog     = "changelog"
-	bucketHistory       = "history"
-	bucketKVRevisions   = "kv_revisions"
-	bucketKVUnrecorded  = "kv_unrecorded"
-	bucketSys           = "sys"
-	bucketLockHistory   = "lock_history"
-	bucketLockChangelog = "lock_changelog"
+	bucketContent      = "content"
+	bucketMeta         = "meta"
+	bucketNamespaces   = "namespaces"
+	bucketChangelog    = "changelog"
+	bucketHistory      = "history"
+	bucketKVRevisions  = "kv_revisions"
+	bucketKVUnrecorded = "kv_unrecorded"
+	bucketSys          = "sys"
 
 	sysRevisionKeyName         = "revision"
 	sysCompactRevisionKeyName  = "compact_revision"
@@ -56,7 +56,6 @@ const (
 	// left would take a scan of the bucket, and a store keeps the records of a
 	// deleted key until pruning reaches them.
 	sysKVNULPathsName = "kv_nul_paths"
-	sysLockSeqKeyName = "lock_event_seq"
 )
 
 // Repository stores and retrieves configs in bbolt.
@@ -428,15 +427,14 @@ func (r *Repository) GetConfigHistory(
 ) ([]*domain.HistoryEntry, error) {
 	entries, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.HistoryEntry, error) {
 		q := r.dbm.GetQuerier(ctx)
-		prefix := historyPrefix(namespace, path)
 
 		contentEntries, err := collectContentHistory(q, namespace, path)
 		if err != nil {
 			return nil, err
 		}
 
-		lockEntries := collectConfigLockHistory(q, prefix)
-		lockEntries = append(lockEntries, collectNamespaceLockHistory(q, namespace)...)
+		lockEntries := lockhistory.ConfigEvents(q, namespace, path)
+		lockEntries = append(lockEntries, lockhistory.NamespaceEvents(q, namespace)...)
 
 		return mergeHistoryEntries(contentEntries, lockEntries, limit), nil
 	})
@@ -486,7 +484,7 @@ func (r *Repository) CurrentRevision(ctx context.Context) (int64, error) {
 			return 0, nil
 		}
 
-		return parseRevision(b), nil
+		return keyenc.ParseRevision(b), nil
 	})
 	if err != nil {
 		return 0, fmt.Errorf("get current revision: %w", err)
@@ -508,7 +506,7 @@ func (r *Repository) ListRecentChanges(
 	entries, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.ChangelogEntry, error) {
 		q := r.dbm.GetQuerier(ctx)
 		contentEntries := collectRecentChangelog(q.Bucket(bucketChangelog), limit)
-		lockEntries := collectRecentChangelog(q.Bucket(bucketLockChangelog), limit)
+		lockEntries := collectRecentChangelog(q.Bucket(lockhistory.BucketChangelog), limit)
 
 		all := make([]*domain.ChangelogEntry, 0, len(contentEntries)+len(lockEntries))
 		all = append(all, contentEntries...)
@@ -587,7 +585,7 @@ func (r *Repository) toggleConfigLock(
 			eventType = domain.EventTypeLocked
 		}
 
-		return writeLockHistory(q, namespace, path, eventType)
+		return lockhistory.Write(q, namespace, path, eventType)
 	})
 	if err != nil {
 		return fmt.Errorf("wrap tx: %w", err)
@@ -743,7 +741,7 @@ func changelogEntryAt(changelog bbolt.Bucket, ref domain.KeyRef, rev domain.Revi
 
 	keys := [][]byte{changelogKey(rev)}
 	if rev.Sub == 0 {
-		keys = append(keys, revisionBytes(rev.Main))
+		keys = append(keys, keyenc.RevisionBytes(rev.Main))
 	}
 
 	for _, k := range keys {
@@ -759,48 +757,6 @@ func changelogEntryAt(changelog bbolt.Bucket, ref domain.KeyRef, rev domain.Revi
 	}
 
 	return internal.ChangelogEntry{}, false
-}
-
-func writeLockHistory(q bbolt.Querier, namespace, path string, eventType domain.EventType) error {
-	seq, err := nextLockSeq(q)
-	if err != nil {
-		return err
-	}
-
-	now := time.Now()
-
-	entry := internal.LockHistoryEntry{
-		Type:      int(eventType),
-		Timestamp: now,
-	}
-	histKey := append(historyPrefix(namespace, path), revisionBytes(seq)...)
-	if err := bbolt.Put(q, bucketLockHistory, histKey, entry); err != nil {
-		return fmt.Errorf("put lock history: %w", err)
-	}
-
-	cl := internal.ChangelogEntry{
-		Type:      int(eventType),
-		Path:      path,
-		Namespace: namespace,
-		Timestamp: now,
-	}
-	if err := bbolt.Put(q, bucketLockChangelog, revisionBytes(seq), cl); err != nil {
-		return fmt.Errorf("put lock changelog: %w", err)
-	}
-
-	return nil
-}
-
-func nextLockSeq(q bbolt.Querier) (int64, error) {
-	sys := q.Bucket(bucketSys)
-	current := parseRevision(sys.Get([]byte(sysLockSeqKeyName)))
-	next := current + 1
-
-	if err := sys.Put([]byte(sysLockSeqKeyName), revisionBytes(next)); err != nil {
-		return 0, fmt.Errorf("update lock seq: %w", err)
-	}
-
-	return next, nil
 }
 
 func validateUpdatePreconditions(existing internal.ConfigMeta, cfg *domain.Config) error {
@@ -905,7 +861,7 @@ func collectContentHistory(q bbolt.Querier, namespace, path string) ([]*domain.H
 // lastLiveRecordPerRevision returns ref's live records, oldest first, keeping
 // only the last one of each main revision.
 func lastLiveRecordPerRevision(c bbolt.Cursor, ref domain.KeyRef) ([]*domain.RevisionRecord, error) {
-	prefix := historyPrefix(ref.Namespace, ref.Path)
+	prefix := keyenc.HistoryPrefix(ref.Namespace, ref.Path)
 
 	var live []*domain.RevisionRecord
 
@@ -940,18 +896,18 @@ func lastLiveRecordPerRevision(c bbolt.Cursor, ref domain.KeyRef) ([]*domain.Rev
 func collectLegacyContentHistory(q bbolt.Querier, namespace, path string) []*domain.HistoryEntry {
 	ref := domain.KeyRef{Namespace: namespace, Path: path}
 	changelog := q.Bucket(bucketChangelog)
-	prefix := historyPrefix(namespace, path)
+	prefix := keyenc.HistoryPrefix(namespace, path)
 
 	var entries []*domain.HistoryEntry
 
 	history := q.Bucket(bucketHistory).Cursor()
 	for k, v := history.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = history.Next() {
 		// A path extending this one with NUL shares the prefix.
-		if len(k) != len(prefix)+revisionSize {
+		if len(k) != len(prefix)+keyenc.RevisionSize {
 			continue
 		}
 
-		rev := parseRevision(k[len(prefix):])
+		rev := keyenc.ParseRevision(k[len(prefix):])
 		cl, ok := changelogEntryAt(changelog, ref, domain.Revision{Main: rev})
 		entries = append(entries, contentHistoryEntry(rev, v, cl, ok))
 	}
@@ -977,58 +933,6 @@ func contentHistoryEntry(rev int64, value []byte, cl internal.ChangelogEntry, ok
 	return entry
 }
 
-func collectConfigLockHistory(q bbolt.Querier, prefix []byte) []*domain.HistoryEntry {
-	lockHistory := q.Bucket(bucketLockHistory)
-	codec := bbolt.JSONCodec[internal.LockHistoryEntry]{}
-
-	var entries []*domain.HistoryEntry
-
-	c := lockHistory.Cursor()
-	for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
-		var lhe internal.LockHistoryEntry
-		if err := codec.Unmarshal(v, &lhe); err != nil {
-			continue
-		}
-
-		entries = append(entries, &domain.HistoryEntry{
-			EventType: domain.EventType(lhe.Type),
-			Timestamp: lhe.Timestamp,
-		})
-	}
-
-	return entries
-}
-
-// collectNamespaceLockHistory reads the namespace-level lock events stored
-// under "<ns>\x00\x00<seq>" so a config's history surfaces its parent
-// namespace's lock transitions.
-func collectNamespaceLockHistory(q bbolt.Querier, namespace string) []*domain.HistoryEntry {
-	lockHistory := q.Bucket(bucketLockHistory)
-	codec := bbolt.JSONCodec[internal.LockHistoryEntry]{}
-	nsPrefix := historyPrefix(namespace, "")
-
-	var entries []*domain.HistoryEntry
-
-	c := lockHistory.Cursor()
-	for k, v := c.Seek(nsPrefix); k != nil && bytes.HasPrefix(k, nsPrefix); k, v = c.Next() {
-		if len(k)-len(nsPrefix) != revisionSize {
-			continue
-		}
-
-		var lhe internal.LockHistoryEntry
-		if err := codec.Unmarshal(v, &lhe); err != nil {
-			continue
-		}
-
-		entries = append(entries, &domain.HistoryEntry{
-			EventType: domain.EventType(lhe.Type),
-			Timestamp: lhe.Timestamp,
-		})
-	}
-
-	return entries
-}
-
 func collectRecentChangelog(bkt bbolt.Bucket, limit int) []*domain.ChangelogEntry {
 	codec := bbolt.JSONCodec[internal.ChangelogEntry]{}
 
@@ -1041,7 +945,7 @@ func collectRecentChangelog(bkt bbolt.Bucket, limit int) []*domain.ChangelogEntr
 			continue
 		}
 
-		rev := parseRevision(k)
+		rev := keyenc.ParseRevision(k)
 		entries = append(entries, internal.ChangelogEntryToDomain(e, rev))
 	}
 

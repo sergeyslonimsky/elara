@@ -11,6 +11,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	storagebbolt "github.com/sergeyslonimsky/elara/internal/storage/bbolt"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -25,7 +26,7 @@ func TestParseChangelogKey(t *testing.T) {
 	}{
 		{
 			name: "legacy 8-byte key reads as sub 0",
-			key:  revisionBytes(42),
+			key:  keyenc.RevisionBytes(42),
 			want: domain.Revision{Main: 42, Sub: 0},
 		},
 		{
@@ -54,13 +55,13 @@ func TestChangelogKey_Layout(t *testing.T) {
 
 	key := changelogKey(domain.Revision{Main: 1, Sub: 2})
 	require.Len(t, key, changelogKeySize)
-	assert.Equal(t, revisionBytes(1), key[:revisionSize], "main comes first")
-	assert.Equal(t, revisionBytes(2), key[revisionSize:], "sub follows")
+	assert.Equal(t, keyenc.RevisionBytes(1), key[:keyenc.RevisionSize], "main comes first")
+	assert.Equal(t, keyenc.RevisionBytes(2), key[keyenc.RevisionSize:], "sub follows")
 
 	// A legacy key sorts before any new key of the same main, and both sort
 	// before the next main, so a cursor still walks commit order.
-	assert.Less(t, string(revisionBytes(1)), string(changelogKey(domain.Revision{Main: 1})))
-	assert.Less(t, string(changelogKey(domain.Revision{Main: 1, Sub: 99})), string(revisionBytes(2)))
+	assert.Less(t, string(keyenc.RevisionBytes(1)), string(changelogKey(domain.Revision{Main: 1})))
+	assert.Less(t, string(changelogKey(domain.Revision{Main: 1, Sub: 99})), string(keyenc.RevisionBytes(2)))
 }
 
 // newLegacyRepo opens a store holding two changes written in the pre-sub-revision
@@ -96,12 +97,12 @@ func newLegacyRepo(t *testing.T) *Repository {
 				Version:   rev,
 				Timestamp: time.Now(),
 			}
-			if err := bbolt.Put(q, bucketChangelog, revisionBytes(rev), entry); err != nil {
+			if err := bbolt.Put(q, bucketChangelog, keyenc.RevisionBytes(rev), entry); err != nil {
 				return err
 			}
 		}
 
-		return q.Bucket(bucketSys).Put([]byte(sysRevisionKeyName), revisionBytes(2))
+		return q.Bucket(bucketSys).Put([]byte(sysRevisionKeyName), keyenc.RevisionBytes(2))
 	})
 	require.NoError(t, err)
 

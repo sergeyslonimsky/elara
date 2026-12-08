@@ -2,17 +2,14 @@ package config
 
 import (
 	"bytes"
-	"encoding/binary"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 )
 
 const (
-	keySep = byte(0x00)
-	// revisionSize is the byte size of a big-endian uint64 revision.
-	revisionSize = 8
 	// changelogKeySize is the byte size of a changelog key: main then sub.
-	changelogKeySize = 2 * revisionSize
+	changelogKeySize = 2 * keyenc.RevisionSize
 	// maxBoltKeySize is bbolt's limit on a key's size (bolt.MaxKeySize).
 	maxBoltKeySize = 32768
 )
@@ -20,12 +17,12 @@ const (
 // configKey encodes (namespace, path) as "<ns>\x00<path>" — the key shape used
 // by the `meta` and `content` buckets.
 func configKey(namespace, path string) []byte {
-	return []byte(namespace + string(keySep) + path)
+	return []byte(namespace + string(keyenc.Sep) + path)
 }
 
 // parseConfigKey is the inverse of configKey.
 func parseConfigKey(key []byte) (string, string) {
-	before, after, found := bytes.Cut(key, []byte{keySep})
+	before, after, found := bytes.Cut(key, []byte{keyenc.Sep})
 	if !found {
 		return "", string(key)
 	}
@@ -41,36 +38,14 @@ func configKeyPrefix(namespace, pathPrefix string) []byte {
 		return nil
 	}
 
-	return []byte(namespace + string(keySep) + pathPrefix)
+	return []byte(namespace + string(keyenc.Sep) + pathPrefix)
 }
 
-// historyKey encodes (namespace, path, revision) as the lock_history /
-// history bucket key.
+// historyKey encodes (namespace, path, revision) as the history bucket key.
 func historyKey(namespace, path string, revision int64) []byte {
-	prefix := historyPrefix(namespace, path)
+	prefix := keyenc.HistoryPrefix(namespace, path)
 
-	return append(prefix, revisionBytes(revision)...)
-}
-
-// historyPrefix encodes (namespace, path) as the key prefix used to scan
-// history / lock_history entries for a single config.
-func historyPrefix(namespace, path string) []byte {
-	return []byte(namespace + string(keySep) + path + string(keySep))
-}
-
-func revisionBytes(rev int64) []byte {
-	b := make([]byte, revisionSize)
-	binary.BigEndian.PutUint64(b, uint64(rev))
-
-	return b
-}
-
-func parseRevision(b []byte) int64 {
-	if len(b) < revisionSize {
-		return 0
-	}
-
-	return int64(binary.BigEndian.Uint64(b))
+	return append(prefix, keyenc.RevisionBytes(revision)...)
 }
 
 // changelogKey encodes a revision as the `changelog` bucket key: main then sub,
@@ -78,16 +53,16 @@ func parseRevision(b []byte) int64 {
 // one revision in the order they were made.
 func changelogKey(rev domain.Revision) []byte {
 	b := make([]byte, 0, changelogKeySize)
-	b = append(b, revisionBytes(rev.Main)...)
+	b = append(b, keyenc.RevisionBytes(rev.Main)...)
 
-	return append(b, revisionBytes(rev.Sub)...)
+	return append(b, keyenc.RevisionBytes(rev.Sub)...)
 }
 
 // revisionRecordKey encodes (namespace, path, revision) as the `kv_revisions`
 // bucket key: the key's history prefix, then main and sub big-endian, so one
 // cursor pass over the prefix yields the key's records in revision order.
 func revisionRecordKey(namespace, path string, rev domain.Revision) []byte {
-	return append(historyPrefix(namespace, path), changelogKey(rev)...)
+	return append(keyenc.HistoryPrefix(namespace, path), changelogKey(rev)...)
 }
 
 // recordKeySize is the size of ref's revision record keys.
@@ -107,9 +82,9 @@ func isRevisionRecordOf(k, prefix []byte) bool {
 // single change, so its sub is 0. Such a key sorts before any 16-byte key
 // sharing its main, which keeps the bucket's order intact.
 func parseChangelogKey(k []byte) domain.Revision {
-	rev := domain.Revision{Main: parseRevision(k)}
+	rev := domain.Revision{Main: keyenc.ParseRevision(k)}
 	if len(k) >= changelogKeySize {
-		rev.Sub = parseRevision(k[revisionSize:])
+		rev.Sub = keyenc.ParseRevision(k[keyenc.RevisionSize:])
 	}
 
 	return rev

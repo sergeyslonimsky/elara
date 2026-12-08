@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
@@ -120,7 +121,7 @@ func namespacesInEtcdOrder(c keyCursor) ([]string, error) {
 	var namespaces []string
 
 	for k, _ := c.First(); k != nil; {
-		if bytes.IndexByte(k, keySep) <= 0 {
+		if bytes.IndexByte(k, keyenc.Sep) <= 0 {
 			// A key without a namespace would seek to "\x01" and come back to
 			// itself forever.
 			return nil, fmt.Errorf("list namespaces: %w: %q", errCorruptMetaKey, k)
@@ -236,7 +237,7 @@ func recordAtRevision(
 	upper domain.Revision,
 	withValue bool,
 ) (*domain.RevisionRecord, error) {
-	prefix := historyPrefix(ref.Namespace, ref.Path)
+	prefix := keyenc.HistoryPrefix(ref.Namespace, ref.Path)
 
 	var rec *domain.RevisionRecord
 
@@ -305,7 +306,7 @@ func (rc *recordKeyCursor) Next() ([]byte, []byte) {
 	// No record carries a revision of 2^56 or more, so the seek lands on the
 	// first key after the current key's newest record: the records of a path
 	// that extends it with NUL, or the next key.
-	past := append(bytes.Clone(rc.cur), keySep, pastRevisionsByte)
+	past := append(bytes.Clone(rc.cur), keyenc.Sep, pastRevisionsByte)
 
 	return rc.land(rc.c.Seek(past))
 }

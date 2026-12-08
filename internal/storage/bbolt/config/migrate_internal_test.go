@@ -15,6 +15,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	"github.com/sergeyslonimsky/elara/internal/storage"
 	storagebbolt "github.com/sergeyslonimsky/elara/internal/storage/bbolt"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -90,7 +91,7 @@ func newPreRecordRepo(t *testing.T) *Repository {
 				}
 			}
 
-			key := revisionBytes(c.rev)
+			key := keyenc.RevisionBytes(c.rev)
 			if c.wideKey {
 				key = changelogKey(domain.Revision{Main: c.rev})
 			}
@@ -117,7 +118,7 @@ func newPreRecordRepo(t *testing.T) *Repository {
 			}
 		}
 
-		return q.Bucket(bucketSys).Put([]byte(sysRevisionKeyName), revisionBytes(6))
+		return q.Bucket(bucketSys).Put([]byte(sysRevisionKeyName), keyenc.RevisionBytes(6))
 	})
 	require.NoError(t, err)
 
@@ -304,7 +305,7 @@ func TestRepository_MigrateRevisionRecords_NoKeys(t *testing.T) {
 				err = mgr.WithTx(t.Context(), func(ctx context.Context) error {
 					return mgr.GetQuerier(ctx).
 						Bucket(bucketSys).
-						Put([]byte(sysRevisionKeyName), revisionBytes(tt.sysRev))
+						Put([]byte(sysRevisionKeyName), keyenc.RevisionBytes(tt.sysRev))
 				})
 				require.NoError(t, err)
 			}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -37,7 +38,7 @@ func TestRepository_PruneHistory_MigratedStore(t *testing.T) {
 			return err
 		}
 
-		return changelog.Put(revisionBytes(6), v)
+		return changelog.Put(keyenc.RevisionBytes(6), v)
 	})
 	require.NoError(t, err)
 
@@ -159,7 +160,7 @@ func legacyHistoryKeysAtOrBelow(t *testing.T, repo *Repository, upTo int64) [][]
 	var keys [][]byte
 
 	for _, k := range legacyHistoryKeys(t, repo) {
-		if parseRevision(k[len(k)-revisionSize:]) <= upTo {
+		if keyenc.ParseRevision(k[len(k)-keyenc.RevisionSize:]) <= upTo {
 			keys = append(keys, k)
 		}
 	}
@@ -401,7 +402,7 @@ func TestRepository_PruneHistory_LegacyScanRestartsAtLowerBound(t *testing.T) {
 	)
 
 	for _, k := range legacyHistoryKeys(t, repo) {
-		rev := parseRevision(k[len(k)-revisionSize:])
+		rev := keyenc.ParseRevision(k[len(k)-keyenc.RevisionSize:])
 		if rev > 2 {
 			want = append(want, k)
 		}
@@ -535,7 +536,7 @@ func sysRaw(t *testing.T, repo *Repository, name string) []byte {
 func sysRevision(t *testing.T, repo *Repository, name string) int64 {
 	t.Helper()
 
-	return parseRevision(sysRaw(t, repo, name))
+	return keyenc.ParseRevision(sysRaw(t, repo, name))
 }
 
 func recordMainsOf(records []*domain.RevisionRecord) []int64 {

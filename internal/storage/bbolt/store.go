@@ -2,13 +2,14 @@ package bbolt
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
+
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 )
 
 //nolint:gochecknoglobals // bucket list initialized once at startup, read-only thereafter
@@ -55,8 +56,6 @@ const (
 	sysSchemaKey   = "schema"
 
 	schemaVersion uint64 = 1
-
-	revisionSize = 8
 )
 
 type Store struct {
@@ -115,13 +114,13 @@ func initBuckets(db *bolt.DB) error {
 		sys := tx.Bucket([]byte(bucketSysName))
 
 		if sys.Get([]byte(sysRevisionKey)) == nil {
-			if err := sys.Put([]byte(sysRevisionKey), revisionBytes(0)); err != nil {
+			if err := sys.Put([]byte(sysRevisionKey), keyenc.RevisionBytes(0)); err != nil {
 				return fmt.Errorf("init revision: %w", err)
 			}
 		}
 
 		if sys.Get([]byte(sysSchemaKey)) == nil {
-			if err := sys.Put([]byte(sysSchemaKey), revisionBytes(int64(schemaVersion))); err != nil {
+			if err := sys.Put([]byte(sysSchemaKey), keyenc.RevisionBytes(int64(schemaVersion))); err != nil {
 				return fmt.Errorf("init schema version: %w", err)
 			}
 		}
@@ -133,11 +132,4 @@ func initBuckets(db *bolt.DB) error {
 	}
 
 	return nil
-}
-
-func revisionBytes(rev int64) []byte {
-	b := make([]byte, revisionSize)
-	binary.BigEndian.PutUint64(b, uint64(rev))
-
-	return b
 }

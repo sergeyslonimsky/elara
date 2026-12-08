@@ -9,6 +9,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/keyenc"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -21,7 +22,7 @@ func (r *Repository) ListKeyRevisions(
 ) ([]*domain.RevisionRecord, error) {
 	records, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.RevisionRecord, error) {
 		c := r.dbm.GetQuerier(ctx).Bucket(bucketKVRevisions).Cursor()
-		prefix := historyPrefix(namespace, path)
+		prefix := keyenc.HistoryPrefix(namespace, path)
 
 		var records []*domain.RevisionRecord
 
@@ -134,7 +135,7 @@ func appendRevisionRecord(q bbolt.Querier, rec domain.RevisionRecord) error {
 	}
 
 	bkt := q.Bucket(bucketKVRevisions)
-	prefix := historyPrefix(rec.Key.Namespace, rec.Key.Path)
+	prefix := keyenc.HistoryPrefix(rec.Key.Namespace, rec.Key.Path)
 
 	rec.PrevRev = domain.Revision{}
 
@@ -164,7 +165,7 @@ func writeTombstone(q bbolt.Querier, ref domain.KeyRef, rev domain.Revision) err
 // before the NUL (see domain.DecodeStorableKey), or one too long for a record
 // key to fit bbolt's key size limit.
 func checkRecordableKey(ref domain.KeyRef) error {
-	if strings.IndexByte(ref.Path, keySep) >= 0 {
+	if strings.IndexByte(ref.Path, keyenc.Sep) >= 0 {
 		return fmt.Errorf("store key: %w", domain.NewValidationError("path", "path must not contain NUL bytes"))
 	}
 
@@ -203,7 +204,7 @@ func liveValueAtRevision(
 	namespace, path string,
 	rev int64,
 ) ([]byte, domain.Revision, bool, error) {
-	prefix := historyPrefix(namespace, path)
+	prefix := keyenc.HistoryPrefix(namespace, path)
 	c := q.Bucket(bucketKVRevisions).Cursor()
 
 	var live *domain.RevisionRecord
@@ -317,8 +318,8 @@ func readRevisionBounds(q bbolt.Querier) domain.RevisionBounds {
 	sys := q.Bucket(bucketSys)
 
 	return domain.RevisionBounds{
-		Current:   parseRevision(sys.Get([]byte(sysRevisionKeyName))),
-		Compacted: parseRevision(sys.Get([]byte(sysCompactRevisionKeyName))),
+		Current:   keyenc.ParseRevision(sys.Get([]byte(sysRevisionKeyName))),
+		Compacted: keyenc.ParseRevision(sys.Get([]byte(sysCompactRevisionKeyName))),
 	}
 }
 
@@ -331,7 +332,7 @@ func listRevisionRecords(q bbolt.Querier, sinceRevision int64, limit int) ([]*do
 	var out []*domain.RevisionRecord
 
 	c := q.Bucket(bucketChangelog).Cursor()
-	for k, v := c.Seek(revisionBytes(sinceRevision + 1)); k != nil; k, v = c.Next() {
+	for k, v := c.Seek(keyenc.RevisionBytes(sinceRevision + 1)); k != nil; k, v = c.Next() {
 		rev := parseChangelogKey(k)
 		// A page never splits a revision, so limit bounds the page only up
 		// to the last revision it reaches: a Txn or DeleteRange that changed
@@ -368,7 +369,7 @@ func recordOfChange(
 ) (*domain.RevisionRecord, error) {
 	key := revisionRecordKey(ref.Namespace, ref.Path, rev)
 	if v := records.Get(key); v != nil {
-		return decodeRevisionRecord(key, v, historyPrefix(ref.Namespace, ref.Path), ref.Namespace, ref.Path)
+		return decodeRevisionRecord(key, v, keyenc.HistoryPrefix(ref.Namespace, ref.Path), ref.Namespace, ref.Path)
 	}
 
 	rec := &domain.RevisionRecord{
@@ -452,7 +453,7 @@ func prevRecords(
 // as etcd does. A missing link means history the store no longer holds, which
 // is reported as not found.
 func prevRecordOf(bkt bbolt.Bucket, rec *domain.RevisionRecord) (*domain.RevisionRecord, bool, error) {
-	prefix := historyPrefix(rec.Key.Namespace, rec.Key.Path)
+	prefix := keyenc.HistoryPrefix(rec.Key.Namespace, rec.Key.Path)
 
 	for link := rec.PrevRev; link != (domain.Revision{}); {
 		key := revisionRecordKey(rec.Key.Namespace, rec.Key.Path, link)
