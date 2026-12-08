@@ -92,20 +92,20 @@ func (r *Repository) Get(
 }
 
 func (r *Repository) List(ctx context.Context, namespace string) ([]*domain.SchemaAttachment, error) {
-	var attachments []*domain.SchemaAttachment
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	attachments, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.SchemaAttachment, error) {
 		bucket := r.dbm.GetQuerier(ctx).Bucket(bucketName)
 		codec := bbolt.JSONCodec[internal.SchemaMeta]{}
 		prefix := schemaKeyPrefix(namespace)
 		c := bucket.Cursor()
+
+		var attachments []*domain.SchemaAttachment
 
 		for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
 			_, pathPattern, _ := bytes.Cut(k, []byte{keySep})
 
 			var m internal.SchemaMeta
 			if err := codec.Unmarshal(v, &m); err != nil {
-				return fmt.Errorf("decode %s: %w", k, err)
+				return nil, fmt.Errorf("decode %s: %w", k, err)
 			}
 
 			attachments = append(
@@ -114,7 +114,7 @@ func (r *Repository) List(ctx context.Context, namespace string) ([]*domain.Sche
 			)
 		}
 
-		return nil
+		return attachments, nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list schemas: %w", err)

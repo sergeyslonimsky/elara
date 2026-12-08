@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 )
 
 // ListMine returns actor's own PATs that are not revoked, newest first.
@@ -28,18 +29,12 @@ func (s *Service) ListForUser(
 	actor domain.AuthInfo,
 	userID string,
 ) ([]*domain.PAT, error) {
-	var list []*domain.PAT
-
-	err := s.txm.WithTx(ctx, func(ctx context.Context) error {
+	list, err := storage.InTx(ctx, s.txm, func(ctx context.Context) ([]*domain.PAT, error) {
 		if err := s.authorizeTarget(ctx, actor, userID); err != nil {
-			return err
+			return nil, err
 		}
 
-		var err error
-
-		list, err = s.pats.ListByUser(ctx, userID)
-
-		return err
+		return s.pats.ListByUser(ctx, userID)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list user pats: %w", err)

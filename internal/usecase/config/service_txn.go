@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 )
 
 // KVCompareTarget names the stored field a compare inspects.
@@ -142,19 +143,10 @@ type KVTxnResult struct {
 // runs after them.
 func (s *Service) Txn(ctx context.Context, in KVTxnInput) (KVTxnResult, error) {
 	if !in.hasWrites() {
-		var res KVTxnResult
-
-		err := s.txm.WithReadTx(ctx, func(ctx context.Context) error {
+		res, err := storage.InReadTx(ctx, s.txm, func(ctx context.Context) (KVTxnResult, error) {
 			// Nothing allocates a revision, so each range's own check sees
 			// the state before the Txn.
-			r, err := s.runTxn(ctx, in, nil)
-			if err != nil {
-				return err
-			}
-
-			res = r
-
-			return nil
+			return s.runTxn(ctx, in, nil)
 		})
 		if err != nil {
 			return KVTxnResult{}, fmt.Errorf("txn read tx: %w", err)
@@ -163,22 +155,13 @@ func (s *Service) Txn(ctx context.Context, in KVTxnInput) (KVTxnResult, error) {
 		return res, nil
 	}
 
-	var res KVTxnResult
-
-	err := s.events.WithTx(ctx, func(ctx context.Context) error {
+	res, err := storage.InTx(ctx, s.events, func(ctx context.Context) (KVTxnResult, error) {
 		before, err := s.boundsBeforeTxn(ctx, in)
 		if err != nil {
-			return err
+			return KVTxnResult{}, err
 		}
 
-		r, err := s.runTxn(ctx, in, before)
-		if err != nil {
-			return err
-		}
-
-		res = r
-
-		return nil
+		return s.runTxn(ctx, in, before)
 	})
 	if err != nil {
 		return KVTxnResult{}, fmt.Errorf("txn tx: %w", err)

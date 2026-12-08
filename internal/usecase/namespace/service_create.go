@@ -21,24 +21,21 @@ func (s *Service) Create(ctx context.Context, ns *domain.Namespace) (*domain.Nam
 	ns.CreatedAt = now
 	ns.UpdatedAt = now
 
-	var created *domain.Namespace
-
-	err := s.txm.WithTx(ctx, func(ctx context.Context) error {
+	created, err := storage.InTx(ctx, s.txm, func(ctx context.Context) (*domain.Namespace, error) {
 		if err := s.store.Create(ctx, ns); err != nil {
 			if errors.Is(err, storage.ErrResourceAlreadyExists) {
-				return fmt.Errorf("create namespace: %w", domain.ErrAlreadyExists)
+				return nil, fmt.Errorf("create namespace: %w", domain.ErrAlreadyExists)
 			}
 
-			return fmt.Errorf("create namespace: %w", err)
+			return nil, fmt.Errorf("create namespace: %w", err)
 		}
 
 		u, err := s.store.Get(ctx, ns.Name)
 		if err != nil {
-			return fmt.Errorf("get created namespace: %w", err)
+			return nil, fmt.Errorf("get created namespace: %w", err)
 		}
-		created = u
 
-		return nil
+		return u, nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create namespace tx: %w", err)

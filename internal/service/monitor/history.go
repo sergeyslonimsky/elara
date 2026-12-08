@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 )
 
 const (
@@ -135,13 +136,8 @@ func (s *HistoryStore) Record(c *domain.Client) {
 
 // List forwards to the repo. Returned snapshots are newest-first.
 func (s *HistoryStore) List(ctx context.Context, limit int) ([]*domain.Client, error) {
-	var out []*domain.Client
-
-	err := s.txm.WithReadTx(ctx, func(ctx context.Context) error {
-		var err error
-		out, err = s.repo.List(ctx, limit)
-
-		return err
+	out, err := storage.InReadTx(ctx, s.txm, func(ctx context.Context) ([]*domain.Client, error) {
+		return s.repo.List(ctx, limit)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list client history: %w", err)
@@ -156,13 +152,8 @@ func (s *HistoryStore) ListByClient(
 	clientName, k8sNamespace string,
 	limit int,
 ) ([]*domain.Client, error) {
-	var out []*domain.Client
-
-	err := s.txm.WithReadTx(ctx, func(ctx context.Context) error {
-		var err error
-		out, err = s.repo.ListByClient(ctx, clientName, k8sNamespace, limit)
-
-		return err
+	out, err := storage.InReadTx(ctx, s.txm, func(ctx context.Context) ([]*domain.Client, error) {
+		return s.repo.ListByClient(ctx, clientName, k8sNamespace, limit)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list client history by client: %w", err)

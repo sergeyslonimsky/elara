@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
@@ -62,26 +63,22 @@ type RevisionMigration struct {
 // revisions find it through that entry, and a put to it is refused until it
 // is deleted.
 func (r *Repository) MigrateRevisionRecords(ctx context.Context) (RevisionMigration, error) {
-	var out RevisionMigration
-
-	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
+	out, err := storage.InTx(ctx, r.dbm, func(ctx context.Context) (RevisionMigration, error) {
 		q := r.dbm.GetQuerier(ctx)
 		sys := q.Bucket(bucketSys)
 
 		if sys.Get([]byte(sysKVRevisionsMigratedName)) != nil {
-			out.Unrecorded = countUnrecorded(q)
-
-			return nil
+			return RevisionMigration{Unrecorded: countUnrecorded(q)}, nil
 		}
 
 		n, err := seedRevisionRecords(q)
 		if err != nil {
-			return err
+			return RevisionMigration{}, err
 		}
 
-		out = RevisionMigration{Seeded: n, Unrecorded: countUnrecorded(q)}
+		out := RevisionMigration{Seeded: n, Unrecorded: countUnrecorded(q)}
 
-		return markRecordsBegin(q, readRevisionBounds(q).Current)
+		return out, markRecordsBegin(q, readRevisionBounds(q).Current)
 	})
 	if err != nil {
 		return RevisionMigration{}, fmt.Errorf("migrate revision records: %w", err)
@@ -115,37 +112,35 @@ func (r *Repository) MigrateRevisionRecords(ctx context.Context) (RevisionMigrat
 // left them. One write transaction holds it all, so a crash repeats the whole
 // repair on the next start; a second run finds nothing to repair.
 func (r *Repository) ReconcileRevisionRecords(ctx context.Context) (RevisionRepair, error) {
-	var repair RevisionRepair
-
-	err := r.dbm.WithTx(ctx, func(ctx context.Context) error {
+	repair, err := storage.InTx(ctx, r.dbm, func(ctx context.Context) (RevisionRepair, error) {
 		q := r.dbm.GetQuerier(ctx)
 
 		marker := q.Bucket(bucketSys).Get([]byte(sysKVRevisionsMigratedName))
 		if marker == nil {
-			return nil
+			return RevisionRepair{}, nil
 		}
 
 		legacy, err := scanLegacyChanges(q, parseRevision(marker))
 		if err != nil || legacy.count == 0 {
-			return err
+			return RevisionRepair{}, err
 		}
 
 		if err := clearUnrecorded(q); err != nil {
-			return err
+			return RevisionRepair{}, err
 		}
 
 		reseeded, err := reseedStaleRecords(q)
 		if err != nil {
-			return err
+			return RevisionRepair{}, err
 		}
 
 		tombstoned, err := tombstoneDeletedKeys(ctx, q, legacy.deletes)
 		if err != nil {
-			return err
+			return RevisionRepair{}, err
 		}
 
 		current := readRevisionBounds(q).Current
-		repair = RevisionRepair{
+		repair := RevisionRepair{
 			LegacyChanges: legacy.count,
 			Reseeded:      reseeded,
 			Tombstoned:    tombstoned,
@@ -153,7 +148,7 @@ func (r *Repository) ReconcileRevisionRecords(ctx context.Context) (RevisionRepa
 			Unrecorded:    countUnrecorded(q),
 		}
 
-		return markRecordsBegin(q, current)
+		return repair, markRecordsBegin(q, current)
 	})
 	if err != nil {
 		return RevisionRepair{}, fmt.Errorf("reconcile revision records: %w", err)

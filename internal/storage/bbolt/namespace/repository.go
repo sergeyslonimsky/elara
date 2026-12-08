@@ -116,14 +116,14 @@ func (r *Repository) List(
 	filter domain.NamespaceFilter,
 	params domain.NamespaceListParams,
 ) ([]*domain.Namespace, int, error) {
-	var matches []*domain.Namespace
-
-	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+	matches, err := storage.InReadTx(ctx, r.dbm, func(ctx context.Context) ([]*domain.Namespace, error) {
 		bucket := r.dbm.GetQuerier(ctx).Bucket(bucketName)
 		codec := bbolt.JSONCodec[internal.NamespaceMeta]{}
 
+		var matches []*domain.Namespace
+
 		if filter.Wildcard {
-			return bucket.ForEach(func(k, v []byte) error {
+			err := bucket.ForEach(func(k, v []byte) error {
 				var m internal.NamespaceMeta
 				if err := codec.Unmarshal(v, &m); err != nil {
 					return fmt.Errorf("decode %s: %w", k, err)
@@ -136,6 +136,8 @@ func (r *Repository) List(
 
 				return nil
 			})
+
+			return matches, err
 		}
 
 		for name := range filter.Names {
@@ -146,7 +148,7 @@ func (r *Repository) List(
 
 			var m internal.NamespaceMeta
 			if err := codec.Unmarshal(data, &m); err != nil {
-				return fmt.Errorf("decode %s: %w", name, err)
+				return nil, fmt.Errorf("decode %s: %w", name, err)
 			}
 
 			ns := internal.NamespaceMetaToDomain(m, name)
@@ -155,7 +157,7 @@ func (r *Repository) List(
 			}
 		}
 
-		return nil
+		return matches, nil
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("list: %w", err)
