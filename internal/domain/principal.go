@@ -96,8 +96,7 @@ const (
 	EtcdOpMaintenanceStatus EtcdOperation = "maintenance_status"
 	EtcdOpMaintenanceAlarm  EtcdOperation = "maintenance_alarm"
 	EtcdOpMemberList        EtcdOperation = "member_list"
-	// EtcdOpSnapshot is not served yet; it is listed so its rule exists before
-	// the RPC does.
+	// EtcdOpSnapshot copies the whole database, credential hashes included.
 	EtcdOpSnapshot EtcdOperation = "snapshot"
 	// EtcdOpHashKV hashes the whole key space.
 	EtcdOpHashKV EtcdOperation = "hash_kv"

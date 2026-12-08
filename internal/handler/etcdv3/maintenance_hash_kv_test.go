@@ -95,7 +95,7 @@ func TestMaintenanceServer_HashKV(t *testing.T) {
 			tt.mockFunc(hasher)
 
 			authz := &recordingAuthz{err: tt.authzErr}
-			s := etcdv3.NewMaintenanceServer(fakeRevisionRepo{rev: 1}, hasher, nil, authz)
+			s := etcdv3.NewMaintenanceServer(fakeRevisionRepo{rev: 1}, hasher, nil, nil, authz)
 
 			got, err := s.HashKV(seamCtx(t), &etcdserverpb.HashKVRequest{Revision: tt.revision})
 

@@ -13,8 +13,6 @@ import (
 	"go.etcd.io/etcd/api/v3/authpb"
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	clientv3 "go.etcd.io/etcd/client/v3"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	itest "github.com/sergeyslonimsky/elara/test/integration"
@@ -34,11 +32,12 @@ func adminRPCs(ctx context.Context, cli *clientv3.Client, addr string) map[strin
 	_, out["RoleList"] = cli.RoleList(ctx)
 	_, out["RoleGet"] = cli.RoleGet(ctx, domain.SystemGroupSuperAdmin)
 	_, out["HashKV"] = cli.HashKV(ctx, addr, 0)
+	out["Snapshot"] = snapshotErr(ctx, cli)
 
 	return out
 }
 
-// snapshotErr opens a snapshot stream and returns the error of its first read.
+// snapshotErr reads a whole snapshot stream and returns its error.
 func snapshotErr(ctx context.Context, cli *clientv3.Client) error {
 	rc, err := cli.Snapshot(ctx)
 	if err != nil {
@@ -50,10 +49,10 @@ func snapshotErr(ctx context.Context, cli *clientv3.Client) error {
 	return err
 }
 
-// TestIntegration_EtcdAdminRPCs_Access runs HashKV and the read-only Auth RPCs
-// through a real clientv3 with each kind of credential: only a PAT whose owner
-// holds every permission, through a scope that does not narrow namespaces,
-// may call them.
+// TestIntegration_EtcdAdminRPCs_Access runs HashKV, Snapshot and the read-only
+// Auth RPCs through a real clientv3 with each kind of credential: only a PAT
+// whose owner holds every permission, through a scope that does not narrow
+// namespaces, may call them.
 func TestIntegration_EtcdAdminRPCs_Access(t *testing.T) {
 	t.Parallel()
 
@@ -137,9 +136,6 @@ func TestIntegration_EtcdAdminRPCs_Access(t *testing.T) {
 
 				require.ErrorIs(t, err, rpctypes.ErrPermissionDenied, rpc)
 			}
-
-			// Snapshot follows the same rule but is not served yet.
-			assert.Equal(t, codes.Unimplemented, status.Code(snapshotErr(ctx, cli)))
 		})
 	}
 }
@@ -291,8 +287,6 @@ func TestIntegration_EtcdAdminRPCs_AuthDisabled(t *testing.T) {
 	users, err := cli.UserList(ctx)
 	require.NoError(t, err)
 	assert.Contains(t, users.Users, superadminEmail)
-
-	assert.Equal(t, codes.Unimplemented, status.Code(snapshotErr(ctx, cli)))
 }
 
 // permission is an etcd key permission in comparable form.

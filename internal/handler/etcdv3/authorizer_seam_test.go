@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
+	"go.uber.org/mock/gomock"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/domain/domaintest"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
+	etcdv3_mock "github.com/sergeyslonimsky/elara/internal/handler/etcdv3/mocks"
 )
 
 // These tests pin the seam between the etcd servers and their Authorizer:
@@ -302,20 +305,25 @@ func TestAuthorizerSeam_MaintenanceAndCluster(t *testing.T) {
 
 	authz := &recordingAuthz{}
 	repo := fakeRevisionRepo{rev: 1}
-	m := etcdv3.NewMaintenanceServer(repo, nil, fakeDBStats{}, authz)
+	snaps := etcdv3_mock.NewMocksnapshotter(gomock.NewController(t))
+	m := etcdv3.NewMaintenanceServer(repo, nil, fakeDBStats{}, snaps, authz)
 	c := etcdv3.NewClusterServer(repo, authz)
 	ctx := seamCtx(t)
+
+	snaps.EXPECT().Snapshot(ctx, gomock.Any()).Return(nil)
 
 	_, err := m.Status(ctx, &etcdserverpb.StatusRequest{})
 	require.NoError(t, err)
 	_, err = m.Alarm(ctx, &etcdserverpb.AlarmRequest{})
 	require.NoError(t, err)
+	require.NoError(t, m.Snapshot(&etcdserverpb.SnapshotRequest{}, &seamSnapshotStream{ctx: ctx}))
 	_, err = c.MemberList(ctx, &etcdserverpb.MemberListRequest{})
 	require.NoError(t, err)
 
 	assert.Equal(t, []authzCall{
 		operationCall(domain.EtcdOpMaintenanceStatus),
 		operationCall(domain.EtcdOpMaintenanceAlarm),
+		operationCall(domain.EtcdOpSnapshot),
 		operationCall(domain.EtcdOpMemberList),
 	}, authz.snapshot())
 }
@@ -403,3 +411,14 @@ func TestAuthorizerSeam_ErrorMapping(t *testing.T) {
 		})
 	}
 }
+
+// seamSnapshotStream is a Snapshot stream that accepts every message.
+type seamSnapshotStream struct {
+	grpc.ServerStream
+
+	ctx context.Context //nolint:containedctx // a stream carries its context
+}
+
+func (s *seamSnapshotStream) Context() context.Context { return s.ctx }
+
+func (*seamSnapshotStream) Send(*etcdserverpb.SnapshotResponse) error { return nil }

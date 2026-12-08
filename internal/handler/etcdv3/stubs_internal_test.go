@@ -22,7 +22,7 @@ func (s *stubRepo) CurrentRevisionValue(_ context.Context) (int64, error) {
 func TestMaintenance_Alarm_ReturnsEmpty(t *testing.T) {
 	t.Parallel()
 
-	m := NewMaintenanceServer(&stubRepo{rev: 7}, nil, nil, prodAuthz())
+	m := NewMaintenanceServer(&stubRepo{rev: 7}, nil, nil, nil, prodAuthz())
 
 	resp, err := m.Alarm(authDisabledCtx(t), &etcdserverpb.AlarmRequest{})
 	require.NoError(t, err)

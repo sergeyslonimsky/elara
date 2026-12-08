@@ -49,6 +49,7 @@ type Adapters struct {
 	WebhookDispatcher *webhookadapter.Dispatcher
 	StorageManager    storage.Manager
 	StorageStats      storage.StatsReader
+	StorageSnapshots  storage.Snapshotter
 
 	// Connected-clients monitor: history is wired into the registry as a
 	// HistorySink so disconnects are persisted automatically.
@@ -108,6 +109,7 @@ func NewAdapters(ctx context.Context, cfg config.Config) (*Adapters, error) {
 		WebhookDispatcher: webhookDispatcher,
 		StorageManager:    storageManager,
 		StorageStats:      storageManager,
+		StorageSnapshots:  storageManager,
 		ClientHistory:     clientHistory,
 		ClientRegistry:    clientRegistry,
 	}, nil

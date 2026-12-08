@@ -90,7 +90,7 @@ func TestMaintenanceServer_Status(t *testing.T) {
 			stats := mocketcd.NewMockdbStats(ctrl)
 			tt.mockFunc(repo, stats)
 
-			s := NewMaintenanceServer(repo, nil, stats, etcdauthz.New(tokenscope.New(), nil))
+			s := NewMaintenanceServer(repo, nil, stats, nil, etcdauthz.New(tokenscope.New(), nil))
 
 			got, err := s.Status(authDisabledCtx(t), &etcdserverpb.StatusRequest{})
 			require.NoError(t, err)
@@ -104,7 +104,7 @@ func TestMaintenanceServer_Alarm(t *testing.T) {
 
 	ctrl := gomock.NewController(t)
 	repo := mocketcd.NewMockMaintenanceRepo(ctrl)
-	s := NewMaintenanceServer(repo, nil, nil, etcdauthz.New(tokenscope.New(), nil))
+	s := NewMaintenanceServer(repo, nil, nil, nil, etcdauthz.New(tokenscope.New(), nil))
 
 	repo.EXPECT().CurrentRevisionValue(gomock.Any()).Return(int64(42), nil)
 
