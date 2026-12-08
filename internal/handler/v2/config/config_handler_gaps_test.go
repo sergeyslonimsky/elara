@@ -2,6 +2,8 @@ package config_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -314,4 +316,62 @@ func TestConfigHandler_WatchConfigs_ForwardsEventThenClosesOnChannelClose(t *tes
 	}
 	require.NoError(t, stream.Err())
 	_ = cancelled // best-effort: cleanup func invoked via defer inside handler goroutine
+}
+
+func TestConfigHandler_WatchConfigs_SetupError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		watchErr error
+		wantCode connect.Code
+		wantErr  string
+	}{
+		{
+			name:     "not found maps to NotFound",
+			watchErr: fmt.Errorf("namespace prod: %w", domain.ErrNotFound),
+			wantCode: connect.CodeNotFound,
+			wantErr:  "namespace prod",
+		},
+		{
+			name:     "validation error maps to InvalidArgument",
+			watchErr: domain.NewValidationError("path_prefix", "must start with /"),
+			wantCode: connect.CodeInvalidArgument,
+			wantErr:  "path_prefix: must start with /",
+		},
+		{
+			name:     "unknown error maps to Internal",
+			watchErr: errors.New("hub closed"),
+			wantCode: connect.CodeInternal,
+			wantErr:  "hub closed",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctrl := gomock.NewController(t)
+			az := configmock.NewMockauthz(ctrl)
+			uc := configmock.NewMockconfigUsecase(ctrl)
+
+			az.EXPECT().RequireNamespace(gomock.Any(), domain.ActionRead, "prod").Return(nil)
+			uc.EXPECT().
+				Watch(gomock.Any(), configuc.WatchInput{PathPrefix: "/app", Namespace: "prod"}).
+				Return(configuc.WatchStream{}, tt.watchErr)
+
+			url := newConfigTestServer(t, config.NewConfigHandler(az, uc))
+
+			client := configv1connect.NewConfigServiceClient(http.DefaultClient, url)
+			stream, err := client.WatchConfigs(t.Context(), connect.NewRequest(&configv1.WatchConfigsRequest{
+				Namespace: "prod", PathPrefix: "/app",
+			}))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = stream.Close() })
+
+			require.False(t, stream.Receive())
+			require.ErrorContains(t, stream.Err(), tt.wantErr)
+			assert.Equal(t, tt.wantCode, connect.CodeOf(stream.Err()))
+		})
+	}
 }

@@ -81,6 +81,29 @@ func TestService_Revoke(t *testing.T) {
 			},
 			wantErr: "session not found",
 		},
+		{
+			name: "already revoked session is a no-op: no update, no event",
+			mockFunc: func(ctrl *gomock.Controller) *Service {
+				repo := sessions_mock.NewMockRepository(ctrl)
+				evt := sessions_mock.NewMockEventRepository(ctrl)
+				clk := sessions_mock.NewMockClock(ctrl)
+
+				revokedAt := now.Add(-time.Minute)
+				sess := &domain.Session{
+					ID:         sessionID,
+					UserID:     "user-1",
+					ClientType: domain.ClientTypeWeb,
+					ExpiresAt:  now.Add(time.Hour),
+					RevokedAt:  &revokedAt,
+					RevokedBy:  "user-1",
+				}
+
+				// Update, Append and Now have no expectations: any call fails the test.
+				repo.EXPECT().Get(gomock.Any(), sessionID).Return(sess, nil)
+
+				return New(repo, evt, clk)
+			},
+		},
 	}
 
 	for _, tt := range tests {
