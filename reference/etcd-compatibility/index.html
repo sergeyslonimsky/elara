@@ -2145,7 +2145,7 @@ underlying domain fields this maps to.</p>
 <tr>
 <td><code>MemberList</code></td>
 <td>⚠️ Synthetic</td>
-<td>Returns a single synthetic member so clients that call it (some SDKs do, for endpoint discovery) don't break.</td>
+<td>Returns a single synthetic member so clients that call it (some SDKs do, for endpoint discovery) don't break. Its client URLs are <code>client.etcd.advertise_urls</code> — what <code>clientv3</code> with endpoint auto-sync switches to, so they must be how clients reach the server (see <a href="../../deployment/configuration/">Configuration</a>).</td>
 </tr>
 <tr>
 <td><code>MemberAdd</code>, <code>MemberRemove</code>, <code>MemberUpdate</code>, <code>MemberPromote</code></td>
@@ -2168,6 +2168,11 @@ underlying domain fields this maps to.</p>
 <td><strong>Auth <code>Authenticate</code></strong></td>
 <td>✅ Supported</td>
 <td>Log in with a service token (its username as the user name, the raw <code>elara_…</code> token as the password) or a <a href="../../auth/personal-access-tokens/">personal access token</a> (the owner's email as the user name, the <code>elp_…</code> secret as the password) — <code>etcdctl --user</code>, <code>clientv3.Config{Username, Password}</code>. The password's prefix alone decides which; the user name never does. The returned auth token is sent as <code>token</code> metadata — see <a href="../../auth/sessions-tokens/#using-a-token-against-the-etcd-grpc-api">Sessions &amp; Tokens</a>.</td>
+</tr>
+<tr>
+<td><strong>Auth <code>AuthStatus</code></strong></td>
+<td>✅ Supported</td>
+<td><code>Enabled</code> is <code>client.auth.enabled</code> — one switch for service tokens and personal access tokens alike. Answered without credentials, as in etcd, so a client (<code>etcdctl auth status</code>) can ask before logging in. <code>AuthRevision</code> is always <code>1</code>: Elara checks every credential against the current tokens, PATs and group rights on each call, so there is no auth-store revision that could invalidate a login.</td>
 </tr>
 <tr>
 <td><strong>Auth <code>UserList</code>, <code>UserGet</code>, <code>RoleList</code>, <code>RoleGet</code></strong></td>

@@ -2009,6 +2009,12 @@ rather than silently falling back to no-auth.</p>
 <td>Port for the etcd-compatible gRPC API consumed by <code>etcdctl</code> and typed clients.</td>
 </tr>
 <tr>
+<td><code>CLIENT_ETCD_ADVERTISE_URLS</code></td>
+<td><code>client.etcd.advertise_urls</code></td>
+<td><code>http://&lt;hostname&gt;:&lt;port&gt;</code></td>
+<td>Comma-separated client URLs the etcd API advertises in <code>MemberList</code>. A <code>clientv3</code> with endpoint auto-sync (<code>AutoSyncInterval</code>) replaces its endpoints with them, so they must be how clients reach the server — a Service DNS name or load balancer address, not the pod's own name. Each must be an absolute <code>http://</code> or <code>https://</code> URL; anything else fails at startup. The Helm chart sets the Service's in-cluster DNS name unless <code>config.client.etcd.advertiseUrls</code> is given.</td>
+</tr>
+<tr>
 <td><code>CONFIG_DATA_PATH</code></td>
 <td><code>config.data.path</code></td>
 <td><code>~/.elara/data</code> (bare binary) / <code>/var/lib/elara</code> (container image)</td>
