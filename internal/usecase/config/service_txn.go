@@ -68,8 +68,12 @@ type KVRangeOp struct {
 type KVPutOp struct {
 	Namespace, Path string
 	Value           []byte
-	// Lease follows PutKey's three-valued convention: nil is ignore_lease, a
-	// pointer to zero detaches, non-zero attaches.
+	// IgnoreValue is the wire protocol's ignore_value: keep the key's current
+	// value and apply the rest of the Put, which requires the key to exist.
+	// Value is not used then.
+	IgnoreValue bool
+	// Lease is the lease the key should end up attached to; see
+	// domain.LeaseAssignment.
 	Lease domain.LeaseAssignment
 }
 
@@ -399,7 +403,7 @@ func (s *Service) runRangeOp(
 }
 
 func (s *Service) runPutOp(ctx context.Context, op *KVPutOp) (KVOpResult, int64, error) {
-	prev, rev, err := s.PutKey(ctx, op.Namespace, op.Path, op.Value, op.Lease)
+	prev, rev, err := s.PutKey(ctx, *op)
 	if err != nil {
 		return KVOpResult{}, 0, fmt.Errorf("txn put: %w", err)
 	}

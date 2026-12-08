@@ -67,8 +67,6 @@ func setupService(t *testing.T) (*config.Service, mocks, *gomock.Controller) {
 // noLease is the ordinary write path's lease argument. It is the zero value on
 // purpose — the type is built so that a caller with no interest in leases needs
 // no special constant.
-func noLease() domain.LeaseAssignment { return domain.LeaseAssignment{} }
-
 // expectNamespacesRegistered makes every namespace look already registered,
 // for tests that exercise the etcd write path rather than its registry side
 // effect (covered by TestService_PutKey_RegistersNamespace).

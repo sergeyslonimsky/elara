@@ -244,19 +244,12 @@ func txnPutOp(req *etcdserverpb.PutRequest) (configuc.KVOp, error) {
 		return configuc.KVOp{}, invalidKey(req.GetKey())
 	}
 
-	if req.GetIgnoreValue() {
-		return configuc.KVOp{}, status.Errorf(codes.Unimplemented, "ignore_value is not supported")
+	put, err := putOp(ref, req)
+	if err != nil {
+		return configuc.KVOp{}, err
 	}
 
-	return configuc.KVOp{
-		Kind: configuc.KVOpPut,
-		Put: &configuc.KVPutOp{
-			Namespace: ref.Namespace,
-			Path:      ref.Path,
-			Value:     req.GetValue(),
-			Lease:     putLease(req),
-		},
-	}, nil
+	return configuc.KVOp{Kind: configuc.KVOpPut, Put: &put}, nil
 }
 
 func txnDeleteRangeOp(req *etcdserverpb.DeleteRangeRequest) (configuc.KVOp, error) {

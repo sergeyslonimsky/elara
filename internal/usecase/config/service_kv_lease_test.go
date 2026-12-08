@@ -10,6 +10,7 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
 )
 
 func liveLease(id int64) *domain.Lease {
@@ -124,7 +125,9 @@ func TestService_PutKey_LeaseClaims(t *testing.T) {
 			expectPassthroughTx(m, 1)
 			tt.mockFunc(m)
 
-			_, _, err := svc.PutKey(t.Context(), namespace, path, []byte("v"), tt.lease)
+			_, _, err := svc.PutKey(t.Context(), configuc.KVPutOp{
+				Namespace: namespace, Path: path, Value: []byte("v"), Lease: tt.lease,
+			})
 			require.NoError(t, err)
 
 			kvs := capture.kvs()
@@ -179,7 +182,7 @@ func TestService_PutKey_LeaseRejections(t *testing.T) {
 					RangeQuery(gomock.Any(), prodKey(path), int64(1), int64(0), true).
 					Return(nil, false, nil)
 			},
-			errIs: domain.ErrNotFound,
+			errIs: domain.ErrKeyNotFound,
 		},
 	}
 
@@ -197,7 +200,9 @@ func TestService_PutKey_LeaseRejections(t *testing.T) {
 
 			// No PutKey expectation on purpose: the guard runs before the write,
 			// so a rejected Put must not reach storage at all.
-			_, _, err := svc.PutKey(t.Context(), namespace, path, []byte("v"), tt.lease)
+			_, _, err := svc.PutKey(t.Context(), configuc.KVPutOp{
+				Namespace: namespace, Path: path, Value: []byte("v"), Lease: tt.lease,
+			})
 			require.ErrorIs(t, err, tt.errIs)
 		})
 	}
@@ -299,4 +304,82 @@ func TestService_DeleteRangeKeys_ReleasesLeaseClaims(t *testing.T) {
 
 	_, _, err := svc.DeleteRangeKeys(t.Context(), prodKey("/lock/leader"), false)
 	require.NoError(t, err)
+}
+
+func TestService_PutKey_IgnoreValue(t *testing.T) {
+	t.Parallel()
+
+	const path = "/lock/leader"
+
+	stored := &domain.KVPair{
+		Namespace: "prod", Path: path, Value: []byte("holder"),
+		CreateRevision: 2, ModRevision: 4, Version: 3, Lease: 5,
+	}
+
+	tests := []struct {
+		name     string
+		mockFunc func(m mocks)
+		errIs    error
+		// wantKV is the KV the published event carries; nil when nothing is
+		// published.
+		wantKV *domain.KVPair
+	}{
+		{
+			name: "the current value is written again under the new lease",
+			mockFunc: func(m mocks) {
+				m.kv.EXPECT().
+					RangeQuery(gomock.Any(), prodKey(path), int64(1), int64(0), false).
+					Return([]*domain.KVPair{stored}, false, nil)
+				m.leases.EXPECT().Get(gomock.Any(), int64(6)).Return(liveLease(6), nil)
+				m.kv.EXPECT().
+					PutKey(gomock.Any(), "prod", path, []byte("holder"), domain.LeaseAssignment{ID: 6}).
+					Return(stored, int64(7), nil)
+				m.leases.EXPECT().DetachKey(gomock.Any(), int64(5), domain.KeyRef{Namespace: "prod", Path: path})
+				m.leases.EXPECT().AttachKey(gomock.Any(), int64(6), domain.KeyRef{Namespace: "prod", Path: path})
+			},
+			wantKV: &domain.KVPair{
+				Namespace: "prod", Path: path, Value: []byte("holder"),
+				CreateRevision: 2, ModRevision: 7, Version: 4, Lease: 6,
+			},
+		},
+		{
+			name: "a key that does not exist",
+			mockFunc: func(m mocks) {
+				m.kv.EXPECT().
+					RangeQuery(gomock.Any(), prodKey(path), int64(1), int64(0), false).
+					Return(nil, false, nil)
+			},
+			errIs: domain.ErrKeyNotFound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc, m, _ := setupService(t)
+			expectNamespacesRegistered(m)
+			capture := &notifyCapture{}
+			captureNotifications(m, capture)
+			expectPassthroughTx(m, 1)
+			// No schema expectation: the stored value is not validated again.
+			tt.mockFunc(m)
+
+			_, _, err := svc.PutKey(t.Context(), configuc.KVPutOp{
+				Namespace:   "prod",
+				Path:        path,
+				IgnoreValue: true,
+				Lease:       domain.LeaseAssignment{ID: 6},
+			})
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
+				assert.Empty(t, capture.kvs())
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, []*domain.KVPair{tt.wantKV}, capture.kvs())
+		})
+	}
 }
