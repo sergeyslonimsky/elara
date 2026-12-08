@@ -62,7 +62,7 @@ underlying domain fields this maps to.
 
 | RPC | Support | Notes |
 |---|---|---|
-| `MemberList` | ⚠️ Synthetic | Returns a single synthetic member so clients that call it (some SDKs do, for endpoint discovery) don't break. |
+| `MemberList` | ⚠️ Synthetic | Returns a single synthetic member so clients that call it (some SDKs do, for endpoint discovery) don't break. Its client URLs are `client.etcd.advertise_urls` — what `clientv3` with endpoint auto-sync switches to, so they must be how clients reach the server (see [Configuration](../deployment/configuration.md)). |
 | `MemberAdd`, `MemberRemove`, `MemberUpdate`, `MemberPromote` | ❌ Unimplemented | Elara is single-instance; there is no cluster to reconfigure. |
 
 ## Explicitly unsupported

@@ -55,15 +55,15 @@ func NewServiceManager(
 	}
 
 	handlers := NewV2Handlers(services, sessionSvc, cfg)
-	etcdAuth := EtcdAuthFromConfig(cfg)
-	etcdHandlers := NewEtcdHandlers(adapters, services, etcdAuth, cfg.Watch)
+	etcdSettings := EtcdSettingsFromConfig(cfg)
+	etcdHandlers := NewEtcdHandlers(adapters, services, etcdSettings)
 
 	mgrs := &Managers{
 		Adapters:     adapters,
 		Services:     services,
 		V2Handlers:   handlers,
 		EtcdHandlers: etcdHandlers,
-		EtcdAuth:     etcdAuth,
+		EtcdAuth:     etcdSettings.Auth,
 		Enforcer:     enforcer,
 		Sessions:     sessionSvc,
 	}

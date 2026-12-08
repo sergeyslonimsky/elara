@@ -11,12 +11,16 @@ import (
 type ClusterServer struct {
 	etcdserverpb.UnimplementedClusterServer
 
-	repo  MaintenanceRepo
-	authz Authorizer
+	repo       MaintenanceRepo
+	authz      Authorizer
+	clientURLs []string
 }
 
-func NewClusterServer(repo MaintenanceRepo, authz Authorizer) *ClusterServer {
-	return &ClusterServer{repo: repo, authz: authz}
+// NewClusterServer serves the single synthetic member Elara is. clientURLs are
+// the URLs that member advertises — what clientv3's endpoint auto-sync switches
+// to, so they must be how clients actually reach the server.
+func NewClusterServer(repo MaintenanceRepo, authz Authorizer, clientURLs []string) *ClusterServer {
+	return &ClusterServer{repo: repo, authz: authz, clientURLs: clientURLs}
 }
 
 func (s *ClusterServer) MemberList(
@@ -36,7 +40,7 @@ func (s *ClusterServer) MemberList(
 				ID:         memberID,
 				Name:       "elara",
 				PeerURLs:   []string{},
-				ClientURLs: []string{"http://localhost:2379"},
+				ClientURLs: append([]string(nil), s.clientURLs...),
 			},
 		},
 	}, nil

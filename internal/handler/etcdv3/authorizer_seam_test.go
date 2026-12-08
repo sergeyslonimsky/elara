@@ -307,7 +307,7 @@ func TestAuthorizerSeam_MaintenanceAndCluster(t *testing.T) {
 	repo := fakeRevisionRepo{rev: 1}
 	snaps := etcdv3_mock.NewMocksnapshotter(gomock.NewController(t))
 	m := etcdv3.NewMaintenanceServer(repo, nil, fakeDBStats{}, snaps, authz)
-	c := etcdv3.NewClusterServer(repo, authz)
+	c := etcdv3.NewClusterServer(repo, authz, nil)
 	ctx := seamCtx(t)
 
 	snaps.EXPECT().Snapshot(ctx, gomock.Any()).Return(nil)

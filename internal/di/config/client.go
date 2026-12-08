@@ -10,10 +10,14 @@ import (
 )
 
 type Client struct {
-	EtcdServer   coregrpc.Config
-	Auth         ClientAuth
-	History      ClientHistory
-	RecentEvents ClientRecentEvents
+	EtcdServer coregrpc.Config
+	// EtcdAdvertiseURLs are the client URLs the etcd port reports for itself
+	// (Cluster.MemberList). clientv3 with endpoint auto-sync replaces its
+	// endpoints with them, so they must be how clients reach the server.
+	EtcdAdvertiseURLs []string
+	Auth              ClientAuth
+	History           ClientHistory
+	RecentEvents      ClientRecentEvents
 }
 
 type ClientHistory struct {
@@ -57,10 +61,13 @@ func (c PATConfig) validate() error {
 }
 
 func newClientConfig(cfg *di.Config) Client {
+	port := di.GetOrDefault(cfg, "client.etcd.port", defaultGRPCPort)
+
 	return Client{
 		EtcdServer: coregrpc.Config{
-			Port: di.GetOrDefault(cfg, "client.etcd.port", defaultGRPCPort),
+			Port: port,
 		},
+		EtcdAdvertiseURLs: etcdAdvertiseURLs(di.Get[string](cfg, "client.etcd.advertise_urls"), port),
 		Auth: ClientAuth{
 			Enabled: di.Get[bool](cfg, "client.auth.enabled"),
 			PAT: PATConfig{

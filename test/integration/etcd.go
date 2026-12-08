@@ -71,17 +71,24 @@ func (s *Suite) StartEtcdWithUIAuth(t *testing.T, enabled bool, authType domain.
 }
 
 // startEtcdWithConfig boots the server with the etcd-port admission that cfg
-// derives in production (service.EtcdAuthFromConfig) and returns its address.
+// derives in production (service.EtcdSettingsFromConfig) and returns its address.
+// Unless cfg names advertise URLs, the port advertises the address it actually
+// listens on, as a production server advertises how clients reach it.
 func (s *Suite) startEtcdWithConfig(t *testing.T, cfg config.Config) string {
 	t.Helper()
-
-	auth := service.EtcdAuthFromConfig(cfg)
-	handlers := service.NewEtcdHandlers(s.Adapters, s.Services, auth, cfg.Watch)
 
 	ctx, cancel := context.WithCancel(t.Context())
 
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+
+	if len(cfg.Client.EtcdAdvertiseURLs) == 0 {
+		cfg.Client.EtcdAdvertiseURLs = []string{"http://" + listener.Addr().String()}
+	}
+
+	settings := service.EtcdSettingsFromConfig(cfg)
+	auth := settings.Auth
+	handlers := service.NewEtcdHandlers(s.Adapters, s.Services, settings)
 
 	opts := append(
 		[]coregrpc.Option{coregrpc.WithListener(listener)},

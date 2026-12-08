@@ -168,6 +168,10 @@ func NewConfig(ctx context.Context) (Config, error) {
 		return Config{}, err
 	}
 
+	if err := c.Client.validateAdvertiseURLs(); err != nil {
+		return Config{}, err
+	}
+
 	return c, nil
 }
 

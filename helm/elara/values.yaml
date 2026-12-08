@@ -155,6 +155,12 @@ config:
     etcd:
       # -- etcd-compatible gRPC API port.
       port: 2379
+      # -- Comma-separated client URLs the etcd API advertises in MemberList;
+      # clientv3 with endpoint auto-sync switches to them. Empty: the chart
+      # uses the Service's in-cluster DNS name
+      # (http://<fullname>.<namespace>.svc:<service.ports.grpc>). Set it when
+      # clients reach Elara another way (LoadBalancer, external DNS).
+      advertiseUrls: ""
     auth:
       # -- Enable bearer-token authentication on the etcd-compatible gRPC API
       # (port 2379) and mount the TokenService ConnectRPC endpoint on the
