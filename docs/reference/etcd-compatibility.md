@@ -4,6 +4,17 @@ Elara serves the etcd v3 gRPC API on port `2379` (`internal/handler/etcdv3/`).
 Any etcd v3 client — `etcdctl`, `clientv3`, or an SDK in another language —
 connects unchanged, provided it only uses the RPCs below.
 
+## Reported etcd version
+
+`Maintenance.Status` reports the version of the etcd API module Elara is
+built against (`go.etcd.io/etcd/api/v3`, see `go.mod`). This is a deliberate choice: the version moves with that dependency rather
+than being maintained by hand, and the differential conformance suite
+(`test/conformance`, `make conformance`) compares Elara with an embedded etcd
+server of the same version, so any behaviour a client might gate on that
+version is checked against the real thing. A dependency bump that changes
+behaviour Elara does not match fails that suite until the difference is fixed
+or pinned as a known one. The differences that remain are listed on this page.
+
 ## Key encoding
 
 A config is addressable as `/{namespace}{path}`, where `path` keeps its
@@ -41,7 +52,7 @@ underlying domain fields this maps to.
 
 | RPC | Support | Notes |
 |---|---|---|
-| `Status` | ⚠️ Synthetic | Returns a response shaped like real etcd's (current revision, a static version string, a fixed member/leader id) so clients that check it don't break, but there's no raft cluster behind it — the numbers describe a single-node stand-in. |
+| `Status` | ✅ Single node | Describes the one Elara node as an etcd member describes itself. `version` is the [etcd version Elara speaks](#reported-etcd-version) and `storage_version` its `major.minor.0`. `db_size` is the size of the bbolt database and `db_size_in_use` that size less its free pages, computed as etcd computes them for its own bbolt backend, so `etcdctl endpoint status` and monitoring built on it read real numbers; the difference is the space a compaction of the file would give back. With no raft log behind it, `raft_index` and `raft_applied_index` are both the current revision, `raft_term` is `1`, the leader is the node itself, and `db_size_quota` is `0` (Elara enforces no size quota). If the revision or the size cannot be read, the field is `0` and the error is logged; the call still succeeds. |
 | `Alarm` | ⚠️ Always empty | Accepted; always returns no alarms. Elara has no equivalent of etcd's NOSPACE/CORRUPT alarms. |
 | `Snapshot` | ❌ Unimplemented | No online backup RPC. See [Troubleshooting → Backup & Restore](troubleshooting.md#backup-restore). |
 | `HashKV` | ⚠️ Current revision only | A CRC-32 over every key with its value, revisions, version and lease, read from one snapshot — stable across calls, changed by any write, and not comparable with etcd's hash for the same data. Only the current revision (`0` or its number) can be hashed: an older one answers `etcdserver: mvcc: required revision has been compacted` and a later one `…is a future revision`; `compact_revision` is reported as the hashed revision. This is deliberate: `Range` still reads older revisions down to the compaction revision, but an older key space cannot be rebuilt exactly enough to hash. Needs a [superadmin-capable credential](#superadmin-capable-credentials). |

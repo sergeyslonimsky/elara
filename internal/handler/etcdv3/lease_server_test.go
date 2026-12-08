@@ -17,6 +17,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 )
 
 // fakeLeaseUsecase is a hand-written stub, matching how the rest of this package
@@ -93,6 +94,13 @@ type fakeRevisionRepo struct{ rev int64 }
 
 func (f fakeRevisionRepo) CurrentRevisionValue(_ context.Context) (int64, error) {
 	return f.rev, nil
+}
+
+// fakeDBStats reports a fixed database size.
+type fakeDBStats struct{ stats storage.Stats }
+
+func (f fakeDBStats) Stats(_ context.Context) (storage.Stats, error) {
+	return f.stats, nil
 }
 
 // fakeKeepAliveStream replays a fixed set of requests and then ends the stream,

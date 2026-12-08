@@ -13,6 +13,7 @@ import (
 	context "context"
 	reflect "reflect"
 
+	storage "github.com/sergeyslonimsky/elara/internal/storage"
 	config "github.com/sergeyslonimsky/elara/internal/usecase/config"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -93,4 +94,43 @@ func (m *MockkvHasher) HashKV(ctx context.Context, revision int64) (config.KVHas
 func (mr *MockkvHasherMockRecorder) HashKV(ctx, revision any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HashKV", reflect.TypeOf((*MockkvHasher)(nil).HashKV), ctx, revision)
+}
+
+// MockdbStats is a mock of dbStats interface.
+type MockdbStats struct {
+	ctrl     *gomock.Controller
+	recorder *MockdbStatsMockRecorder
+	isgomock struct{}
+}
+
+// MockdbStatsMockRecorder is the mock recorder for MockdbStats.
+type MockdbStatsMockRecorder struct {
+	mock *MockdbStats
+}
+
+// NewMockdbStats creates a new mock instance.
+func NewMockdbStats(ctrl *gomock.Controller) *MockdbStats {
+	mock := &MockdbStats{ctrl: ctrl}
+	mock.recorder = &MockdbStatsMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockdbStats) EXPECT() *MockdbStatsMockRecorder {
+	return m.recorder
+}
+
+// Stats mocks base method.
+func (m *MockdbStats) Stats(ctx context.Context) (storage.Stats, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Stats", ctx)
+	ret0, _ := ret[0].(storage.Stats)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Stats indicates an expected call of Stats.
+func (mr *MockdbStatsMockRecorder) Stats(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Stats", reflect.TypeOf((*MockdbStats)(nil).Stats), ctx)
 }

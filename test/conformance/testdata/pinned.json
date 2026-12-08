@@ -40,7 +40,6 @@
  "lease_errors/grant_zero_ttl": "{\"err\":\"OutOfRange: etcdserver: invalid lease TTL\",\"ttl\":0}",
  "lease_errors/put_missing_lease": "{\"err\":\"Internal: put: put key tx: bbolt: with tx: lease 2125315823: lease not found\"}",
  "maintenance/member_list": "{\"members\":[{\"clientUrls\":1,\"isLearner\":false,\"name\":\"elara\",\"peerUrls\":0}]}",
- "maintenance/status": "{\"dbSizePositive\":false,\"errors\":0,\"isLearner\":false,\"leaderIsSelf\":true,\"raftTermSet\":true,\"version\":\"3.5.0\"}",
  "txn_compares/lease_equal": "{\"succeeded\":false}",
  "txn_compares/lease_equal.count": "<step not recorded>",
  "txn_compares/lease_equal.revs": "{\"rev\":\"+3\"}",
