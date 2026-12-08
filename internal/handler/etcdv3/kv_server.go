@@ -1,5 +1,7 @@
 package etcdv3
 
+//go:generate mockgen -destination=mocks/kv_server_mock.go -package=etcdv3_mock -source=kv_server.go
+
 import (
 	"bytes"
 	"context"
@@ -102,12 +104,7 @@ func buildRangeResponse(
 	revision int64,
 	more bool,
 ) *etcdserverpb.RangeResponse {
-	protoKVs := make([]*mvccpb.KeyValue, 0, len(kvs))
-	for _, kv := range kvs {
-		protoKVs = append(protoKVs, kvPairToProto(kv))
-	}
-
-	protoKVs = filterByRevisionBounds(req, protoKVs)
+	protoKVs := filterByRevisionBounds(req, kvsToProto(kvs))
 
 	sortKVs(protoKVs, req.GetSortOrder(), req.GetSortTarget())
 
