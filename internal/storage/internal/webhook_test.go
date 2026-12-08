@@ -10,7 +10,7 @@ import (
 	storageinternal "github.com/sergeyslonimsky/elara/internal/storage/internal"
 )
 
-func TestDomainToMeta(t *testing.T) {
+func TestWebhookDomainToMeta(t *testing.T) {
 	t.Parallel()
 
 	now := time.Now()
@@ -57,13 +57,13 @@ func TestDomainToMeta(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := storageinternal.DomainToMeta(tt.webhook)
+			got := storageinternal.WebhookDomainToMeta(tt.webhook)
 			assert.Equal(t, tt.want, got)
 		})
 	}
 }
 
-func TestMetaToDomain(t *testing.T) {
+func TestWebhookMetaToDomain(t *testing.T) {
 	t.Parallel()
 
 	now := time.Now()
@@ -114,7 +114,7 @@ func TestMetaToDomain(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := storageinternal.MetaToDomain(tt.meta, tt.id)
+			got := storageinternal.WebhookMetaToDomain(tt.meta, tt.id)
 			assert.Equal(t, tt.want, got)
 		})
 	}

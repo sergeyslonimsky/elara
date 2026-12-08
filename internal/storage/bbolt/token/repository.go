@@ -243,15 +243,7 @@ func (r *Repository) List(
 ) ([]*domain.Token, int, error) {
 	var matches []*domain.Token
 
-	bucket := r.dbm.GetQuerier(ctx).Bucket(bucketTokens)
-	codec := bbolt.JSONCodec[internal.TokenMeta]{}
-
-	err := bucket.ForEach(func(_, v []byte) error {
-		var m internal.TokenMeta
-		if err := codec.Unmarshal(v, &m); err != nil {
-			return fmt.Errorf("decode token: %w", err)
-		}
-
+	err := bbolt.Each(r.dbm.GetQuerier(ctx), bucketTokens, nil, func(_ []byte, m internal.TokenMeta) error {
 		if len(filter.IssuedBy) > 0 && !slices.Contains(filter.IssuedBy, m.IssuedBy) {
 			return nil
 		}

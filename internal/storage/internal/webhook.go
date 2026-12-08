@@ -17,7 +17,7 @@ type WebhookMeta struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
-func DomainToMeta(w *domain.Webhook) WebhookMeta {
+func WebhookDomainToMeta(w *domain.Webhook) WebhookMeta {
 	events := make([]string, len(w.Events))
 	for i, e := range w.Events {
 		events[i] = string(e)
@@ -35,7 +35,7 @@ func DomainToMeta(w *domain.Webhook) WebhookMeta {
 	}
 }
 
-func MetaToDomain(m WebhookMeta, id string) *domain.Webhook {
+func WebhookMetaToDomain(m WebhookMeta, id string) *domain.Webhook {
 	events := make([]domain.WebhookEventType, len(m.Events))
 	for i, e := range m.Events {
 		events[i] = domain.WebhookEventType(e)

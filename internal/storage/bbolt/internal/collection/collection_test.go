@@ -34,7 +34,7 @@ func TestCollection_Get(t *testing.T) {
 		name    string
 		seed    map[string]string
 		ops     collection.Ops
-		label   func(key []byte) string
+		label   func(s string) string
 		key     string
 		errIs   error
 		wantErr string

@@ -86,6 +86,11 @@ func idBytes(id int64) []byte {
 	return b
 }
 
+// parseLeaseKey is the inverse of leaseKey.
+func parseLeaseKey(key []byte) int64 {
+	return int64(binary.BigEndian.Uint64(key))
+}
+
 // nanoBytes encodes a timestamp as big-endian unix nanoseconds.
 //
 // A pre-epoch time is clamped to zero: its UnixNano is negative, and a negative

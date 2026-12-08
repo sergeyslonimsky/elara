@@ -23,31 +23,35 @@ import (
 	"time"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
-	"github.com/sergeyslonimsky/elara/internal/storage"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/collection"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
 )
 
 type Repository struct {
-	dbm bbolt.Manager
+	dbm      bbolt.Manager
+	sessions collection.Collection[internal.SessionMeta, *domain.Session]
 }
 
 func NewRepository(dbm bbolt.Manager) *Repository {
-	return &Repository{dbm: dbm}
+	return &Repository{
+		dbm: dbm,
+		sessions: collection.Collection[internal.SessionMeta, *domain.Session]{
+			DBM:    dbm,
+			Bucket: bucketSessions,
+			Kind:   "session",
+			ToDomain: func(_ []byte, m internal.SessionMeta) *domain.Session {
+				return internal.SessionMetaToDomain(m)
+			},
+			ToMeta: internal.DomainToSessionMeta,
+		},
+	}
 }
 
 // Get returns the Session identified by id.
 // Returns storage.ErrResourceNotFound if missing.
 func (r *Repository) Get(ctx context.Context, id string) (*domain.Session, error) {
-	m, err := bbolt.Get[internal.SessionMeta](r.dbm.GetQuerier(ctx), bucketSessions, []byte(id))
-	if errors.Is(err, bbolt.ErrNotFound) {
-		return nil, fmt.Errorf("session %s: %w", id, storage.ErrResourceNotFound)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get session: %w", err)
-	}
-
-	return internal.SessionMetaToDomain(m), nil
+	return r.sessions.Get(ctx, []byte(id))
 }
 
 // Create stores a new Session and writes a secondary index entry by user ID.
@@ -68,20 +72,8 @@ func (r *Repository) Create(ctx context.Context, s *domain.Session) error {
 }
 
 // Update replaces a Session in place. Returns storage.ErrResourceNotFound if missing.
-//
-// Atomicity (exists-check + put) is the caller's responsibility.
 func (r *Repository) Update(ctx context.Context, s *domain.Session) error {
-	q := r.dbm.GetQuerier(ctx)
-
-	if !bbolt.Exists(q, bucketSessions, []byte(s.ID)) {
-		return fmt.Errorf("session %s: %w", s.ID, storage.ErrResourceNotFound)
-	}
-
-	if err := bbolt.Put(q, bucketSessions, []byte(s.ID), internal.DomainToSessionMeta(s)); err != nil {
-		return fmt.Errorf("update session: %w", err)
-	}
-
-	return nil
+	return r.sessions.Update(ctx, []byte(s.ID), s)
 }
 
 // ListByUser returns all sessions belonging to userID.

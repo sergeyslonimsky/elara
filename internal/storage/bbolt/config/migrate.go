@@ -332,18 +332,11 @@ func writeLostTombstone(ctx context.Context, q bbolt.Querier, ref domain.KeyRef,
 // walkMeta calls visit with the record of every live key's current state.
 func walkMeta(q bbolt.Querier, visit func(rec domain.RevisionRecord) error) error {
 	content := q.Bucket(bucketContent)
-	codec := bbolt.JSONCodec[internal.ConfigMeta]{}
 
-	c := q.Bucket(bucketMeta).Cursor()
-	for k, v := c.First(); k != nil; k, v = c.Next() {
-		var m internal.ConfigMeta
-		if err := codec.Unmarshal(v, &m); err != nil {
-			return fmt.Errorf("unmarshal meta for key %q: %w", k, err)
-		}
-
+	return bbolt.Each(q, bucketMeta, nil, func(k []byte, m internal.ConfigMeta) error {
 		namespace, path := parseConfigKey(k)
 
-		err := visit(domain.RevisionRecord{
+		return visit(domain.RevisionRecord{
 			Key:       domain.KeyRef{Namespace: namespace, Path: path},
 			Rev:       domain.Revision{Main: m.Revision},
 			Value:     content.Get(k),
@@ -351,12 +344,7 @@ func walkMeta(q bbolt.Querier, visit func(rec domain.RevisionRecord) error) erro
 			CreateRev: m.CreateRevision,
 			Lease:     m.Lease,
 		})
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
+	})
 }
 
 // putSeededRecord writes rec as a record with no link to an earlier one: the

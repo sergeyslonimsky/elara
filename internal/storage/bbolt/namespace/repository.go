@@ -124,12 +124,7 @@ func (r *Repository) List(
 		var matches []*domain.Namespace
 
 		if filter.Wildcard {
-			err := bucket.ForEach(func(k, v []byte) error {
-				var m internal.NamespaceMeta
-				if err := codec.Unmarshal(v, &m); err != nil {
-					return fmt.Errorf("decode %s: %w", k, err)
-				}
-
+			err := bbolt.Each(r.dbm.GetQuerier(ctx), bucketName, nil, func(k []byte, m internal.NamespaceMeta) error {
 				ns := internal.NamespaceMetaToDomain(m, string(k))
 				if matchesSearch(ns.Name, filter.Search) {
 					matches = append(matches, ns)
