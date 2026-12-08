@@ -448,6 +448,13 @@ func toKVStatus(err error, op, path string) error {
 		return rpctypes.ErrGRPCKeyNotFound
 	}
 
+	// A lease that does not exist, or has expired and is only waiting for
+	// the sweep: etcd has already revoked such a lease, so both read as not
+	// found — the same mapping the Lease server uses.
+	if errors.Is(err, domain.ErrLeaseNotFound) || errors.Is(err, domain.ErrLeaseExpired) {
+		return rpctypes.ErrGRPCLeaseNotFound
+	}
+
 	// Schema-validation rejection specifically mirrors ToConnectError's
 	// CodeInvalidArgument mapping for the same domain.SchemaValidationError,
 	// so a rejected write reads as "your data is invalid", not "we broke".
