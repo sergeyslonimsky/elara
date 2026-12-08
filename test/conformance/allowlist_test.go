@@ -44,9 +44,6 @@ var pinned = func() map[string]string {
 
 // Deliberate differences.
 const (
-	reasonAuthAPI = "etcd's Auth management API is not applicable: Elara has its own auth model " +
-		"(tokens, PATs, groups-only RBAC) and serves only Authenticate and the read-only " +
-		"UserList/UserGet/RoleList/RoleGet; AuthStatus and the rest stay Unimplemented"
 	reasonCompact = "after Compact(R) reads below R still succeed until server retention passes R " +
 		"(client Compact never deletes), and compacting at R again succeeds"
 	reasonSynthetic = "Cluster MemberList is synthetic: a single-node server without raft " +
@@ -104,7 +101,6 @@ func entries(kind diffKind, reason string, keys ...string) map[string]expectedDi
 var allowlist = func() map[string]expectedDiff {
 	groups := []map[string]expectedDiff{
 		// --- Deliberate differences ----------------------------------------
-		entries(deliberate, reasonAuthAPI, "auth_api/auth_status"),
 		entries(deliberate, reasonCompact, "compact/compact_again",
 			"compact/get_compacted_rev", "compact/get_compacted_rev.count", "compact/get_compacted_rev.revs",
 			"compact/watch_from_compacted_rev_events", "compact/watch_from_compacted_rev_events.revs"),

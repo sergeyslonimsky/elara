@@ -59,6 +59,42 @@ func newAuthClient(t *testing.T, cfg clientv3.Config) (*clientv3.Client, error) 
 	return cli, err
 }
 
+// TestIntegration_AuthStatus_WithoutCredentials asks, before logging in,
+// whether the port wants credentials — what tools probing auth do first.
+func TestIntegration_AuthStatus_WithoutCredentials(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		authEnabled bool
+	}{
+		{name: "auth on", authEnabled: true},
+		{name: "auth off", authEnabled: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := itest.New(t)
+
+			var endpoint string
+			if tt.authEnabled {
+				endpoint = s.StartEtcdWithAuth(t)
+			} else {
+				endpoint = s.StartEtcd(t).Endpoints()[0]
+			}
+
+			cli, err := newAuthClient(t, clientv3.Config{Endpoints: []string{endpoint}})
+			require.NoError(t, err)
+
+			st, err := cli.AuthStatus(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tt.authEnabled, st.Enabled)
+		})
+	}
+}
+
 func TestIntegration_EtcdAuth_UsernamePasswordLogin(t *testing.T) {
 	t.Parallel()
 

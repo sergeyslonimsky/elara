@@ -224,6 +224,11 @@ func TestTokenInterceptor_Unary(t *testing.T) {
 			fullMethod: etcdserverpb.Auth_Authenticate_FullMethodName,
 		},
 		{
+			name:       "Auth.AuthStatus is served without credentials",
+			buildCtx:   func(ctx context.Context) context.Context { return ctx },
+			fullMethod: etcdserverpb.Auth_AuthStatus_FullMethodName,
+		},
+		{
 			name:       "other Auth methods still require credentials",
 			buildCtx:   func(ctx context.Context) context.Context { return ctx },
 			fullMethod: etcdserverpb.Auth_UserList_FullMethodName,

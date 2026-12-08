@@ -27,8 +27,9 @@ type patLogin interface {
 }
 
 // AuthServer implements the piece of etcd's Auth service a client needs to
-// log in — Authenticate — and, with WithAuthView, the read-only user and role
-// RPCs (UserList, UserGet, RoleList, RoleGet). etcd's own user/role
+// log in — Authenticate, and AuthStatus to learn whether it has to — and, with
+// WithAuthView, the read-only user and role RPCs (UserList, UserGet, RoleList,
+// RoleGet). etcd's own user/role
 // management (UserAdd, RoleGrantPermission, AuthEnable, …) stays
 // Unimplemented — Elara's RBAC is managed through the UI and ConnectRPC API.
 //
@@ -109,6 +110,29 @@ func (s *AuthServer) Authenticate(
 	return &etcdserverpb.AuthenticateResponse{
 		Header: newHeader(0),
 		Token:  req.GetPassword(),
+	}, nil
+}
+
+// authRevision is the AuthRevision AuthStatus reports. etcd bumps its auth
+// revision on every change to its user/role store and invalidates tokens
+// issued at an older one. Elara has no such store on this port: a credential
+// is checked against the current tokens, PATs and group rights on every call,
+// so there is nothing to invalidate and the value never changes. It is 1, the
+// revision etcd itself reports once auth has been set up.
+const authRevision = 1
+
+// AuthStatus reports whether the etcd port checks credentials. It covers
+// service tokens and PATs alike — one switch, client.auth.enabled — and, as in
+// etcd, answers without credentials, so a client can ask before deciding
+// whether to log in.
+func (s *AuthServer) AuthStatus(
+	ctx context.Context,
+	_ *etcdserverpb.AuthStatusRequest,
+) (*etcdserverpb.AuthStatusResponse, error) {
+	return &etcdserverpb.AuthStatusResponse{
+		Header:       s.readHeader(ctx),
+		Enabled:      s.enabled,
+		AuthRevision: authRevision,
 	}, nil
 }
 

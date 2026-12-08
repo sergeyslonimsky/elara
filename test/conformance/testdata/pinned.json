@@ -1,5 +1,4 @@
 {
- "auth_api/auth_status": "{\"err\":\"Unimplemented: method AuthStatus not implemented\"}",
  "compact/compact_again": "{\"err\":\"\"}",
  "compact/get_compacted_rev": "{\"kvs\":[{\"key\":\"/conf/c/k\",\"value\":\"v1\",\"version\":1}]}",
  "compact/get_compacted_rev.count": "{\"count\":1}",

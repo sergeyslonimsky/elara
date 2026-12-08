@@ -78,8 +78,10 @@ func NewTokenInterceptor(tokens tokenAuthenticator, opts ...TokenInterceptorOpti
 // Unary returns a gRPC unary server interceptor that validates service tokens.
 func (i *TokenInterceptor) Unary() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		// Authenticate is how a client obtains credentials; it can't require them.
-		if info.FullMethod == etcdserverpb.Auth_Authenticate_FullMethodName {
+		// Authenticate is how a client obtains credentials, and AuthStatus how
+		// it learns whether it needs them; neither can require them.
+		if info.FullMethod == etcdserverpb.Auth_Authenticate_FullMethodName ||
+			info.FullMethod == etcdserverpb.Auth_AuthStatus_FullMethodName {
 			return handler(ctx, req)
 		}
 
