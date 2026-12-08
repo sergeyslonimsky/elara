@@ -81,9 +81,19 @@ func (h *Handler) ListUsers(
 		return nil, handler.ToConnectError(err)
 	}
 
+	limit, err := handler.NormalizeLimit(req.Msg.GetPagination().GetLimit())
+	if err != nil {
+		return nil, err
+	}
+
+	offset, err := handler.NormalizeOffset(req.Msg.GetPagination().GetOffset())
+	if err != nil {
+		return nil, err
+	}
+
 	result, err := h.uc.List(ctx, actor, useruc.ListParams{
-		Limit:  int(req.Msg.GetPagination().GetLimit()),
-		Offset: int(req.Msg.GetPagination().GetOffset()),
+		Limit:  limit,
+		Offset: offset,
 		Query:  req.Msg.GetSearch(),
 	})
 	if err != nil {

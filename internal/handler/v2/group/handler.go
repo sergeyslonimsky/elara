@@ -263,9 +263,19 @@ func (h *Handler) ListGroups(
 		return nil, v2.ToConnectError(err)
 	}
 
+	limit, err := v2.NormalizeLimit(req.Msg.GetPagination().GetLimit())
+	if err != nil {
+		return nil, err
+	}
+
+	offset, err := v2.NormalizeOffset(req.Msg.GetPagination().GetOffset())
+	if err != nil {
+		return nil, err
+	}
+
 	result, err := h.uc.List(ctx, user, groupuc.ListParams{
-		Limit:  int(req.Msg.GetPagination().GetLimit()),
-		Offset: int(req.Msg.GetPagination().GetOffset()),
+		Limit:  limit,
+		Offset: offset,
 		Query:  req.Msg.GetSearch(),
 	})
 	if err != nil {
