@@ -2059,7 +2059,7 @@ underlying domain fields this maps to.</p>
 <tr>
 <td><code>Put</code></td>
 <td>✅</td>
-<td>Writes a config. <strong>Runs JSON Schema validation</strong> against the namespace's attached schema — a violation is rejected with <code>InvalidArgument</code> and nothing is stored (see <a href="../../concepts/schema-validation/">Schema Validation</a>). Rejected with <code>FailedPrecondition</code> if the target config or its namespace is locked. <code>ignore_value</code> is rejected with <code>Unimplemented</code>.</td>
+<td>Writes a config. <strong>Runs JSON Schema validation</strong> against the namespace's attached schema — a violation is rejected with <code>InvalidArgument</code> and nothing is stored (see <a href="../../concepts/schema-validation/">Schema Validation</a>). Rejected with <code>FailedPrecondition</code> if the target config or its namespace is locked. <code>ignore_value</code> and <code>ignore_lease</code> keep the key's current value or lease and apply the rest of the request, standalone and inside a <code>Txn</code>; on a missing key they fail with <code>rpctypes.ErrKeyNotFound</code>, and combined with a value or a lease with <code>ErrValueProvided</code> / <code>ErrLeaseProvided</code>, as in etcd. A lease that does not exist or has expired fails with <code>rpctypes.ErrLeaseNotFound</code>. An <code>ignore_value</code> put does not run schema validation again: the value is the one already stored.</td>
 </tr>
 <tr>
 <td><code>DeleteRange</code></td>
@@ -2297,7 +2297,7 @@ through the ConnectRPC <code>ConfigService</code>:</p>
   ConnectRPC API would reject.</li>
 </ul>
 <p>Schema validation is the one management-path rule that <em>does</em> apply — see the
-<code>Put</code> row above.</p>
+<code>Put</code> row above (it is skipped for <code>ignore_value</code>, which writes no new value).</p>
 <h2 id="authentication-and-error-mapping">Authentication and error mapping</h2>
 <p>Requests are authenticated with a service token or a user's personal access
 token — either through etcd's own login (<code>Auth.Authenticate</code>, then <code>token</code>
