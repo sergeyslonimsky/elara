@@ -3,9 +3,10 @@
 // with the PAT's scope. A scope only ever narrows; it grants nothing the owner
 // does not hold at the moment of the check.
 //
-// It accepts PAT principals only. Routing each principal kind to its own rules
-// is the caller's job (see etcdauthz); every other kind is refused here, so
-// these rules can never leak to a credential they were not written for.
+// Its rules take a *domain.PATGrant, not a principal: the type admits only a
+// personal access token's grant, so these rules can never be asked about a
+// credential they were not written for. Picking the grant out of a principal
+// is the dispatcher's job (see etcdauthz).
 //
 // Whether the PAT is still usable and its owner still active is checked when
 // the request (or stream) is admitted, not here: Casbin does not know user
@@ -48,12 +49,11 @@ func New(perms permissions) *Authorizer {
 // scope that does not narrow namespaces. A read-only scope refuses writes.
 func (a *Authorizer) AuthorizeRange(
 	_ context.Context,
-	principal *domain.Principal,
+	grant *domain.PATGrant,
 	keys domain.KeyRange,
 	action domain.Action,
 ) error {
-	grant, err := patGrant(principal)
-	if err != nil {
+	if err := checkGrant(grant); err != nil {
 		return err
 	}
 
@@ -88,7 +88,7 @@ func (a *Authorizer) AuthorizeRange(
 	return nil
 }
 
-// AuthorizeOperation reports whether principal may run an RPC that carries no
+// AuthorizeOperation reports whether grant may run an RPC that carries no
 // key range. Leases are granted, renewed and revoked only through a scope that
 // allows writes, by an owner who can write to a namespace the scope reaches;
 // compaction is a write in etcd and follows the same rule; the read-only
@@ -97,11 +97,10 @@ func (a *Authorizer) AuthorizeRange(
 // need a superadmin-capable PAT.
 func (a *Authorizer) AuthorizeOperation(
 	_ context.Context,
-	principal *domain.Principal,
+	grant *domain.PATGrant,
 	op domain.EtcdOperation,
 ) error {
-	grant, err := patGrant(principal)
-	if err != nil {
+	if err := checkGrant(grant); err != nil {
 		return err
 	}
 
@@ -180,18 +179,18 @@ func (a *Authorizer) writesAnyScopedNamespace(grant *domain.PATGrant) bool {
 	return false
 }
 
-// patGrant returns principal's PAT grant, refusing any principal that is not a
-// personal access token.
-func patGrant(principal *domain.Principal) (*domain.PATGrant, error) {
-	if principal == nil || principal.Kind != domain.PrincipalPAT || principal.PAT == nil {
-		return nil, forbidden("not a personal access token")
+// checkGrant refuses a missing grant and one without an owner: the owner's
+// rights are all a PAT has.
+func checkGrant(grant *domain.PATGrant) error {
+	if grant == nil {
+		return forbidden("no personal access token grant")
 	}
 
-	if principal.PAT.OwnerID == "" {
-		return nil, forbidden("personal access token without an owner")
+	if grant.OwnerID == "" {
+		return forbidden("personal access token without an owner")
 	}
 
-	return principal.PAT, nil
+	return nil
 }
 
 func forbidden(reason string) error {

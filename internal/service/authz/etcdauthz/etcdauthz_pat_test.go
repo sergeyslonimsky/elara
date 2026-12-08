@@ -27,8 +27,8 @@ func TestDispatcher_RoutesByKind(t *testing.T) {
 	patVerdict := errors.New("pat rules verdict")
 
 	type rules struct {
-		tokens *etcdauthz_mock.Mockauthorizer
-		pats   *etcdauthz_mock.Mockauthorizer
+		tokens *etcdauthz_mock.Mockrules[domain.TokenGrant]
+		pats   *etcdauthz_mock.Mockrules[domain.PATGrant]
 	}
 
 	tests := []struct {
@@ -44,9 +44,9 @@ func TestDispatcher_RoutesByKind(t *testing.T) {
 			name:      "pat goes to the pat rules only",
 			principal: patPrincipal(),
 			mockFunc: func(r rules, principal *domain.Principal) *etcdauthz.Dispatcher {
-				r.pats.EXPECT().AuthorizeRange(gomock.Any(), principal, keys, domain.ActionWrite).Return(patVerdict)
+				r.pats.EXPECT().AuthorizeRange(gomock.Any(), principal.PAT, keys, domain.ActionWrite).Return(patVerdict)
 				r.pats.EXPECT().
-					AuthorizeOperation(gomock.Any(), principal, domain.EtcdOpLeaseGrant).
+					AuthorizeOperation(gomock.Any(), principal.PAT, domain.EtcdOpLeaseGrant).
 					Return(patVerdict)
 
 				return etcdauthz.New(r.tokens, r.pats)
@@ -57,8 +57,8 @@ func TestDispatcher_RoutesByKind(t *testing.T) {
 			name:      "pat allowed by the pat rules passes",
 			principal: patPrincipal(),
 			mockFunc: func(r rules, principal *domain.Principal) *etcdauthz.Dispatcher {
-				r.pats.EXPECT().AuthorizeRange(gomock.Any(), principal, keys, domain.ActionWrite).Return(nil)
-				r.pats.EXPECT().AuthorizeOperation(gomock.Any(), principal, domain.EtcdOpLeaseGrant).Return(nil)
+				r.pats.EXPECT().AuthorizeRange(gomock.Any(), principal.PAT, keys, domain.ActionWrite).Return(nil)
+				r.pats.EXPECT().AuthorizeOperation(gomock.Any(), principal.PAT, domain.EtcdOpLeaseGrant).Return(nil)
 
 				return etcdauthz.New(r.tokens, r.pats)
 			},
@@ -67,9 +67,11 @@ func TestDispatcher_RoutesByKind(t *testing.T) {
 			name:      "service token goes to the token rules only",
 			principal: tokenPrincipal(),
 			mockFunc: func(r rules, principal *domain.Principal) *etcdauthz.Dispatcher {
-				r.tokens.EXPECT().AuthorizeRange(gomock.Any(), principal, keys, domain.ActionWrite).Return(tokenVerdict)
 				r.tokens.EXPECT().
-					AuthorizeOperation(gomock.Any(), principal, domain.EtcdOpLeaseGrant).
+					AuthorizeRange(gomock.Any(), principal.Token, keys, domain.ActionWrite).
+					Return(tokenVerdict)
+				r.tokens.EXPECT().
+					AuthorizeOperation(gomock.Any(), principal.Token, domain.EtcdOpLeaseGrant).
 					Return(tokenVerdict)
 
 				return etcdauthz.New(r.tokens, r.pats)
@@ -86,17 +88,34 @@ func TestDispatcher_RoutesByKind(t *testing.T) {
 			wantErr: "personal access tokens are disabled",
 		},
 		{
-			name:      "pat kind without a grant still goes to the pat rules",
+			name:      "pat kind without a grant is refused without asking the pat rules",
 			principal: &domain.Principal{Kind: domain.PrincipalPAT},
-			mockFunc: func(r rules, principal *domain.Principal) *etcdauthz.Dispatcher {
-				r.pats.EXPECT().AuthorizeRange(gomock.Any(), principal, keys, domain.ActionWrite).Return(patVerdict)
-				r.pats.EXPECT().
-					AuthorizeOperation(gomock.Any(), principal, domain.EtcdOpLeaseGrant).
-					Return(patVerdict)
-
+			mockFunc: func(r rules, _ *domain.Principal) *etcdauthz.Dispatcher {
 				return etcdauthz.New(r.tokens, r.pats)
 			},
-			errIs: patVerdict,
+			errIs:   domain.ErrForbidden,
+			wantErr: `principal of kind "pat" carries no grant`,
+		},
+		{
+			name:      "service token kind without a grant is refused without asking the token rules",
+			principal: &domain.Principal{Kind: domain.PrincipalServiceToken},
+			mockFunc: func(r rules, _ *domain.Principal) *etcdauthz.Dispatcher {
+				return etcdauthz.New(r.tokens, r.pats)
+			},
+			errIs:   domain.ErrForbidden,
+			wantErr: "carries no grant",
+		},
+		{
+			name: "service token kind carrying only a pat grant is refused without asking either rule set",
+			principal: &domain.Principal{
+				Kind: domain.PrincipalServiceToken,
+				PAT:  &domain.PATGrant{PATID: "p1", OwnerID: "owner-1"},
+			},
+			mockFunc: func(r rules, _ *domain.Principal) *etcdauthz.Dispatcher {
+				return etcdauthz.New(r.tokens, r.pats)
+			},
+			errIs:   domain.ErrForbidden,
+			wantErr: "carries no grant",
 		},
 	}
 
@@ -106,8 +125,8 @@ func TestDispatcher_RoutesByKind(t *testing.T) {
 
 			ctrl := gomock.NewController(t)
 			d := tt.mockFunc(rules{
-				tokens: etcdauthz_mock.NewMockauthorizer(ctrl),
-				pats:   etcdauthz_mock.NewMockauthorizer(ctrl),
+				tokens: etcdauthz_mock.NewMockrules[domain.TokenGrant](ctrl),
+				pats:   etcdauthz_mock.NewMockrules[domain.PATGrant](ctrl),
 			}, tt.principal)
 
 			for _, err := range []error{
@@ -153,7 +172,10 @@ func TestDispatcher_RefusesPATBeforeRouting(t *testing.T) {
 			t.Parallel()
 
 			ctrl := gomock.NewController(t)
-			d := etcdauthz.New(etcdauthz_mock.NewMockauthorizer(ctrl), etcdauthz_mock.NewMockauthorizer(ctrl))
+			d := etcdauthz.New(
+				etcdauthz_mock.NewMockrules[domain.TokenGrant](ctrl),
+				etcdauthz_mock.NewMockrules[domain.PATGrant](ctrl),
+			)
 
 			err := d.AuthorizeRange(t.Context(), patPrincipal(), tt.keys, tt.action)
 			require.ErrorIs(t, err, tt.errIs)

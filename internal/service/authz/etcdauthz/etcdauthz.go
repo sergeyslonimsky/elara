@@ -18,7 +18,16 @@ import (
 
 //go:generate mockgen -destination=mocks/etcdauthz_mock.go -package=etcdauthz_mock -source=etcdauthz.go
 
-// authorizer is the rule set of one principal kind.
+// rules is the rule set of one principal kind. It is asked about the grant of
+// that kind only, G, never about a principal: the type is what keeps a token's
+// rules from ever seeing a PAT, and the other way round.
+type rules[G any] interface {
+	AuthorizeRange(ctx context.Context, grant *G, keys domain.KeyRange, action domain.Action) error
+	AuthorizeOperation(ctx context.Context, grant *G, op domain.EtcdOperation) error
+}
+
+// authorizer is what route hands back: a rule set already bound to the way its
+// kind's grant is taken out of a principal.
 type authorizer interface {
 	AuthorizeRange(ctx context.Context, principal *domain.Principal, keys domain.KeyRange, action domain.Action) error
 	AuthorizeOperation(ctx context.Context, principal *domain.Principal, op domain.EtcdOperation) error
@@ -26,14 +35,28 @@ type authorizer interface {
 
 type Dispatcher struct {
 	tokens authorizer
-	pats   authorizer
+	pats   authorizer // nil when personal access tokens are switched off
 }
 
 // New returns a Dispatcher that judges service tokens with tokens and
 // personal access tokens with pats. A nil pats refuses every PAT principal,
 // which is what a server with personal access tokens switched off wants.
-func New(tokens, pats authorizer) *Dispatcher {
-	return &Dispatcher{tokens: tokens, pats: pats}
+func New(tokens rules[domain.TokenGrant], pats rules[domain.PATGrant]) *Dispatcher {
+	d := &Dispatcher{
+		tokens: byGrant[domain.TokenGrant]{
+			rules: tokens,
+			grant: func(p *domain.Principal) *domain.TokenGrant { return p.Token },
+		},
+	}
+
+	if pats != nil {
+		d.pats = byGrant[domain.PATGrant]{
+			rules: pats,
+			grant: func(p *domain.Principal) *domain.PATGrant { return p.PAT },
+		}
+	}
+
+	return d
 }
 
 func (d *Dispatcher) AuthorizeRange(
@@ -94,6 +117,41 @@ func (d *Dispatcher) route(principal *domain.Principal) (authorizer, error) {
 	default:
 		return nil, fmt.Errorf("%w: unsupported principal kind %q", domain.ErrForbidden, principal.Kind)
 	}
+}
+
+// byGrant adapts the rule set of grant type G to principals. route has already
+// matched the principal's kind; a principal of that kind without its grant was
+// not built by its constructor and is refused.
+type byGrant[G any] struct {
+	rules rules[G]
+	grant func(*domain.Principal) *G
+}
+
+func (b byGrant[G]) AuthorizeRange(
+	ctx context.Context,
+	principal *domain.Principal,
+	keys domain.KeyRange,
+	action domain.Action,
+) error {
+	grant := b.grant(principal)
+	if grant == nil {
+		return fmt.Errorf("%w: principal of kind %q carries no grant", domain.ErrForbidden, principal.Kind)
+	}
+
+	return b.rules.AuthorizeRange(ctx, grant, keys, action)
+}
+
+func (b byGrant[G]) AuthorizeOperation(
+	ctx context.Context,
+	principal *domain.Principal,
+	op domain.EtcdOperation,
+) error {
+	grant := b.grant(principal)
+	if grant == nil {
+		return fmt.Errorf("%w: principal of kind %q carries no grant", domain.ErrForbidden, principal.Kind)
+	}
+
+	return b.rules.AuthorizeOperation(ctx, grant, op)
 }
 
 // allowAll is the rule set of the kinds that switch authorization off.
