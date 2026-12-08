@@ -475,54 +475,80 @@ func TestEach(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			db := newTestDB(t, "items")
-			putRaw(t, db, "items", "a/1", `{"id":"a/1","value":1}`)
-			putRaw(t, db, "items", "a/2", `{"id":"a/2","value":2}`)
-			putRaw(t, db, "items", "b/1", `{"id":"b/1","value":3}`)
-			if tt.seedBad {
-				putRaw(t, db, "items", "c/1", "not-json")
-			}
-			mgr := bbolt.NewManager(db)
+			mgr := seedEachDB(t, tt.seedBad)
 
 			var (
 				gotKeys []string
 				got     []testItem
 			)
 
-			each := func(ctx context.Context) error {
-				return bbolt.Each(mgr.GetQuerier(ctx), tt.bucket, tt.prefix, func(key []byte, v testItem) error {
-					gotKeys = append(gotKeys, string(key))
-					got = append(got, v)
-					if string(key) == tt.stopAt {
-						return errStop
-					}
+			visit := func(key []byte, v testItem) error {
+				gotKeys = append(gotKeys, string(key))
+				got = append(got, v)
+				if string(key) == tt.stopAt {
+					return errStop
+				}
 
-					return nil
-				})
+				return nil
 			}
 
-			var err error
-			if tt.useTx {
-				err = mgr.WithReadTx(t.Context(), each)
-			} else {
-				err = each(t.Context())
-			}
+			err := runEach(t.Context(), mgr, tt.useTx, tt.bucket, tt.prefix, visit)
 
 			assert.Equal(t, tt.wantKeys, gotKeys)
 			assert.Equal(t, tt.want, got)
-
-			if tt.errIs != nil {
-				require.ErrorIs(t, err, tt.errIs)
-
-				return
-			}
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-
-				return
-			}
-			require.NoError(t, err)
+			assertEachErr(t, err, tt.errIs, tt.wantErr)
 		})
+	}
+}
+
+// seedEachDB returns a manager over a bucket holding a/1, a/2 and b/1, plus an
+// undecodable c/1 when bad is set.
+func seedEachDB(t *testing.T, bad bool) bbolt.Manager {
+	t.Helper()
+
+	db := newTestDB(t, "items")
+	putRaw(t, db, "items", "a/1", `{"id":"a/1","value":1}`)
+	putRaw(t, db, "items", "a/2", `{"id":"a/2","value":2}`)
+	putRaw(t, db, "items", "b/1", `{"id":"b/1","value":3}`)
+
+	if bad {
+		putRaw(t, db, "items", "c/1", "not-json")
+	}
+
+	return bbolt.NewManager(db)
+}
+
+// runEach calls Each inside a read transaction when inTx is set, and on the
+// auto-committing querier otherwise.
+func runEach(
+	ctx context.Context,
+	mgr bbolt.Manager,
+	inTx bool,
+	bucket string,
+	prefix []byte,
+	fn func(key []byte, v testItem) error,
+) error {
+	each := func(ctx context.Context) error {
+		return bbolt.Each(mgr.GetQuerier(ctx), bucket, prefix, fn)
+	}
+
+	if inTx {
+		return mgr.WithReadTx(ctx, each)
+	}
+
+	return each(ctx)
+}
+
+func assertEachErr(t *testing.T, err, errIs error, wantErr string) {
+	t.Helper()
+
+	switch {
+	case errIs != nil:
+		require.ErrorIs(t, err, errIs)
+	case wantErr != "":
+		require.ErrorContains(t, err, wantErr)
+	default:
+		require.NoError(t, err)
 	}
 }
 
