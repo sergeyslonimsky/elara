@@ -14,6 +14,7 @@ import (
 var (
 	_ storage.Manager     = (*Manager)(nil)
 	_ storage.StatsReader = (*Manager)(nil)
+	_ storage.Snapshotter = (*Manager)(nil)
 )
 
 // errNoTx means a callback of WithReadTx found no transaction in its context,
@@ -76,6 +77,31 @@ func (m *Manager) Stats(ctx context.Context) (storage.Stats, error) {
 	}
 
 	return stats, nil
+}
+
+// Snapshot passes fn a read-only bbolt transaction, which is the snapshot
+// itself: Tx.Size and Tx.WriteTo copy the database as of the transaction's
+// start. It opens its own transaction instead of joining one from ctx; inside
+// a write transaction it would copy uncommitted state, and a second
+// transaction on the same goroutine can deadlock bbolt's remap.
+func (m *Manager) Snapshot(ctx context.Context, fn func(snap storage.Snapshot) error) error {
+	if _, ok := pkgbbolt.TxFromContext(ctx); ok {
+		return storage.ErrSnapshotInTransaction
+	}
+
+	err := m.pm.WithReadTx(ctx, func(ctx context.Context) error {
+		tx, ok := pkgbbolt.TxFromContext(ctx)
+		if !ok {
+			return errNoTx
+		}
+
+		return fn(tx)
+	})
+	if err != nil {
+		return fmt.Errorf("bbolt: snapshot: %w", err)
+	}
+
+	return nil
 }
 
 // toStorageErr adds the backend-agnostic sentinel to pkg/bbolt's read-only
