@@ -125,29 +125,17 @@ func (h *Handler) OIDCCallback(
 		)
 	}
 
-	expectedState, err := extractCookieFromRequest(req.Header(), sessions_handler.OAuthStateCookieName)
-	if err != nil || expectedState != req.Msg.GetState() {
-		return nil, connect.NewError(connect.CodeUnauthenticated, domain.ErrUnauthorized)
-	}
+	sess, cerr := h.exchangeOIDCCallback(ctx, req)
+	if cerr != nil {
+		// The state is single-use whatever the outcome: a failed attempt
+		// must not leave it in the browser to be replayed.
+		sessions_handler.ClearOAuthCookies(cerr.Meta(), h.secureCookie)
 
-	nonce, err := extractCookieFromRequest(req.Header(), sessions_handler.OAuthNonceCookieName)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, domain.ErrUnauthorized)
+		return nil, cerr
 	}
-
-	user, sess, err := h.uc.Callback(ctx, authuc.CallbackParams{
-		Code:      req.Msg.GetCode(),
-		Nonce:     nonce,
-		IP:        v2.ClientIP(req.Header(), req.Peer().Addr),
-		UserAgent: req.Header().Get("User-Agent"),
-	})
-	if err != nil {
-		return nil, mapOIDCCallbackError(ctx, err)
-	}
-
-	_ = user // OIDC identity accepted
 
 	resp := connect.NewResponse(&authv1.OIDCCallbackResponse{})
+	sessions_handler.ClearOAuthCookies(resp.Header(), h.secureCookie)
 	sessions_handler.SetSessionCookie(resp.Header(), sess.ID, sess.ExpiresAt, h.secureCookie)
 
 	return resp, nil
@@ -184,6 +172,33 @@ func (h *Handler) BasicLogin(
 	sessions_handler.SetSessionCookie(resp.Header(), sess.ID, sess.ExpiresAt, h.secureCookie)
 
 	return resp, nil
+}
+
+func (h *Handler) exchangeOIDCCallback(
+	ctx context.Context,
+	req *connect.Request[authv1.OIDCCallbackRequest],
+) (*domain.Session, *connect.Error) {
+	expectedState, err := extractCookieFromRequest(req.Header(), sessions_handler.OAuthStateCookieName)
+	if err != nil || expectedState != req.Msg.GetState() {
+		return nil, connect.NewError(connect.CodeUnauthenticated, domain.ErrUnauthorized)
+	}
+
+	nonce, err := extractCookieFromRequest(req.Header(), sessions_handler.OAuthNonceCookieName)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, domain.ErrUnauthorized)
+	}
+
+	_, sess, err := h.uc.Callback(ctx, authuc.CallbackParams{
+		Code:      req.Msg.GetCode(),
+		Nonce:     nonce,
+		IP:        v2.ClientIP(req.Header(), req.Peer().Addr),
+		UserAgent: req.Header().Get("User-Agent"),
+	})
+	if err != nil {
+		return nil, mapOIDCCallbackError(ctx, err)
+	}
+
+	return sess, nil
 }
 
 // mapOIDCCallbackError converts a usecase-level Callback error into a

@@ -15,6 +15,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/handler/v2/auth"
 	auth_mock "github.com/sergeyslonimsky/elara/internal/handler/v2/auth/mocks"
+	"github.com/sergeyslonimsky/elara/internal/handler/v2/sessions"
 	authv1 "github.com/sergeyslonimsky/elara/internal/proto/elara/auth/v1"
 )
 
@@ -352,6 +353,13 @@ func TestAuthHandler_Callback(t *testing.T) {
 
 			if tt.wantErr {
 				require.Error(t, err)
+
+				// Every failure must consume the bootstrap cookies so a state
+				// value can't be replayed after a failed callback.
+				var cerr *connect.Error
+				require.ErrorAs(t, err, &cerr)
+				assertOAuthCookiesCleared(t, cerr.Meta())
+
 				if tt.wantCode != 0 {
 					assert.Equal(t, tt.wantCode, connect.CodeOf(err))
 				}
@@ -364,6 +372,7 @@ func TestAuthHandler_Callback(t *testing.T) {
 			}
 
 			require.NoError(t, err)
+			assertOAuthCookiesCleared(t, resp.Header())
 
 			if tt.verifyCookies {
 				setCookies := resp.Header().Values("Set-Cookie")
@@ -381,4 +390,25 @@ func TestAuthHandler_Callback(t *testing.T) {
 			}
 		})
 	}
+}
+
+// assertOAuthCookiesCleared checks that header carries expiring Set-Cookie
+// entries for both OAuth bootstrap cookies.
+func assertOAuthCookiesCleared(t *testing.T, header http.Header) {
+	t.Helper()
+
+	cleared := map[string]bool{}
+	for _, c := range (&http.Response{Header: header}).Cookies() {
+		if c.Name == sessions.OAuthStateCookieName || c.Name == sessions.OAuthNonceCookieName {
+			assert.Equal(t, -1, c.MaxAge, "cookie %s must be expired", c.Name)
+			assert.Empty(t, c.Value, "cookie %s must be emptied", c.Name)
+			cleared[c.Name] = true
+		}
+	}
+
+	assert.Equal(t,
+		map[string]bool{sessions.OAuthStateCookieName: true, sessions.OAuthNonceCookieName: true},
+		cleared,
+		"both OAuth bootstrap cookies must be cleared",
+	)
 }
