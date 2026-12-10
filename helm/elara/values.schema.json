@@ -132,6 +132,20 @@
             }
           }
         },
+        "http": {
+          "type": "object",
+          "properties": {
+            "cors": {
+              "type": "object",
+              "properties": {
+                "allowedOrigins": {
+                  "type": "array",
+                  "items": { "type": "string", "pattern": "^https?://[^/?#]+/?$" }
+                }
+              }
+            }
+          }
+        },
         "history": {
           "type": "object",
           "properties": {

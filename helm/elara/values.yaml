@@ -176,6 +176,12 @@ config:
     recentEvents:
       # -- Capacity of the recent-events ring buffer.
       capacity: 100
+  http:
+    cors:
+      # -- Origins, besides Elara's own, whose pages may make state-changing
+      # requests with a user's session cookie (e.g. https://ui.example.com).
+      # Elara's own origin, as seen through the ingress, is always allowed.
+      allowedOrigins: []
   history:
     # -- Keep only the newest N revisions of config history (etcd
     # point-in-time reads, watch-from-revision, Web UI history), like etcd's

@@ -37,6 +37,7 @@ const (
 type Config struct {
 	UI     UI
 	Client Client
+	HTTP   HTTP
 
 	// Service identity — propagated to OTel / Prometheus resource labels.
 	ServiceName    string
@@ -130,6 +131,7 @@ func NewConfig(ctx context.Context) (Config, error) {
 	c := Config{
 		UI:     ui,
 		Client: client,
+		HTTP:   newHTTPConfig(cfg),
 
 		DataPath:       di.GetOrDefault(cfg, "config.data.path", defaultDataPath()),
 		ServiceName:    di.GetOrDefault(cfg, "service.name", defaultServiceName),
@@ -169,6 +171,10 @@ func NewConfig(ctx context.Context) (Config, error) {
 	}
 
 	if err := c.Client.validateAdvertiseURLs(); err != nil {
+		return Config{}, err
+	}
+
+	if err := c.HTTP.validate(); err != nil {
 		return Config{}, err
 	}
 

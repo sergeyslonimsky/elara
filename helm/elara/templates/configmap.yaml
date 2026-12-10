@@ -14,6 +14,10 @@ data:
   UI_SERVER_READTIMEOUT: {{ .Values.config.ui.server.readTimeout | quote }}
   UI_SERVER_WRITETIMEOUT: {{ .Values.config.ui.server.writeTimeout | quote }}
 
+  {{- if .Values.config.http.cors.allowedOrigins }}
+  HTTP_CORS_ALLOWED_ORIGINS: {{ join "," .Values.config.http.cors.allowedOrigins | quote }}
+  {{- end }}
+
   # gRPC server (etcd-compatible API)
   CLIENT_ETCD_PORT: {{ .Values.config.client.etcd.port | quote }}
   CLIENT_ETCD_ADVERTISE_URLS: {{ .Values.config.client.etcd.advertiseUrls | default (printf "http://%s.%s.svc:%v" (include "elara.fullname" .) .Release.Namespace .Values.service.ports.grpc) | quote }}
