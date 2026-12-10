@@ -36,6 +36,22 @@ granted only through `*` (see
 [Namespaces & Configs](../concepts/namespaces-configs.md#configs) for the
 underlying domain fields this maps to.
 
+Elara stores configs by namespace and path, not raw etcd keys, so a key is
+normalized to that pair on the way in and rebuilt from it on the way out. A
+key that names only a namespace has no path of its own and is normalized to the
+namespace's root config, path `/`:
+
+```text
+/conf   →  namespace "conf" + path "/"  →  /conf/
+/conf/  →  namespace "conf" + path "/"  →  /conf/
+```
+
+The two keys are therefore one key in Elara, unlike etcd. A `Put` to `/conf`
+writes `/conf/`, and `Get`, `Delete`, `Watch` and Txn compares on either
+spelling address the same config, whose key is always returned as `/conf/`.
+Clients that compare keys byte for byte should write `/conf/` (or a key with a
+path) rather than the bare namespace.
+
 ## Supported RPCs
 
 ### KV (`kv_server.go`)
