@@ -72,8 +72,6 @@ const (
 		"leased key and '= 0' on an unleased or missing key are false"
 	gapMissingValueCompare = "a Txn compare Value(missing key) = \"\" succeeds; etcd treats " +
 		"a value compare on a missing key as false"
-	gapNestedTxnHeader = "a nested txn response carries a header where etcd sends an " +
-		"empty one"
 	gapTxnDuplicateKey = "a Txn writing the same key twice (put+put or put+delete) is " +
 		"applied instead of rejected with ErrDuplicateKey"
 	gapWatchIDs = "watch IDs on a stream start at 1; etcd starts at 0 (harmless for " +
@@ -139,8 +137,6 @@ var allowlist = func() map[string]expectedDiff {
 		entries(gap, gapMissingValueCompare,
 			"txn_compares/missing_value_equal_empty", "txn_compares/missing_value_equal_empty.count",
 			"txn_compares/missing_value_equal_empty.revs"),
-		entries(gap, gapNestedTxnHeader,
-			"txn_compares/nested_txn_failure_branch.revs", "txn_multi_op/nested_txn.revs"),
 		entries(gap, gapTxnDuplicateKey,
 			"txn_errors/duplicate_put", "txn_errors/duplicate_put.revs",
 			"txn_errors/put_and_delete_same_key", "txn_errors/put_and_delete_same_key.revs"),
