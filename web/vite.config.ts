@@ -64,7 +64,10 @@ export default defineConfig({
 			// ConnectRPC services
 			"/elara.": {
 				target: "http://localhost:8080",
-				changeOrigin: true,
+				// Keep Host as localhost:3000 so it matches the browser's
+				// Origin: the server refuses cookie-authenticated writes from
+				// an origin other than its own.
+				changeOrigin: false,
 			},
 		},
 	},

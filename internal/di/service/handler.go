@@ -20,6 +20,7 @@ import (
 	grouphandler "github.com/sergeyslonimsky/elara/internal/handler/v2/group"
 	"github.com/sergeyslonimsky/elara/internal/handler/v2/interceptor"
 	namespacehandler "github.com/sergeyslonimsky/elara/internal/handler/v2/namespace"
+	"github.com/sergeyslonimsky/elara/internal/handler/v2/origin"
 	pathandler "github.com/sergeyslonimsky/elara/internal/handler/v2/pat"
 	profilehandler "github.com/sergeyslonimsky/elara/internal/handler/v2/profile"
 	tokenhandler "github.com/sergeyslonimsky/elara/internal/handler/v2/token"
@@ -151,6 +152,14 @@ func V2Routes(
 	users userLookup,
 	cfg config.Config,
 ) {
+	// Every ConnectRPC route, the public login endpoints included, sits behind
+	// the Origin check; it only acts on unsafe requests carrying the session
+	// cookie, so logging in and CLI calls are unaffected.
+	server = originGuardedServer{
+		server: server,
+		guard:  origin.NewGuard(cfg.HTTP.CORS.AllowedOrigins),
+	}
+
 	sharedInterceptors := []connect.Interceptor{
 		interceptor.NewRecoveryInterceptor(),
 		interceptor.NewLoggingInterceptor(),
@@ -236,4 +245,14 @@ func mountCredentialRoutes(server server, handlers *V2Handlers, opts connect.Han
 		path, handler := patv1connect.NewPATServiceHandler(handlers.PATs, opts)
 		server.Mount(path, handler)
 	}
+}
+
+// originGuardedServer mounts every handler behind the Origin check.
+type originGuardedServer struct {
+	server server
+	guard  *origin.Guard
+}
+
+func (s originGuardedServer) Mount(pattern string, handler http.Handler) {
+	s.server.Mount(pattern, s.guard.Wrap(handler))
 }

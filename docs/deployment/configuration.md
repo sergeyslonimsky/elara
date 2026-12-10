@@ -92,6 +92,27 @@ alone; read that section first.
 | `UI_AUTH_OIDC_SCOPES` | `ui.auth.oidc.scopes` | `openid,email,profile` | OIDC scopes (comma-separated). |
 | `UI_AUTH_OIDC_ADMINEMAIL` | `ui.auth.oidc.adminEmail` | _(empty)_ | Email that bootstraps the first superadmin on OIDC (required when type is `oidc`). |
 | `UI_AUTH_SESSION_SECURECOOKIE` | `ui.auth.session.secureCookie` | `false` | Marks the session cookie `Secure`. Set to `true` only when served over HTTPS — browsers drop `Secure` cookies on plain HTTP. |
+| `HTTP_CORS_ALLOWED_ORIGINS` | `http.cors.allowed_origins` | _(empty)_ | Comma-separated origins (`https://ui.example.com`), besides Elara's own, whose pages may make state-changing requests with a user's session cookie. Each must be an absolute `http://` or `https://` origin without a path; anything else fails at startup. |
+
+### Origin check on state-changing requests
+
+Every request on the HTTP port that is not `GET`, `HEAD` or `OPTIONS` and
+carries the `elara_session` cookie must come from an allowed origin, or it is
+refused with `403`. Allowed are Elara's own origin — the request's host and
+scheme, taken from `X-Forwarded-Host` / `X-Forwarded-Proto` when the ingress
+sets them — and every entry of `http.cors.allowed_origins`.
+
+The browser's `Origin` header is compared; when it is absent, the origin of the
+`Referer` header is used instead. A request with neither header is allowed:
+browsers always send `Origin` on cross-origin `POST`s, so such a request comes
+from a non-browser client, which another site cannot drive. Requests without
+the session cookie, such as the `elara` CLI sending `Authorization: Bearer`,
+are not checked.
+
+The Vite dev server (`npm run dev` on port 3000) proxies to Elara with the
+browser's `Host` header kept, so its requests count as same-origin and need no
+allow-list entry. A proxy that rewrites `Host` must either forward the original
+in `X-Forwarded-Host` or list its public origin here.
 
 ## Client / etcd API
 
