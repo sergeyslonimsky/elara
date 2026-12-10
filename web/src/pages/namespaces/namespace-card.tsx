@@ -1,6 +1,6 @@
-import { subject } from "@casl/ability";
 import { Database, Lock, ShieldCheck } from "lucide-react";
 import { Link } from "react-router";
+import { namespaceSubject } from "@/auth/ability";
 import { useAbility } from "@/auth/ability-context";
 import { ExportDialog } from "@/components/export-dialog";
 import { ImportDialog } from "@/components/import-dialog";
@@ -21,16 +21,10 @@ import { LockButton } from "./lock-button";
 
 export function NamespaceCard({ ns }: Readonly<{ ns: Namespace }>) {
 	const ability = useAbility();
-	const canWrite = ability.can(
-		"write",
-		subject("Namespace", { domain: ns.name }),
-	);
+	const canWrite = ability.can("write", namespaceSubject(ns.name));
 	// Deleting the namespace itself is a distinct capability from editing its
 	// content (configs). Only a delete grant (or *) exposes the delete action.
-	const canDelete = ability.can(
-		"delete",
-		subject("Namespace", { domain: ns.name }),
-	);
+	const canDelete = ability.can("delete", namespaceSubject(ns.name));
 
 	return (
 		<Card className="rounded-xl">

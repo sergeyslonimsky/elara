@@ -1,7 +1,7 @@
-import { subject } from "@casl/ability";
 import { useQuery } from "@connectrpc/connect-query";
 import { FilePlus } from "lucide-react";
 import { useEffect } from "react";
+import { namespaceSubject } from "@/auth/ability";
 import { useAbility } from "@/auth/ability-context";
 import { DirectoryTable } from "@/components/directory-table";
 import { ErrorCard } from "@/components/error-card";
@@ -24,7 +24,7 @@ export function BrowsePage() {
 
 	const canWriteConfig = ability.can(
 		"write",
-		subject("Namespace", { domain: namespace ?? "" }),
+		namespaceSubject(namespace ?? ""),
 	);
 
 	const {
