@@ -2067,7 +2067,13 @@ leading slash:</p>
 </code></pre></div>
 <p>The first path segment after the leading <code>/</code> is the namespace; everything
 from the second <code>/</code> onward is the config path
-(<code>internal/domain/keyrange.go</code>). See
+(<code>internal/domain/keyrange.go</code>). Any prefix works: the first write under a new
+one registers it as a namespace, so <code>/MyApp/…</code>, <code>/my_app/…</code> and <code>/my.service/…</code>
+appear in the Web UI like namespaces created there. Only a prefix that is
+exactly <code>*</code>, <code>.</code> or <code>..</code>, is not valid UTF-8, or is longer than 16 KiB stays
+unregistered — its keys work over etcd but are not shown in the UI and can be
+granted only through <code>*</code> (see
+<a href="../../concepts/namespaces-configs/#namespace-names">Namespace names</a>). See
 <a href="../../concepts/namespaces-configs/#configs">Namespaces &amp; Configs</a> for the
 underlying domain fields this maps to.</p>
 <h2 id="supported-rpcs">Supported RPCs</h2>

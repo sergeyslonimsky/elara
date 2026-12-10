@@ -2466,7 +2466,7 @@ service of the management API.</p>
 <tbody>
 <tr>
 <td><code>CreateNamespace</code></td>
-<td>Creates a namespace (<code>name</code> is validated against the namespace name pattern).</td>
+<td>Creates a namespace. <code>name</code> may be any non-empty UTF-8 string except one containing <code>/</code> or NUL, exactly <code>*</code>, <code>.</code> or <code>..</code>, or longer than 16 KiB — see <a href="../../concepts/namespaces-configs/#namespace-names">Namespace names</a>. A refused name fails with <code>InvalidArgument</code>.</td>
 </tr>
 <tr>
 <td><code>GetNamespace</code></td>

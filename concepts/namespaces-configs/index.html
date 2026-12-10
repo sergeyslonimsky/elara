@@ -583,6 +583,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Namespaces">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#namespace-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Namespace names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1760,6 +1777,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Namespaces">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#namespace-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Namespace names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1800,8 +1834,8 @@ first path segment of an etcd key (see <a href="#configs">Configs</a>), so every
 lives in exactly one namespace.</p>
 <p>Fields (<code>internal/domain/namespace.go</code>):</p>
 <ul>
-<li><code>Name</code> — canonical identifier, validated as a canonical name (used verbatim
-  in etcd keys and RBAC scopes).</li>
+<li><code>Name</code> — the identifier, used verbatim in etcd keys and RBAC scopes. See
+  <a href="#namespace-names">Namespace names</a>.</li>
 <li><code>DisplayName</code> — optional human-friendly label.</li>
 <li><code>Description</code> — optional free text.</li>
 <li><code>Locked</code> — change-freeze flag (see below).</li>
@@ -1809,6 +1843,55 @@ lives in exactly one namespace.</p>
 </ul>
 <p>Lifecycle operations (<code>internal/usecase/namespace/</code>): create, update, delete,
 lock, unlock.</p>
+<h3 id="namespace-names">Namespace names</h3>
+<p>A namespace name is the first segment of an etcd key, and etcd clients pick it
+themselves, so Elara accepts what such a segment can hold instead of imposing a
+naming style (<a href="../../adr/0005-namespace-names-follow-etcd-keys/">ADR 0005</a>).
+Upper case, <code>_</code>, <code>.</code>, spaces (also at the start or end), punctuation and any
+Unicode are all fine: <code>MyApp</code>, <code>my_app</code>, <code>my.service</code>, <code>team a</code> and <code>日本</code> are
+valid names.</p>
+<p>A name is refused only when Elara could not store, route or authorize it:</p>
+<table>
+<thead>
+<tr>
+<th>Refused</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>empty, or contains <code>/</code></td>
+<td>the first <code>/</code> of a key ends the namespace</td>
+</tr>
+<tr>
+<td>contains a NUL byte</td>
+<td>storage separates namespace and path with NUL</td>
+</tr>
+<tr>
+<td>invalid UTF-8</td>
+<td>names travel as protobuf strings</td>
+</tr>
+<tr>
+<td>exactly <code>*</code></td>
+<td><code>*</code> means "every namespace" in permissions and tokens</td>
+</tr>
+<tr>
+<td>exactly <code>.</code> or <code>..</code></td>
+<td>browsers resolve these URL segments, so the Web UI could not open them</td>
+</tr>
+<tr>
+<td>longer than 16 KiB</td>
+<td>the rest of the storage key needs room for the config path</td>
+</tr>
+</tbody>
+</table>
+<p>Names are <strong>case-sensitive</strong> and compared byte for byte, as etcd compares keys:
+<code>MyApp</code> and <code>myapp</code> are two namespaces.</p>
+<p>The first etcd <code>Put</code> or <code>Txn</code> write under a new prefix registers its namespace,
+so keys written through the etcd API show up in the Web UI and can be granted
+to groups and tokens like any other namespace. A prefix whose name is refused
+above stays writable and readable over etcd but is not registered: it does not
+appear in the UI and cannot be named in a permission, except through <code>*</code>.</p>
 <p><strong>Locking.</strong> Locking a namespace sets <code>Locked = true</code>. While a namespace is
 locked, every config write inside it — create, update, delete, both via the
 Web/ConnectRPC API and the etcd gRPC API — is rejected with <code>ErrNamespaceLocked</code>.
