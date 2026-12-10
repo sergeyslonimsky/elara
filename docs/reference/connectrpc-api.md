@@ -153,7 +153,7 @@ Namespaces are the top-level tenancy and RBAC domain unit.
 
 | RPC | Description |
 |-----|-------------|
-| `CreateNamespace` | Creates a namespace (`name` is validated against the namespace name pattern). |
+| `CreateNamespace` | Creates a namespace. `name` may be any non-empty UTF-8 string except one containing `/` or NUL, exactly `*`, `.` or `..`, or longer than 16 KiB — see [Namespace names](../concepts/namespaces-configs.md#namespace-names). A refused name fails with `InvalidArgument`. |
 | `GetNamespace` | Fetches one namespace by name. |
 | `UpdateNamespace` | Updates the `description` only — namespace names are immutable. |
 | `ListNamespaces` | Paginated, sortable listing with an optional name-substring `query`. |

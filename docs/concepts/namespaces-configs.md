@@ -8,8 +8,8 @@ lives in exactly one namespace.
 
 Fields (`internal/domain/namespace.go`):
 
-- `Name` — canonical identifier, validated as a canonical name (used verbatim
-  in etcd keys and RBAC scopes).
+- `Name` — the identifier, used verbatim in etcd keys and RBAC scopes. See
+  [Namespace names](#namespace-names).
 - `DisplayName` — optional human-friendly label.
 - `Description` — optional free text.
 - `Locked` — change-freeze flag (see below).
@@ -17,6 +17,35 @@ Fields (`internal/domain/namespace.go`):
 
 Lifecycle operations (`internal/usecase/namespace/`): create, update, delete,
 lock, unlock.
+
+### Namespace names
+
+A namespace name is the first segment of an etcd key, and etcd clients pick it
+themselves, so Elara accepts what such a segment can hold instead of imposing a
+naming style ([ADR 0005](../adr/0005-namespace-names-follow-etcd-keys.md)).
+Upper case, `_`, `.`, spaces (also at the start or end), punctuation and any
+Unicode are all fine: `MyApp`, `my_app`, `my.service`, `team a` and `日本` are
+valid names.
+
+A name is refused only when Elara could not store, route or authorize it:
+
+| Refused | Why |
+|---|---|
+| empty, or contains `/` | the first `/` of a key ends the namespace |
+| contains a NUL byte | storage separates namespace and path with NUL |
+| invalid UTF-8 | names travel as protobuf strings |
+| exactly `*` | `*` means "every namespace" in permissions and tokens |
+| exactly `.` or `..` | browsers resolve these URL segments, so the Web UI could not open them |
+| longer than 16 KiB | the rest of the storage key needs room for the config path |
+
+Names are **case-sensitive** and compared byte for byte, as etcd compares keys:
+`MyApp` and `myapp` are two namespaces.
+
+The first etcd `Put` or `Txn` write under a new prefix registers its namespace,
+so keys written through the etcd API show up in the Web UI and can be granted
+to groups and tokens like any other namespace. A prefix whose name is refused
+above stays writable and readable over etcd but is not registered: it does not
+appear in the UI and cannot be named in a permission, except through `*`.
 
 **Locking.** Locking a namespace sets `Locked = true`. While a namespace is
 locked, every config write inside it — create, update, delete, both via the

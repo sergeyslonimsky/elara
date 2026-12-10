@@ -26,7 +26,13 @@ namespace "prod" + path "/services/api.yaml"  →  /prod/services/api.yaml
 
 The first path segment after the leading `/` is the namespace; everything
 from the second `/` onward is the config path
-(`internal/domain/keyrange.go`). See
+(`internal/domain/keyrange.go`). Any prefix works: the first write under a new
+one registers it as a namespace, so `/MyApp/…`, `/my_app/…` and `/my.service/…`
+appear in the Web UI like namespaces created there. Only a prefix that is
+exactly `*`, `.` or `..`, is not valid UTF-8, or is longer than 16 KiB stays
+unregistered — its keys work over etcd but are not shown in the UI and can be
+granted only through `*` (see
+[Namespace names](../concepts/namespaces-configs.md#namespace-names)). See
 [Namespaces & Configs](../concepts/namespaces-configs.md#configs) for the
 underlying domain fields this maps to.
 
