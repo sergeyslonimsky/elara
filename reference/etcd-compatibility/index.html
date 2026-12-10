@@ -2076,6 +2076,18 @@ granted only through <code>*</code> (see
 <a href="../../concepts/namespaces-configs/#namespace-names">Namespace names</a>). See
 <a href="../../concepts/namespaces-configs/#configs">Namespaces &amp; Configs</a> for the
 underlying domain fields this maps to.</p>
+<p>Elara stores configs by namespace and path, not raw etcd keys, so a key is
+normalized to that pair on the way in and rebuilt from it on the way out. A
+key that names only a namespace has no path of its own and is normalized to the
+namespace's root config, path <code>/</code>:</p>
+<div class="highlight"><pre><span></span><code>/conf   →  namespace "conf" + path "/"  →  /conf/
+/conf/  →  namespace "conf" + path "/"  →  /conf/
+</code></pre></div>
+<p>The two keys are therefore one key in Elara, unlike etcd. A <code>Put</code> to <code>/conf</code>
+writes <code>/conf/</code>, and <code>Get</code>, <code>Delete</code>, <code>Watch</code> and Txn compares on either
+spelling address the same config, whose key is always returned as <code>/conf/</code>.
+Clients that compare keys byte for byte should write <code>/conf/</code> (or a key with a
+path) rather than the bare namespace.</p>
 <h2 id="supported-rpcs">Supported RPCs</h2>
 <h3 id="kv-kv_servergo">KV (<code>kv_server.go</code>)</h3>
 <table>
