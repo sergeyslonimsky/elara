@@ -56,7 +56,7 @@ type scenario struct {
 // allScenarios is the full table, grouped by API area in scenarios_*_test.go.
 func allScenarios() []scenario {
 	groups := [][]scenario{
-		kvScenarios(), kvOptionScenarios(), namespaceScenarios(),
+		kvScenarios(), kvOptionScenarios(), namespaceScenarios(), namespaceNameScenarios(),
 		txnScenarios(), leaseScenarios(), watchScenarios(),
 		concurrencyScenarios(), miscScenarios(),
 	}
