@@ -53,6 +53,9 @@ const (
 	reasonNULPath = "a key whose path holds a NUL byte cannot be written (Put/Txn put " +
 		"InvalidArgument): storage files revision records under '<ns>\\x00<path>\\x00', so such " +
 		"a key would sort among another key's records; NUL in a range bound is still accepted"
+	reasonBareNamespaceKey = "a key that is only a namespace ('/conf') is normalized to the " +
+		"namespace's root config (namespace conf, path '/'), so it is stored and returned as " +
+		"'/conf/' and shares that key: Elara stores namespaces and paths, not raw etcd keys"
 	reasonLeaseTTL = "a non-positive lease TTL is rejected with ErrGRPCInvalidLeaseTTL " +
 		"instead of being clamped to the minimum TTL"
 	reasonMinTTL = "the minimum lease TTL is a server setting: etcd derives 2s from its " +
@@ -64,8 +67,6 @@ const (
 	gapCountLimit = "Range count is the number of keys returned after limit/filters; " +
 		"etcd's count is the total in the range, before limit and min/max revision " +
 		"filters (with count_only and a limit Elara also sets more=true)"
-	gapNamespaceOnlyKey = "a Put to a key that is only a namespace ('/conf') succeeds but " +
-		"the key is stored and returned as '/conf/'"
 	gapKeysOnlySort = "keys_only with sort by value sorts as if every value were empty " +
 		"(key order) instead of by the stored values"
 	gapLeaseCompare = "a Txn compare on LeaseValue never succeeds: '= <lease>' on a " +
@@ -112,6 +113,7 @@ var allowlist = func() map[string]expectedDiff {
 			"kv_nul_path/put", "kv_nul_path/put.revs",
 			"kv_nul_path/txn_put", "kv_nul_path/txn_put.revs",
 			"kv_nul_path/get", "kv_nul_path/get.count", "kv_nul_path/get.revs"),
+		entries(deliberate, reasonBareNamespaceKey, "kv_key_shapes/namespace_only_get"),
 		entries(deliberate, reasonLeaseTTL, "lease_errors/grant_zero_ttl", "lease_errors/grant_negative_ttl"),
 		entries(deliberate, reasonMinTTL, "lease_errors/grant_below_min_ttl"),
 
@@ -121,7 +123,6 @@ var allowlist = func() map[string]expectedDiff {
 			"kv_revision_filters/min_mod_rev.count", "kv_revision_filters/max_mod_rev.count",
 			"kv_revision_filters/min_create_rev.count", "kv_revision_filters/max_create_rev.count",
 			"kv_top_options/first_key.count", "kv_history_deleted/prefix_at_rev_limit.count"),
-		entries(gap, gapNamespaceOnlyKey, "kv_key_shapes/namespace_only_get"),
 		entries(
 			gap,
 			gapKeysOnlySort,
