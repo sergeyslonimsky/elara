@@ -138,6 +138,14 @@ export function groupSubject(group: Pick<Group, "name">) {
 	return subject("Group", { domain: groupResource(group.name) });
 }
 
+// namespaceSubject is the subject every namespace permission check must use:
+// grants arrive from the server with the "namespace:<name>" domain
+// (domain.NamespaceResource), so a check on the bare name matches no scoped
+// grant — only "*" grants, which carry no domain condition at all.
+export function namespaceSubject(name: string) {
+	return subject("Namespace", { domain: namespaceResource(name) });
+}
+
 export function canManageGroup(ability: AppAbility, group: Group): boolean {
 	if (group.isSystem) return false;
 	return ability.can("write", groupSubject(group));

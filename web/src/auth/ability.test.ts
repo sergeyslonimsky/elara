@@ -7,7 +7,12 @@ import {
 	PermissionObject,
 } from "@/gen/elara/common/v1/permission_pb";
 import { GroupSchema } from "@/gen/elara/group/v1/group_pb";
-import { type AppAbility, buildAbility, canManageGroup } from "./ability";
+import {
+	type AppAbility,
+	buildAbility,
+	canManageGroup,
+	namespaceSubject,
+} from "./ability";
 
 const pa = (
 	object: PermissionObject,
@@ -103,6 +108,41 @@ describe("buildAbility", () => {
 		expect(
 			ability.can("delete", subject("Namespace", { domain: "app-1" })),
 		).toBe(true);
+	});
+});
+
+describe("namespaceSubject", () => {
+	// Grants come from the server with the "namespace:<name>" domain
+	// (domain.NamespaceResource), so checks must build the same domain.
+	it("matches a namespace-scoped grant as the server sends it", () => {
+		const ability = buildAbility([
+			pa(PermissionObject.NAMESPACE, PermissionAction.WRITE, "namespace:prod"),
+		]);
+		expect(ability.can("write", namespaceSubject("prod"))).toBe(true);
+		expect(ability.can("read", namespaceSubject("prod"))).toBe(true);
+		expect(ability.can("write", namespaceSubject("dev"))).toBe(false);
+		// A bare-name check matches no scoped grant: the bug this helper fixes.
+		expect(ability.can("write", subject("Namespace", { domain: "prod" }))).toBe(
+			false,
+		);
+	});
+
+	it("keeps names that differ only in case or hold separators apart", () => {
+		const ability = buildAbility([
+			pa(PermissionObject.NAMESPACE, PermissionAction.READ, "namespace:MyApp"),
+			pa(PermissionObject.NAMESPACE, PermissionAction.READ, "namespace:a:b"),
+		]);
+		expect(ability.can("read", namespaceSubject("MyApp"))).toBe(true);
+		expect(ability.can("read", namespaceSubject("myapp"))).toBe(false);
+		expect(ability.can("read", namespaceSubject("a:b"))).toBe(true);
+		expect(ability.can("read", namespaceSubject("a"))).toBe(false);
+	});
+
+	it("is matched by a global grant", () => {
+		const ability = buildAbility([
+			pa(PermissionObject.NAMESPACE, PermissionAction.READ, "*"),
+		]);
+		expect(ability.can("read", namespaceSubject("anything"))).toBe(true);
 	});
 });
 

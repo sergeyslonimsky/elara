@@ -1,10 +1,10 @@
-import { subject } from "@casl/ability";
 import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
+import { namespaceSubject } from "@/auth/ability";
 import { useAbility } from "@/auth/ability-context";
 import { PageShell } from "@/components/page-shell";
 import { PathBreadcrumb } from "@/components/path-breadcrumb";
@@ -143,10 +143,7 @@ function ConfigForm({ isEdit }: Readonly<{ isEdit: boolean }>) {
 	};
 
 	const ability = useAbility();
-	const canWriteConfig = ability.can(
-		"write",
-		subject("Namespace", { domain: namespace }),
-	);
+	const canWriteConfig = ability.can("write", namespaceSubject(namespace));
 
 	const isPending = createMutation.isPending || updateMutation.isPending;
 	const backTo = isEdit
