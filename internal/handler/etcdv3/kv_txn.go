@@ -349,6 +349,11 @@ func txnOpResponse(
 			return nil, err
 		}
 
+		// etcd gives a nested txn response an empty header: only the outermost
+		// response carries the revision. Its range, put and delete responses
+		// keep theirs, as they do in etcd.
+		resp.Header = &etcdserverpb.ResponseHeader{}
+
 		return &etcdserverpb.ResponseOp{
 			Response: &etcdserverpb.ResponseOp_ResponseTxn{ResponseTxn: resp},
 		}, nil

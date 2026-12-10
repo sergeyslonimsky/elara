@@ -1831,7 +1831,7 @@ func TestKVServer_Txn_ConvertsResult(t *testing.T) {
 			},
 		},
 		{
-			name: "nested txn result converts recursively",
+			name: "nested txn result converts recursively with an empty header",
 			req: &etcdserverpb.TxnRequest{
 				Success: []*etcdserverpb.RequestOp{{
 					Request: &etcdserverpb.RequestOp_RequestTxn{
@@ -1868,6 +1868,12 @@ func TestKVServer_Txn_ConvertsResult(t *testing.T) {
 				require.True(t, ok)
 				assert.True(t, inner.ResponseTxn.GetSucceeded())
 				require.Len(t, inner.ResponseTxn.GetResponses(), 1)
+				// etcd sends a nested txn an empty header; its put keeps one.
+				require.NotNil(t, inner.ResponseTxn.GetHeader())
+				assert.Zero(t, inner.ResponseTxn.GetHeader().GetRevision())
+				assert.Equal(t, int64(7), inner.ResponseTxn.GetResponses()[0].
+					GetResponsePut().GetHeader().GetRevision())
+				assert.Equal(t, int64(7), resp.GetHeader().GetRevision())
 			},
 		},
 		{
