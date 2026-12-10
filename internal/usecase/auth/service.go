@@ -16,7 +16,7 @@ import (
 
 //go:generate mockgen -destination=mocks/service_mock.go -package=auth_mock -source=service.go
 
-const tokenBytes = 16
+const tokenBytes = 32
 
 type (
 	oidcProvider interface {
