@@ -101,10 +101,10 @@ func (s *Service) ExportNamespace(
 	}
 
 	ext := bundleExtension(ct, asZip)
-	fname := namespace + "-export" + ext
+	fname := fileNameOf(namespace) + "-export" + ext
 
 	if asZip {
-		innerName := namespace + "-export" + bundleExtension(ct, false)
+		innerName := fileNameOf(namespace) + "-export" + bundleExtension(ct, false)
 
 		payload, err = archive.WrapInZip(innerName, payload)
 		if err != nil {
@@ -244,7 +244,7 @@ func writeZipNamespace(
 		ext = extYAML
 	}
 
-	fname := "namespaces/" + ns.Namespace + ext
+	fname := "namespaces/" + fileNameOf(ns.Namespace) + ext
 
 	fw, err := zw.Create(fname)
 	if err != nil {

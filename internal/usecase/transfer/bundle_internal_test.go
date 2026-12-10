@@ -378,3 +378,34 @@ func TestBundleExtension(t *testing.T) {
 		})
 	}
 }
+
+// ---------------------------------------------------------------------------
+// fileNameOf
+// ---------------------------------------------------------------------------
+
+func TestFileNameOf(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		namespace string
+		expected  string
+	}{
+		{name: "canonical name is unchanged", namespace: "prod-eu-1", expected: "prod-eu-1"},
+		{name: "upper case, dot and underscore are kept", namespace: "My.App_v2", expected: "My.App_v2"},
+		{name: "backslash is escaped", namespace: `a\b`, expected: "a%5Cb"},
+		{name: "dot segments cannot form a path", namespace: `a\..\..\x`, expected: "a%5C..%5C..%5Cx"},
+		{name: "percent is escaped, so escaping is reversible", namespace: "100%", expected: "100%25"},
+		{name: "space, colon and query characters", namespace: "a b:c?d#e", expected: "a%20b%3Ac%3Fd%23e"},
+		{name: "non-ASCII is escaped per UTF-8 byte", namespace: "ü", expected: "%C3%BC"},
+		{name: "control characters are escaped", namespace: "a\tb", expected: "a%09b"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.expected, fileNameOf(tc.namespace))
+		})
+	}
+}
