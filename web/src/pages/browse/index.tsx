@@ -2,7 +2,6 @@ import { subject } from "@casl/ability";
 import { useQuery } from "@connectrpc/connect-query";
 import { FilePlus } from "lucide-react";
 import { useEffect } from "react";
-import { useParams } from "react-router";
 import { useAbility } from "@/auth/ability-context";
 import { DirectoryTable } from "@/components/directory-table";
 import { ErrorCard } from "@/components/error-card";
@@ -14,11 +13,12 @@ import { SearchInput } from "@/components/search-input";
 import { listConfigs } from "@/gen/elara/config/v1/config_service-ConfigService_connectquery";
 import { getNamespace } from "@/gen/elara/namespace/v1/namespace_service-NamespaceService_connectquery";
 import { useTableState } from "@/hooks/use-table-state";
+import { newConfigPath, useNamespaceRoute } from "@/lib/routes";
 import { NamespaceList } from "./namespace-list";
 
 export function BrowsePage() {
 	const ability = useAbility();
-	const { namespace, "*": splat = "" } = useParams();
+	const { namespace, splat } = useNamespaceRoute();
 	const path = namespace ? `/${splat}` : undefined;
 	const tableState = useTableState();
 
@@ -77,10 +77,7 @@ export function BrowsePage() {
 		return <NamespaceList tableState={tableState} />;
 	}
 
-	const newConfigPath =
-		path === "/"
-			? `/config/new/${namespace}`
-			: `/config/new/${namespace}${path}`;
+	const newConfigHref = newConfigPath(namespace, path);
 
 	return (
 		<PageShell
@@ -106,7 +103,7 @@ export function BrowsePage() {
 						size="sm"
 						locked={namespaceLocked}
 						lockedReason={`Namespace "${namespace}" is locked`}
-						to={newConfigPath}
+						to={newConfigHref}
 					>
 						<FilePlus className="mr-1 h-4 w-4" />
 						New Config

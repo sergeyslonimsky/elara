@@ -11,7 +11,7 @@ import {
 	Webhook,
 } from "lucide-react";
 import { useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useAbility } from "@/auth/ability-context";
 import { uiVisibility } from "@/auth/uiVisibility";
 import { useAuth } from "@/components/auth-provider";
@@ -29,10 +29,11 @@ import {
 	SidebarRail,
 } from "@/components/ui/sidebar";
 import { GetCapabilitiesResponseSchema } from "@/gen/elara/capabilities/v1/capabilities_service_pb";
+import { browsePath, useNamespaceRoute } from "@/lib/routes";
 
 export function AppSidebar() {
 	const { pathname } = useLocation();
-	const { namespace } = useParams();
+	const { namespace } = useNamespaceRoute();
 	const { state } = useAuth();
 	const ability = useAbility();
 	const [adminOpen, setAdminOpen] = useState(true);
@@ -58,7 +59,7 @@ export function AppSidebar() {
 		},
 		{
 			title: "Configs",
-			href: namespace ? `/browse/${namespace}` : "/browse",
+			href: browsePath(namespace),
 			icon: FolderTree,
 			isActive:
 				pathname.startsWith("/browse") || pathname.startsWith("/config"),

@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { useAbility } from "@/auth/ability-context";
 import { PageShell } from "@/components/page-shell";
@@ -15,9 +15,14 @@ import {
 	getConfig,
 	updateConfig,
 } from "@/gen/elara/config/v1/config_service-ConfigService_connectquery";
-import { parentPathOf } from "@/hooks/use-back-link";
 import { formatToString, stringToProtoFormat } from "@/lib/format";
 import { invalidateAllConfigData } from "@/lib/queries";
+import {
+	browsePath,
+	configPath as configHref,
+	parentPathOf,
+	useNamespaceRoute,
+} from "@/lib/routes";
 import { toastError } from "@/lib/toast";
 import { ContentCard } from "./content-card";
 import { MetadataEditor } from "./metadata-editor";
@@ -27,8 +32,14 @@ function submitButtonLabel(isEdit: boolean, isPending: boolean): string {
 	return isEdit ? "Save Changes" : "Create Config";
 }
 
-export function ConfigFormPage() {
-	const isEdit = useLocation().pathname.startsWith("/config/edit/");
+export type ConfigFormMode = "new" | "edit";
+
+/**
+ * The new/edit config form. The route decides the mode: the "new" route
+ * passes `mode="new"`, the "edit" route `mode="edit"`.
+ */
+export function ConfigFormPage({ mode }: Readonly<{ mode: ConfigFormMode }>) {
+	const isEdit = mode === "edit";
 
 	// The new and edit routes render this page at the same position, so React
 	// would keep the form state across a switch between them and a new config
@@ -38,7 +49,7 @@ export function ConfigFormPage() {
 }
 
 function ConfigForm({ isEdit }: Readonly<{ isEdit: boolean }>) {
-	const { namespace: namespaceParam, "*": splat = "" } = useParams();
+	const { namespace: namespaceParam, splat } = useNamespaceRoute();
 	const namespace = namespaceParam ?? "";
 	const currentPath = splat ? `/${splat}` : "/";
 	const navigate = useNavigate();
@@ -104,8 +115,8 @@ function ConfigForm({ isEdit }: Readonly<{ isEdit: boolean }>) {
 		invalidateAllConfigData(queryClient);
 		void navigate(
 			isEdit
-				? `/config/${namespace}${configPath}`
-				: `/browse/${namespace}${parentPath}`,
+				? configHref(namespace, configPath)
+				: browsePath(namespace, parentPath),
 		);
 	}
 
@@ -139,8 +150,8 @@ function ConfigForm({ isEdit }: Readonly<{ isEdit: boolean }>) {
 
 	const isPending = createMutation.isPending || updateMutation.isPending;
 	const backTo = isEdit
-		? `/config/${namespace}${configPath}`
-		: `/browse/${namespace}${parentPath}`;
+		? configHref(namespace, configPath)
+		: browsePath(namespace, parentPath);
 
 	return (
 		<PageShell title={isEdit ? "Edit Config" : "New Config"}>

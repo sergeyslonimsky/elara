@@ -1,9 +1,10 @@
 import { Route } from "react-router";
+import { ROUTE_PATTERNS } from "@/lib/routes";
 import { BrowsePage } from "@/pages/browse";
 
 export const BrowseRoutes = (
-	<Route path="browse">
-		<Route index element={<BrowsePage />} />
-		<Route path=":namespace/*" element={<BrowsePage />} />
-	</Route>
+	<>
+		<Route path="browse" element={<BrowsePage />} />
+		<Route path={ROUTE_PATTERNS.browse} element={<BrowsePage />} />
+	</>
 );

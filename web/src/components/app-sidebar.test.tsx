@@ -226,6 +226,25 @@ describe("AppSidebar", () => {
 		expect(configsLink).toHaveAttribute("href", "/browse/my-ns");
 	});
 
+	it("keeps a namespace with URL-special characters in the Configs link", () => {
+		render(
+			<TestProviders
+				initialEntries={["/config/a%3Fb%2525/x.json"]}
+				authContext={mockAdminContext}
+			>
+				<SidebarProvider>
+					<Routes>
+						<Route path="/config/:namespace/*" element={<AppSidebar />} />
+					</Routes>
+				</SidebarProvider>
+			</TestProviders>,
+		);
+
+		const configsLink = screen.getByRole("link", { name: "Configs" });
+		expect(configsLink).toHaveAttribute("href", "/browse/a%3Fb%2525");
+		expect(configsLink).toHaveAttribute("data-active");
+	});
+
 	it("hides Tokens when etcdTokenAuthEnabled is false even though RBAC allows it", () => {
 		const context: AuthContextType = {
 			state: {

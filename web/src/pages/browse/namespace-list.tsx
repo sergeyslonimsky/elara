@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/empty";
 import { listNamespaces } from "@/gen/elara/namespace/v1/namespace_service-NamespaceService_connectquery";
 import type { useTableState } from "@/hooks/use-table-state";
+import { browsePath } from "@/lib/routes";
 import { nsColumns } from "./ns-columns";
 
 export function NamespaceList({
@@ -96,7 +97,7 @@ export function NamespaceList({
 				data={data?.namespaces ?? []}
 				sorting={sorting}
 				onSortingChange={setSorting}
-				onRowClick={(row) => navigate(`/browse/${row.name}`)}
+				onRowClick={(row) => navigate(browsePath(row.name))}
 			/>
 		);
 	};

@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { SortDirection } from "@/gen/elara/common/v1/common_pb";
 import { type DirectoryEntry, Format } from "@/gen/elara/config/v1/config_pb";
 import { formatLabel } from "@/lib/format";
+import { browsePath, configPath, newConfigPath } from "@/lib/routes";
 import type { AppColumnDef } from "@/lib/table";
 import { timeAgo, tsToMs } from "@/lib/time";
 
@@ -130,10 +131,7 @@ export function DirectoryTable({
 	}
 
 	if (entries.length === 0) {
-		const newPath =
-			currentPath === "/"
-				? `/config/new/${namespace}`
-				: `/config/new/${namespace}${currentPath}`;
+		const newPath = newConfigPath(namespace, currentPath);
 
 		return (
 			<div className="flex flex-col items-center justify-center gap-3 py-16 text-muted-foreground border rounded-xl bg-card">
@@ -162,8 +160,8 @@ export function DirectoryTable({
 			onSortingChange={onSortingChange}
 			onRowClick={(entry) => {
 				const href = entry.isFile
-					? `/config/${namespace}${entry.fullPath}`
-					: `/browse/${namespace}${entry.fullPath}`;
+					? configPath(namespace, entry.fullPath)
+					: browsePath(namespace, entry.fullPath);
 				void navigate(href);
 			}}
 		/>
