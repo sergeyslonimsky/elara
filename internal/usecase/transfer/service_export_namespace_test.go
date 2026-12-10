@@ -145,6 +145,37 @@ func TestService_ExportNamespace(t *testing.T) {
 			},
 		},
 		{
+			name: "zip of a namespace with separators escapes the file names, not the bundle",
+			input: input{
+				namespace: `a\..\x y`,
+				asZip:     true,
+				encoding:  transferv1.BundleEncoding_BUNDLE_ENCODING_JSON,
+			},
+			mockFunc: func(ctrl *gomock.Controller) *transfer.Service {
+				svc, m := setupService(t, ctrl)
+				m.namespaces.EXPECT().
+					Get(gomock.Any(), `a\..\x y`).
+					Return(&domain.Namespace{Name: `a\..\x y`}, nil)
+				m.configs.EXPECT().
+					ListAllByNamespace(gomock.Any(), `a\..\x y`).
+					Return([]*domain.Config{{Path: "/c1", Namespace: `a\..\x y`}}, nil)
+
+				return svc
+			},
+			check: func(t *testing.T, payload []byte, ct, fname string) {
+				t.Helper()
+
+				assert.Equal(t, "a%5C..%5Cx%20y-export.zip", fname)
+
+				entries := readZipEntries(t, payload)
+				require.Contains(t, entries, "a%5C..%5Cx%20y-export.json")
+
+				var bundle domain.NamespaceBundle
+				require.NoError(t, json.Unmarshal(entries["a%5C..%5Cx%20y-export.json"], &bundle))
+				assert.Equal(t, `a\..\x y`, bundle.Namespace)
+			},
+		},
+		{
 			// sort.Slice's comparator only runs when Configs has 2+ entries.
 			name: "multiple configs are sorted by path",
 			input: input{

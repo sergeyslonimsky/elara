@@ -149,6 +149,57 @@ func TestService_ExportAll(t *testing.T) {
 			},
 		},
 		{
+			name: "per-namespace ZIP escapes namespace names in entry names, index keeps them exact",
+			input: input{
+				asZip:    true,
+				encoding: transferv1.BundleEncoding_BUNDLE_ENCODING_JSON,
+				layout:   transferv1.ZipLayout_ZIP_LAYOUT_PER_NAMESPACE,
+			},
+			mockFunc: func(ctrl *gomock.Controller) *transfer.Service {
+				svc, m := setupService(t, ctrl)
+				m.pdp.EXPECT().
+					HasNamespace(gomock.Any(), gomock.Any(), gomock.Any()).
+					Return(true).
+					Times(2)
+				m.namespaces.EXPECT().
+					ListAll(gomock.Any()).
+					Return([]*domain.Namespace{{Name: `a\..\..\x`}, {Name: "My App:ü"}}, nil)
+				m.configs.EXPECT().
+					ListAllByNamespace(gomock.Any(), `a\..\..\x`).
+					Return([]*domain.Config{{Path: "/a.json", Namespace: `a\..\..\x`}}, nil)
+				m.configs.EXPECT().
+					ListAllByNamespace(gomock.Any(), "My App:ü").
+					Return([]*domain.Config{{Path: "/b.json", Namespace: "My App:ü"}}, nil)
+
+				return svc
+			},
+			check: func(t *testing.T, payload []byte, ct, fname string) {
+				t.Helper()
+
+				assert.Equal(t, "application/zip", ct)
+
+				entries := readZipEntries(t, payload)
+
+				names := make([]string, 0, len(entries))
+				for name := range entries {
+					names = append(names, name)
+				}
+
+				assert.ElementsMatch(t, []string{
+					"namespaces/a%5C..%5C..%5Cx.json",
+					"namespaces/My%20App%3A%C3%BC.json",
+					"index.json",
+				}, names)
+
+				var index struct {
+					Namespaces []string `json:"namespaces"`
+				}
+
+				require.NoError(t, json.Unmarshal(entries["index.json"], &index))
+				assert.ElementsMatch(t, []string{`a\..\..\x`, "My App:ü"}, index.Namespaces)
+			},
+		},
+		{
 			name: "empty namespaces",
 			mockFunc: func(ctrl *gomock.Controller) *transfer.Service {
 				svc, m := setupService(t, ctrl)
