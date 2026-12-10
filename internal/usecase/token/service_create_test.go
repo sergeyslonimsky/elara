@@ -19,6 +19,8 @@ func TestService_Create(t *testing.T) {
 
 	const callerEmail = "user@example.com"
 
+	cjkNS := string([]rune{0x65e5, 0x672c}) // 日本
+
 	tests := []struct {
 		name     string
 		input    token.CreateInput
@@ -71,6 +73,72 @@ func TestService_Create(t *testing.T) {
 			},
 			mockFunc: func(_ mocks) {},
 			wantErr:  "must be reader or writer",
+		},
+		{
+			name: "wildcard namespace is accepted",
+			input: token.CreateInput{
+				Name:       "test-token",
+				Namespaces: []string{"*"},
+				Role:       domain.RoleReader,
+			},
+			mockFunc: func(m mocks) {
+				m.pdp.EXPECT().HasNamespace(testUserID, "*", domain.ActionRead).Return(true)
+				m.store.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil)
+			},
+		},
+		{
+			name: "non-canonical namespaces are accepted byte for byte",
+			input: token.CreateInput{
+				Name:       "test-token",
+				Namespaces: []string{"MyApp", " my.service ", cjkNS},
+				Role:       domain.RoleWriter,
+			},
+			mockFunc: func(m mocks) {
+				m.pdp.EXPECT().HasNamespace(testUserID, "MyApp", domain.ActionWrite).Return(true)
+				m.pdp.EXPECT().HasNamespace(testUserID, " my.service ", domain.ActionWrite).Return(true)
+				m.pdp.EXPECT().HasNamespace(testUserID, cjkNS, domain.ActionWrite).Return(true)
+				m.store.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil)
+			},
+		},
+		{
+			name: "namespace with slash is rejected before any permission check",
+			input: token.CreateInput{
+				Name:       "test-token",
+				Namespaces: []string{"ns1", "a/b"},
+				Role:       domain.RoleReader,
+			},
+			mockFunc: func(_ mocks) {},
+			wantErr:  `validate: validation: namespaces: namespaces must not contain "/"`,
+		},
+		{
+			name: "empty namespace is rejected before any permission check",
+			input: token.CreateInput{
+				Name:       "test-token",
+				Namespaces: []string{""},
+				Role:       domain.RoleReader,
+			},
+			mockFunc: func(_ mocks) {},
+			wantErr:  "validate: validation: namespaces: namespaces is required",
+		},
+		{
+			name: "dot-dot namespace is rejected before any permission check",
+			input: token.CreateInput{
+				Name:       "test-token",
+				Namespaces: []string{".."},
+				Role:       domain.RoleReader,
+			},
+			mockFunc: func(_ mocks) {},
+			wantErr:  `validate: validation: namespaces: namespaces must not be "." or ".."`,
+		},
+		{
+			name: "invalid UTF-8 namespace is rejected before any permission check",
+			input: token.CreateInput{
+				Name:       "test-token",
+				Namespaces: []string{"a\xffb"},
+				Role:       domain.RoleReader,
+			},
+			mockFunc: func(_ mocks) {},
+			wantErr:  "validate: validation: namespaces: namespaces must be valid UTF-8",
 		},
 		{
 			name: "empty namespaces",

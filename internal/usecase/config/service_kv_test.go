@@ -320,6 +320,9 @@ func TestService_PutKey_CreatedCarriesCreationTimestamp(t *testing.T) {
 func TestService_PutKey_RegistersNamespace(t *testing.T) {
 	t.Parallel()
 
+	// " ünï 日本 ": spaces at the edges plus Latin and Han letters.
+	unicodeNS := " ünï " + string([]rune{0x65e5, 0x672c}) + " "
+
 	tests := []struct {
 		name      string
 		namespace string
@@ -359,11 +362,65 @@ func TestService_PutKey_RegistersNamespace(t *testing.T) {
 			},
 		},
 		{
-			name:      "a non-canonical prefix is written but not registered",
+			name:      "a non-canonical prefix is registered",
 			namespace: "My_App",
 			mockFunc: func(m mocks) {
+				m.namespaceProvider.EXPECT().Get(gomock.Any(), "My_App").Return(nil, storage.ErrResourceNotFound)
+				m.namespaceProvider.EXPECT().Create(gomock.Any(), namespaceNamed("My_App")).Return(nil)
 				m.kv.EXPECT().
 					PutKey(gomock.Any(), "My_App", "/a.json", []byte("v"), gomock.Any()).
+					Return(nil, int64(1), nil)
+			},
+		},
+		{
+			name:      "a prefix with spaces and Unicode is registered byte for byte",
+			namespace: unicodeNS,
+			mockFunc: func(m mocks) {
+				m.namespaceProvider.EXPECT().Get(gomock.Any(), unicodeNS).Return(nil, storage.ErrResourceNotFound)
+				m.namespaceProvider.EXPECT().Create(gomock.Any(), namespaceNamed(unicodeNS)).Return(nil)
+				m.kv.EXPECT().
+					PutKey(gomock.Any(), unicodeNS, "/a.json", []byte("v"), gomock.Any()).
+					Return(nil, int64(1), nil)
+			},
+		},
+		{
+			name:      "a wildcard prefix is written but never offered to the registry",
+			namespace: "*",
+			mockFunc: func(m mocks) {
+				m.kv.EXPECT().
+					PutKey(gomock.Any(), "*", "/a.json", []byte("v"), gomock.Any()).
+					Return(nil, int64(1), nil)
+			},
+		},
+		{
+			name:      "a dot-dot prefix is written but never offered to the registry",
+			namespace: "..",
+			mockFunc: func(m mocks) {
+				m.kv.EXPECT().
+					PutKey(gomock.Any(), "..", "/a.json", []byte("v"), gomock.Any()).
+					Return(nil, int64(1), nil)
+			},
+		},
+		{
+			name:      "an invalid UTF-8 prefix is written but never offered to the registry",
+			namespace: "a\xffb",
+			mockFunc: func(m mocks) {
+				m.kv.EXPECT().
+					PutKey(gomock.Any(), "a\xffb", "/a.json", []byte("v"), gomock.Any()).
+					Return(nil, int64(1), nil)
+			},
+		},
+		{
+			name:      "a prefix the registry refuses as invalid is still written",
+			namespace: "huge",
+			mockFunc: func(m mocks) {
+				m.namespaceProvider.EXPECT().Get(gomock.Any(), "huge").Return(nil, storage.ErrResourceNotFound)
+				m.namespaceProvider.EXPECT().
+					Create(gomock.Any(), namespaceNamed("huge")).
+					Return(fmt.Errorf("create namespace: %w",
+						domain.NewValidationError("name", "name must be at most 16384 bytes")))
+				m.kv.EXPECT().
+					PutKey(gomock.Any(), "huge", "/a.json", []byte("v"), gomock.Any()).
 					Return(nil, int64(1), nil)
 			},
 		},
@@ -558,4 +615,12 @@ func nilIfEmpty(events []deletedEvent) []deletedEvent {
 	}
 
 	return events
+}
+
+// namespaceNamed matches a *domain.Namespace registration by its name, byte
+// for byte; CreatedAt/UpdatedAt are set from the clock and not matched.
+func namespaceNamed(name string) gomock.Matcher {
+	return gomock.Cond(func(ns *domain.Namespace) bool {
+		return ns != nil && ns.Name == name
+	})
 }

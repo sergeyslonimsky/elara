@@ -3,6 +3,7 @@ package namespace_test
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,6 +72,35 @@ func TestRepository_Create(t *testing.T) {
 			},
 			errIs: storage.ErrResourceAlreadyExists,
 		},
+		{
+			name: "name of exactly 16 KiB is stored",
+			setup: func(t *testing.T) (*namespacerepo.Repository, *domain.Namespace) {
+				t.Helper()
+				repo, _ := newRepo(t)
+
+				return repo, newTestNamespace(strings.Repeat("a", 16*1024))
+			},
+		},
+		{
+			name: "name one byte over 16 KiB is a validation error and nothing is stored",
+			setup: func(t *testing.T) (*namespacerepo.Repository, *domain.Namespace) {
+				t.Helper()
+				repo, _ := newRepo(t)
+
+				return repo, newTestNamespace(strings.Repeat("a", 16*1024+1))
+			},
+			wantErr: "create namespace: validation: name: name must be at most 16384 bytes",
+		},
+		{
+			name: "name with spaces, Unicode and an inner star round-trips",
+			setup: func(t *testing.T) (*namespacerepo.Repository, *domain.Namespace) {
+				t.Helper()
+				repo, _ := newRepo(t)
+
+				// " My App: ünï 日本 a* "
+				return repo, newTestNamespace(" My App: ünï " + string([]rune{0x65e5, 0x672c}) + " a* ")
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -88,10 +118,34 @@ func TestRepository_Create(t *testing.T) {
 			}
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
+				assert.True(t, domain.IsValidationError(err))
+
+				_, getErr := repo.Get(t.Context(), ns.Name)
+				require.ErrorIs(t, getErr, storage.ErrResourceNotFound)
+
+				all, total, listErr := repo.List(
+					t.Context(),
+					domain.NamespaceFilter{Wildcard: true},
+					domain.PageParams{},
+				)
+				require.NoError(t, listErr)
+				assert.Empty(t, all)
+				assert.Zero(t, total)
 
 				return
 			}
 			require.NoError(t, err)
+
+			got, err := repo.Get(t.Context(), ns.Name)
+			require.NoError(t, err)
+			assert.Equal(t, ns.Name, got.Name)
+			assert.Equal(t, ns.Description, got.Description)
+
+			all, total, err := repo.List(t.Context(), domain.NamespaceFilter{Wildcard: true}, domain.PageParams{})
+			require.NoError(t, err)
+			require.Len(t, all, 1)
+			assert.Equal(t, 1, total)
+			assert.Equal(t, ns.Name, all[0].Name)
 		})
 	}
 }

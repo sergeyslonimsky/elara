@@ -78,12 +78,20 @@ func TestIntegration_KVConformance_NamespaceAutoVivify(t *testing.T) {
 	_, err = s.Adapters.NamespaceRepo.Get(ctx, "txn-seeded")
 	require.NoError(t, err, "a Txn put registers the namespace")
 
-	// A prefix the registry cannot name is still writable, but stays
-	// unregistered.
+	// Any name an etcd key segment can hold is a namespace name (ADR 0005), so
+	// a prefix outside the old DNS-label style registers too.
 	_, err = cli.Put(ctx, "/Not_Canonical/x.json", `{"a":1}`)
-	require.NoError(t, err, "a non-canonical prefix keeps etcd write semantics")
+	require.NoError(t, err)
 
 	_, err = s.Adapters.NamespaceRepo.Get(ctx, "Not_Canonical")
+	require.NoError(t, err, "a non-canonical prefix registers its namespace")
+
+	// A prefix the registry cannot hold ("*" means every namespace) is still
+	// writable, but stays unregistered.
+	_, err = cli.Put(ctx, "/*/x.json", `{"a":1}`)
+	require.NoError(t, err, "an unregistrable prefix keeps etcd write semantics")
+
+	_, err = s.Adapters.NamespaceRepo.Get(ctx, "*")
 	require.ErrorIs(t, err, storage.ErrResourceNotFound)
 }
 

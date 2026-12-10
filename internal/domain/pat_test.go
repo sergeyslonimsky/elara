@@ -42,19 +42,44 @@ func TestPATScope_Normalize(t *testing.T) {
 			want:  domain.PATScope{ReadOnly: true},
 		},
 		{
-			name:  "namespaces are trimmed, de-duplicated and sorted",
-			scope: domain.PATScope{Namespaces: []string{" prod ", "dev", "prod", "dev "}},
+			name:  "namespaces are de-duplicated and sorted",
+			scope: domain.PATScope{Namespaces: []string{"prod", "dev", "prod", "dev"}},
 			want:  domain.PATScope{Namespaces: []string{"dev", "prod"}},
 		},
 		{
-			name:    "blank namespace is rejected",
-			scope:   domain.PATScope{Namespaces: []string{"dev", "  "}},
+			name:  "namespaces are kept byte for byte, whitespace included",
+			scope: domain.PATScope{Namespaces: []string{" ns ", "ns", " ns", "ns"}},
+			want:  domain.PATScope{Namespaces: []string{" ns", " ns ", "ns"}},
+		},
+		{
+			name:  "whitespace-only namespace is a valid name",
+			scope: domain.PATScope{Namespaces: []string{"dev", "  "}},
+			want:  domain.PATScope{Namespaces: []string{"  ", "dev"}},
+		},
+		{
+			name:  "non-canonical namespaces are accepted",
+			scope: domain.PATScope{Namespaces: []string{"Prod_1", "my.service", string([]rune{0x65e5, 0x672c})}},
+			want:  domain.PATScope{Namespaces: []string{"Prod_1", "my.service", string([]rune{0x65e5, 0x672c})}},
+		},
+		{
+			name:    "empty namespace is rejected",
+			scope:   domain.PATScope{Namespaces: []string{"dev", ""}},
 			wantErr: "validation: scope.namespaces: scope.namespaces is required",
 		},
 		{
-			name:    "namespace that is not DNS-1123 is rejected",
-			scope:   domain.PATScope{Namespaces: []string{"Prod_1"}},
-			wantErr: "validation: scope.namespaces: scope.namespaces must be a valid DNS-1123 label",
+			name:    "wildcard namespace is rejected",
+			scope:   domain.PATScope{Namespaces: []string{"dev", "*"}},
+			wantErr: `validation: scope.namespaces: scope.namespaces must not be "*"`,
+		},
+		{
+			name:    "namespace with slash is rejected",
+			scope:   domain.PATScope{Namespaces: []string{"a/b"}},
+			wantErr: `validation: scope.namespaces: scope.namespaces must not contain "/"`,
+		},
+		{
+			name:    "dot-dot namespace is rejected",
+			scope:   domain.PATScope{Namespaces: []string{".."}},
+			wantErr: `validation: scope.namespaces: scope.namespaces must not be "." or ".."`,
 		},
 	}
 

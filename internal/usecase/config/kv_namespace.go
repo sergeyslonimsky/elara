@@ -20,9 +20,11 @@ import (
 // can see. Registering inside the caller's transaction means a failed write
 // rolls the registration back with it.
 //
-// A prefix that is not a valid canonical name is left unregistered and the
-// write still proceeds: the registry cannot hold such a name, and rejecting
-// the write would break etcd compatibility.
+// A prefix the registry cannot hold is left unregistered and the write still
+// proceeds, since rejecting it would break etcd compatibility: a name the
+// domain refuses (see domain.ValidateNamespaceName — "*", "." and "..", invalid
+// UTF-8) or one the storage refuses as too long. Every other prefix is
+// registered (ADR 0005).
 func (s *Service) ensureNamespaceRegistered(ctx context.Context, namespace string) error {
 	now := time.Now()
 	ns := &domain.Namespace{Name: namespace, CreatedAt: now, UpdatedAt: now}
@@ -41,6 +43,10 @@ func (s *Service) ensureNamespaceRegistered(ctx context.Context, namespace strin
 	}
 
 	if err := s.namespaceProvider.Create(ctx, ns); err != nil {
+		if domain.IsValidationError(err) {
+			return nil
+		}
+
 		return fmt.Errorf("register namespace: %w", err)
 	}
 

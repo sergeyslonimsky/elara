@@ -30,6 +30,10 @@ func (s *Service) Create(
 		)
 	}
 
+	if err := validateTokenNamespaces(in.Namespaces); err != nil {
+		return nil, "", fmt.Errorf("validate: %w", err)
+	}
+
 	// Role-scope invariant: a token cannot grant more than its creator has on
 	// each namespace. A reader-role token requires (Namespace, Read, ns); a
 	// writer requires (Namespace, Write, ns). Handler already verified
@@ -113,4 +117,21 @@ func configActionForRole(role domain.Role) (domain.Action, error) {
 	default:
 		return "", domain.NewValidationError("role", "must be reader or writer")
 	}
+}
+
+// validateTokenNamespaces checks the namespaces a token is scoped to: "*"
+// grants every namespace, anything else must be a name a namespace can have,
+// or the token would be scoped to a key prefix that cannot exist.
+func validateTokenNamespaces(namespaces []string) error {
+	for _, ns := range namespaces {
+		if ns == domain.DomainAll {
+			continue
+		}
+
+		if err := domain.ValidateNamespaceName("namespaces", ns); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

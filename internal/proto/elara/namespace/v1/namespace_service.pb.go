@@ -24,9 +24,12 @@ const (
 )
 
 type CreateNamespaceRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Any name an etcd key segment can hold (ADR 0005): the service refuses
+	// only "/", NUL, invalid UTF-8, "*", "." and "..", and names longer than the
+	// storage allows.
+	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description   string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -659,9 +662,9 @@ var File_elara_namespace_v1_namespace_service_proto protoreflect.FileDescriptor
 
 const file_elara_namespace_v1_namespace_service_proto_rawDesc = "" +
 	"\n" +
-	"*elara/namespace/v1/namespace_service.proto\x12\x12elara.namespace.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1celara/common/v1/common.proto\x1a\"elara/namespace/v1/namespace.proto\"\x85\x01\n" +
-	"\x16CreateNamespaceRequest\x12I\n" +
-	"\x04name\x18\x01 \x01(\tB5\xbaH2r0\x10\x01\x18\x80\x012)^[a-zA-Z0-9]([a-zA-Z0-9_-]*[a-zA-Z0-9])?$R\x04name\x12 \n" +
+	"*elara/namespace/v1/namespace_service.proto\x12\x12elara.namespace.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1celara/common/v1/common.proto\x1a\"elara/namespace/v1/namespace.proto\"W\n" +
+	"\x16CreateNamespaceRequest\x12\x1b\n" +
+	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\"V\n" +
 	"\x17CreateNamespaceResponse\x12;\n" +
 	"\tnamespace\x18\x01 \x01(\v2\x1d.elara.namespace.v1.NamespaceR\tnamespace\"1\n" +

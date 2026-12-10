@@ -26,11 +26,48 @@ func TestNamespace_Validate(t *testing.T) {
 			},
 		},
 		{
-			name: "invalid name",
+			name: "name with upper case and spaces is valid",
 			ns: domain.Namespace{
 				Name: "Invalid Name",
 			},
-			wantErr: "validation: name",
+		},
+		{
+			name: "Unicode name with punctuation is valid",
+			ns: domain.Namespace{
+				Name: " ünï:" + string([]rune{0x65e5, 0x672c}) + "*% ", // " ünï:日本*% "
+			},
+		},
+		{
+			name: "name far beyond the storage limit passes domain validation",
+			ns: domain.Namespace{
+				Name: strings.Repeat("a", 20*1024),
+			},
+		},
+		{
+			name:    "empty name",
+			ns:      domain.Namespace{},
+			wantErr: "validation: name: name is required",
+		},
+		{
+			name: "name with slash",
+			ns: domain.Namespace{
+				Name: "a/b",
+			},
+			wantErr: `validation: name: name must not contain "/"`,
+		},
+		{
+			name: "wildcard name",
+			ns: domain.Namespace{
+				Name: "*",
+			},
+			wantErr: `validation: name: name must not be "*"`,
+		},
+		{
+			name: "dot-dot name",
+			ns: domain.Namespace{
+				Name: "..",
+			},
+			wantErr: `validation: name: name must not be "." or ".."`,
 		},
 		{
 			name: "display name too long",
