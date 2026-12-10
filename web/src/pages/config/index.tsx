@@ -1,6 +1,6 @@
 import { useQuery } from "@connectrpc/connect-query";
 import { ArrowLeft, Clock, ShieldCheck } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { Link } from "react-router";
 import { ConfigEditor } from "@/components/config-editor";
 import { ErrorCard } from "@/components/error-card";
 import { PageShell } from "@/components/page-shell";
@@ -15,15 +15,15 @@ import {
 	getConfig,
 	getConfigHistory,
 } from "@/gen/elara/config/v1/config_service-ConfigService_connectquery";
-import { useBackLink } from "@/hooks/use-back-link";
 import { protoFormatToLanguage } from "@/lib/format";
+import { parentBrowsePath, useNamespaceRoute } from "@/lib/routes";
 import { ConfigActions } from "./config-actions";
 import { ConfigHeader } from "./config-header";
 import { HistoryList } from "./history-list";
 import { SchemaTab } from "./schema-tab";
 
 export function ConfigPage() {
-	const { namespace: namespaceParam, "*": splat = "" } = useParams();
+	const { namespace: namespaceParam, splat } = useNamespaceRoute();
 	const namespace = namespaceParam ?? "";
 	const path = `/${splat}`;
 
@@ -38,7 +38,7 @@ export function ConfigPage() {
 		limit: 20,
 	});
 
-	const backLink = useBackLink(namespace, path);
+	const backLink = parentBrowsePath(namespace, path);
 	const entries = historyData?.entries ?? [];
 	const language = data?.config
 		? protoFormatToLanguage(data.config.format)

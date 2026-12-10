@@ -37,6 +37,8 @@ function TestApp() {
 				<Route path="/" element={<div>Dashboard</div>} />
 				<Route path="/webhooks" element={<div>Webhooks Page</div>} />
 				<Route path="/config/*" element={<div>Config Page</div>} />
+				<Route path="/config-new/*" element={<div>Config Page</div>} />
+				<Route path="/config-edit/*" element={<div>Config Page</div>} />
 				<Route path="*" element={<div>Not Found</div>} />
 			</Route>
 		</Routes>
@@ -265,28 +267,28 @@ describe("AuthGuard", () => {
 		expect(screen.getByText("Webhooks Page")).toBeInTheDocument();
 	});
 
-	it("redirects from /config/... to / when ability lacks Namespace:Read", () => {
-		const authContext: AuthContextType = {
-			state: {
-				status: "authenticated",
-				authType: AuthType.BASIC,
-				user: authenticatedUser,
-				ability: buildAbility([]),
-				capabilities: allCapabilitiesEnabled,
-			},
-			logout: vi.fn(),
-		};
-		render(
-			<TestProviders
-				initialEntries={["/config/ns/path"]}
-				authContext={authContext}
-			>
-				<TestApp />
-			</TestProviders>,
-		);
-		expect(screen.getByText("Dashboard")).toBeInTheDocument();
-		expect(screen.queryByText("Config Page")).not.toBeInTheDocument();
-	});
+	it.each(["/config/ns/path", "/config-new/ns/dir", "/config-edit/ns/path"])(
+		"redirects from %s to / when ability lacks Namespace:Read",
+		(url) => {
+			const authContext: AuthContextType = {
+				state: {
+					status: "authenticated",
+					authType: AuthType.BASIC,
+					user: authenticatedUser,
+					ability: buildAbility([]),
+					capabilities: allCapabilitiesEnabled,
+				},
+				logout: vi.fn(),
+			};
+			render(
+				<TestProviders initialEntries={[url]} authContext={authContext}>
+					<TestApp />
+				</TestProviders>,
+			);
+			expect(screen.getByText("Dashboard")).toBeInTheDocument();
+			expect(screen.queryByText("Config Page")).not.toBeInTheDocument();
+		},
+	);
 
 	it("allows /config/... when ability grants Namespace:Read", () => {
 		const authContext: AuthContextType = {

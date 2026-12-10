@@ -16,8 +16,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { deleteConfig } from "@/gen/elara/config/v1/config_service-ConfigService_connectquery";
-import { useBackLink } from "@/hooks/use-back-link";
 import { invalidateAllConfigData } from "@/lib/queries";
+import { parentBrowsePath } from "@/lib/routes";
 import { toastError } from "@/lib/toast";
 
 interface DeleteDialogProps {
@@ -33,7 +33,7 @@ export function DeleteDialog({
 }: Readonly<DeleteDialogProps>) {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const backLink = useBackLink(namespace, path);
+	const backLink = parentBrowsePath(namespace, path);
 
 	const mutation = useMutation(deleteConfig, {
 		onSuccess: () => {

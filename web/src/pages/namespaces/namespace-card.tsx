@@ -14,6 +14,7 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import type { Namespace } from "@/gen/elara/namespace/v1/namespace_pb";
+import { browsePath, schemasPath } from "@/lib/routes";
 import { DeleteButton } from "./delete-button";
 import { EditDialog } from "./edit-dialog";
 import { LockButton } from "./lock-button";
@@ -36,7 +37,7 @@ export function NamespaceCard({ ns }: Readonly<{ ns: Namespace }>) {
 			<CardHeader className="pb-2">
 				<div className="flex items-center justify-between">
 					<Link
-						to={`/browse/${ns.name}`}
+						to={browsePath(ns.name)}
 						className="flex items-center gap-2 hover:underline"
 					>
 						<Database className="h-4 w-4 text-muted-foreground" />
@@ -71,7 +72,7 @@ export function NamespaceCard({ ns }: Readonly<{ ns: Namespace }>) {
 					<Button
 						size="sm"
 						variant="outline"
-						render={<Link to={`/namespaces/${ns.name}/schemas`} />}
+						render={<Link to={schemasPath(ns.name)} />}
 					>
 						<ShieldCheck className="mr-1 h-3.5 w-3.5" />
 						Schemas

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/table";
 import { EventType } from "@/gen/elara/config/v1/config_pb";
 import type { ActivityEntry } from "@/gen/elara/dashboard/v1/dashboard_service_pb";
+import { browsePath, configPath } from "@/lib/routes";
 import { timeAgo, tsToMs } from "@/lib/time";
 
 const SKELETON_ROWS = 6;
@@ -88,7 +89,7 @@ export function ActivityCard({
 										<TableCell className="font-mono text-xs">
 											{entry.namespace ? (
 												<Link
-													to={`/browse/${entry.namespace}`}
+													to={browsePath(entry.namespace)}
 													className="hover:underline"
 												>
 													{entry.namespace}
@@ -102,7 +103,7 @@ export function ActivityCard({
 												<span className="text-muted-foreground">—</span>
 											) : (
 												<Link
-													to={`/config/${entry.namespace}${entry.path}`}
+													to={configPath(entry.namespace, entry.path)}
 													className="hover:underline"
 												>
 													{entry.path}

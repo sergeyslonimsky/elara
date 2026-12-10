@@ -51,4 +51,25 @@ describe("PathBreadcrumb", () => {
 		);
 		expect(screen.getByText("d")).toBeInTheDocument();
 	});
+
+	it("encodes the namespace and each path segment of its links", () => {
+		render(
+			<TestProviders>
+				<PathBreadcrumb namespace="a#b" path="/x?/100%/leaf" />
+			</TestProviders>,
+		);
+
+		expect(screen.getByRole("link", { name: "a#b" })).toHaveAttribute(
+			"href",
+			"/browse/a%23b",
+		);
+		expect(screen.getByRole("link", { name: "x?" })).toHaveAttribute(
+			"href",
+			"/browse/a%23b/x%3F",
+		);
+		expect(screen.getByRole("link", { name: "100%" })).toHaveAttribute(
+			"href",
+			"/browse/a%23b/x%3F/100%25",
+		);
+	});
 });

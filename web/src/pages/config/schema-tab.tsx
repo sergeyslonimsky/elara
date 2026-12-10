@@ -7,6 +7,7 @@ import { Link } from "react-router";
 import { ConfigEditor } from "@/components/config-editor";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getEffectiveSchema } from "@/gen/elara/config/v1/schema_service-SchemaService_connectquery";
+import { schemasPath } from "@/lib/routes";
 import { SchemaValidationResult } from "./schema-validation-result";
 
 const ajv = new Ajv({ allErrors: true });
@@ -66,7 +67,7 @@ export function SchemaTab({
 					<p className="text-sm text-muted-foreground">
 						No schema applied to this config.{" "}
 						<Link
-							to={`/namespaces/${namespace}/schemas`}
+							to={schemasPath(namespace)}
 							className="inline-flex items-center gap-1 underline underline-offset-2"
 						>
 							Manage schemas
@@ -95,7 +96,7 @@ export function SchemaTab({
 							)}
 						</div>
 						<Link
-							to={`/namespaces/${namespace}/schemas`}
+							to={schemasPath(namespace)}
 							className="inline-flex items-center gap-1 text-xs text-muted-foreground underline underline-offset-2"
 						>
 							Manage schemas

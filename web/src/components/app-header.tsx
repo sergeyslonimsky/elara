@@ -1,5 +1,4 @@
 import { Monitor, Moon, Sun } from "lucide-react";
-import { useParams } from "react-router";
 import { useAuth } from "@/components/auth-provider";
 import { useTheme } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
@@ -14,9 +13,10 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { UserMenu } from "@/components/user-menu";
 import { AuthType } from "@/gen/elara/auth/v1/auth_pb";
+import { useNamespaceRoute } from "@/lib/routes";
 
 export function AppHeader() {
-	const { namespace } = useParams();
+	const { namespace } = useNamespaceRoute();
 	const { setTheme } = useTheme();
 	const { state } = useAuth();
 	const authType =

@@ -1,5 +1,6 @@
 import { Pencil } from "lucide-react";
 import { LockAwareButton } from "@/components/lock-aware-button";
+import { editConfigPath } from "@/lib/routes";
 import { CopyDialog } from "./copy-dialog";
 import { DeleteDialog } from "./delete-dialog";
 import { LockDialog } from "./lock-dialog";
@@ -25,7 +26,7 @@ export function ConfigActions({
 				variant="outline"
 				size="sm"
 				locked={effectiveLocked}
-				to={`/config/edit/${namespace}${path}`}
+				to={editConfigPath(namespace, path)}
 			>
 				<Pencil className="mr-1 h-4 w-4" />
 				Edit

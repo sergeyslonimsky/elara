@@ -8,6 +8,7 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
+import { browsePath } from "@/lib/routes";
 
 interface PathBreadcrumbProps {
 	namespace?: string;
@@ -27,7 +28,7 @@ export function PathBreadcrumb({
 		const isNamespaceLast = pathSegments.length === 0;
 		segments.push({
 			label: namespace,
-			href: `/browse/${namespace}`,
+			href: browsePath(namespace),
 			isLast: isNamespaceLast,
 		});
 
@@ -35,7 +36,7 @@ export function PathBreadcrumb({
 			const segmentPath = `/${pathSegments.slice(0, i + 1).join("/")}`;
 			segments.push({
 				label: pathSegments[i],
-				href: `/browse/${namespace}${segmentPath}`,
+				href: browsePath(namespace, segmentPath),
 				isLast: i === pathSegments.length - 1,
 			});
 		}
@@ -45,7 +46,7 @@ export function PathBreadcrumb({
 		<Breadcrumb>
 			<BreadcrumbList>
 				<BreadcrumbItem>
-					<BreadcrumbLink aria-label="Root" render={<Link to="/browse" />}>
+					<BreadcrumbLink aria-label="Root" render={<Link to={browsePath()} />}>
 						<Home className="h-4 w-4" />
 					</BreadcrumbLink>
 				</BreadcrumbItem>

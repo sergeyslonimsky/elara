@@ -131,6 +131,30 @@ describe("DirectoryTable", () => {
 		expect(screen.getByText("Empty directory")).toBeInTheDocument();
 		const newBtn = screen.getByRole("button", { name: "New Config" });
 		await user.click(newBtn);
-		expect(navigate).toHaveBeenCalledWith("/config/new/default");
+		expect(navigate).toHaveBeenCalledWith("/config-new/default");
+	});
+
+	it("encodes the namespace and directory of the new-config link", async () => {
+		const navigate = vi.fn();
+		vi.mocked(useNavigate).mockReturnValue(navigate);
+		const user = userEvent.setup();
+
+		render(
+			<TestProviders>
+				<DirectoryTable
+					namespace="my app?"
+					currentPath="/a#b/100%"
+					entries={[]}
+					isLoading={false}
+					sorting={[]}
+					onSortingChange={() => {}}
+				/>
+			</TestProviders>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "New Config" }));
+		expect(navigate).toHaveBeenCalledWith(
+			"/config-new/my%20app%3F/a%23b/100%25",
+		);
 	});
 });

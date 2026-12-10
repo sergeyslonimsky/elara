@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Trash2 } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import { ErrorCard } from "@/components/error-card";
 import { PageShell } from "@/components/page-shell";
@@ -25,11 +25,12 @@ import {
 } from "@/gen/elara/config/v1/schema_service-SchemaService_connectquery";
 import { getNamespace } from "@/gen/elara/namespace/v1/namespace_service-NamespaceService_connectquery";
 import { invalidate } from "@/lib/queries";
+import { useNamespaceRoute } from "@/lib/routes";
 import { toastError } from "@/lib/toast";
 import { AttachSchemaDialog } from "./attach-schema-dialog";
 
 export function SchemasPage() {
-	const { name: namespace = "" } = useParams();
+	const { namespace = "" } = useNamespaceRoute("name");
 
 	const { data: nsData } = useQuery(getNamespace, { name: namespace });
 	const namespaceLocked = nsData?.namespace?.locked ?? false;

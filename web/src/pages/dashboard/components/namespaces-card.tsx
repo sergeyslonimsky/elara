@@ -11,6 +11,7 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import type { Namespace } from "@/gen/elara/namespace/v1/namespace_pb";
+import { browsePath } from "@/lib/routes";
 
 const SKELETON_ROWS = 4;
 
@@ -67,7 +68,7 @@ export function NamespacesCard({
 								<TableRow key={ns.name}>
 									<TableCell>
 										<Link
-											to={`/browse/${ns.name}`}
+											to={browsePath(ns.name)}
 											className="flex items-center gap-2 hover:underline"
 										>
 											<FolderOpen className="h-3.5 w-3.5 text-muted-foreground" />

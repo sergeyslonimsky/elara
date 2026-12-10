@@ -21,6 +21,12 @@ import {
 	type GetConfigResponse,
 	GetConfigResponseSchema,
 } from "@/gen/elara/config/v1/config_service_pb";
+import {
+	editConfigPath,
+	newConfigPath,
+	ROUTE_PATTERNS,
+	useNamespaceRoute,
+} from "@/lib/routes";
 import { authenticatedContext, TestProviders } from "@/test/test-utils";
 import { ConfigFormPage } from "./index";
 
@@ -92,20 +98,45 @@ const writeAll = authenticatedContext(
 	]),
 );
 
+// Stands in for the config and browse pages after a save, showing what they
+// would read from the URL.
+function RouteProbe({ label }: Readonly<{ label: string }>) {
+	const { namespace, splat } = useNamespaceRoute();
+	return (
+		<p>
+			{label}: {namespace}|/{splat}
+		</p>
+	);
+}
+
 function renderForm(initialPath: string) {
 	return render(
 		<TestProviders initialEntries={[initialPath]} authContext={writeAll}>
 			<nav>
-				<Link to="/config/edit/default/app/a.json">Edit A</Link>
-				<Link to="/config/edit/default/app/b.json">Edit B</Link>
-				<Link to="/config/edit/staging/app/a.json">Edit staging A</Link>
-				<Link to="/config/new/default/app">New</Link>
+				<Link to={editConfigPath("default", "/app/a.json")}>Edit A</Link>
+				<Link to={editConfigPath("default", "/app/b.json")}>Edit B</Link>
+				<Link to={editConfigPath("staging", "/app/a.json")}>
+					Edit staging A
+				</Link>
+				<Link to={newConfigPath("default", "/app")}>New</Link>
 			</nav>
 			<Routes>
-				<Route path="/config/new/:namespace/*" element={<ConfigFormPage />} />
-				<Route path="/config/edit/:namespace/*" element={<ConfigFormPage />} />
-				<Route path="/config/:namespace/*" element={<p>Config view</p>} />
-				<Route path="/browse/:namespace/*" element={<p>Browse view</p>} />
+				<Route
+					path={ROUTE_PATTERNS.newConfig}
+					element={<ConfigFormPage mode="new" />}
+				/>
+				<Route
+					path={ROUTE_PATTERNS.editConfig}
+					element={<ConfigFormPage mode="edit" />}
+				/>
+				<Route
+					path={ROUTE_PATTERNS.config}
+					element={<RouteProbe label="Config view" />}
+				/>
+				<Route
+					path={ROUTE_PATTERNS.browse}
+					element={<RouteProbe label="Browse view" />}
+				/>
 			</Routes>
 		</TestProviders>,
 	);
@@ -173,7 +204,7 @@ describe("ConfigFormPage", () => {
 	});
 
 	it("fills the fields from the fetched config on the edit route", async () => {
-		renderForm("/config/edit/default/app/a.json");
+		renderForm("/config-edit/default/app/a.json");
 
 		expect(
 			screen.getByRole("heading", { name: "Edit Config" }),
@@ -186,7 +217,7 @@ describe("ConfigFormPage", () => {
 
 	it("keeps user edits when the same config is refetched", async () => {
 		const user = userEvent.setup();
-		renderForm("/config/edit/default/app/a.json");
+		renderForm("/config-edit/default/app/a.json");
 
 		const editor = await contentInput();
 		await user.clear(editor);
@@ -209,7 +240,7 @@ describe("ConfigFormPage", () => {
 
 	it("refills the fields when navigating to another config path", async () => {
 		const user = userEvent.setup();
-		renderForm("/config/edit/default/app/a.json");
+		renderForm("/config-edit/default/app/a.json");
 
 		const editor = await contentInput();
 		await user.clear(editor);
@@ -225,7 +256,7 @@ describe("ConfigFormPage", () => {
 
 	it("refills the fields when navigating to the same path in another namespace", async () => {
 		const user = userEvent.setup();
-		renderForm("/config/edit/default/app/a.json");
+		renderForm("/config-edit/default/app/a.json");
 		expect(await contentInput()).toHaveValue('{"a":1}');
 
 		await user.click(screen.getByRole("link", { name: "Edit staging A" }));
@@ -236,7 +267,7 @@ describe("ConfigFormPage", () => {
 	});
 
 	it("starts empty on the new-config route", async () => {
-		renderForm("/config/new/default/app");
+		renderForm("/config-new/default/app");
 
 		expect(
 			screen.getByRole("heading", { name: "New Config" }),
@@ -252,7 +283,7 @@ describe("ConfigFormPage", () => {
 
 	it("starts empty on the new-config route when coming from an edit route", async () => {
 		const user = userEvent.setup();
-		renderForm("/config/edit/default/app/a.json");
+		renderForm("/config-edit/default/app/a.json");
 		expect(await contentInput()).toHaveValue('{"a":1}');
 
 		await user.click(screen.getByRole("link", { name: "New" }));
@@ -267,7 +298,7 @@ describe("ConfigFormPage", () => {
 
 	it("re-seeds from the server when returning to an edit route via the new route", async () => {
 		const user = userEvent.setup();
-		renderForm("/config/edit/default/app/a.json");
+		renderForm("/config-edit/default/app/a.json");
 
 		const editor = await contentInput();
 		await user.clear(editor);
@@ -284,7 +315,7 @@ describe("ConfigFormPage", () => {
 
 	it("saves the edited content with the loaded version and returns to the config", async () => {
 		const user = userEvent.setup();
-		renderForm("/config/edit/default/app/a.json");
+		renderForm("/config-edit/default/app/a.json");
 
 		const editor = await contentInput();
 		await user.clear(editor);
@@ -304,12 +335,14 @@ describe("ConfigFormPage", () => {
 				}),
 			},
 		]);
-		expect(await screen.findByText("Config view")).toBeInTheDocument();
+		expect(
+			await screen.findByText("Config view: default|/app/a.json"),
+		).toBeInTheDocument();
 	});
 
 	it("creates a config under the parent path and returns to the browser", async () => {
 		const user = userEvent.setup();
-		renderForm("/config/new/default/app");
+		renderForm("/config-new/default/app");
 
 		await user.type(filenameInput(), "c.json");
 		await user.type(await contentInput(), "x");
@@ -326,6 +359,59 @@ describe("ConfigFormPage", () => {
 				}),
 			},
 		]);
-		expect(await screen.findByText("Browse view")).toBeInTheDocument();
+		expect(
+			await screen.findByText("Browse view: default|/app"),
+		).toBeInTheDocument();
+	});
+
+	it("round-trips a namespace and path with URL-special characters", async () => {
+		const user = userEvent.setup();
+		const namespace = "a?b#c %2F 100%";
+		const path = "/dir ?x/#y%20.json";
+		serverConfigs[`${namespace}:${path}`] = configResponse({
+			namespace,
+			path,
+			content: "{}",
+		});
+		renderForm(editConfigPath(namespace, path));
+
+		expect(filenameInput()).toHaveValue("#y%20.json");
+		expect(await contentInput()).toHaveValue("{}");
+		await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+		expect(mutateCalls).toEqual([
+			{
+				method: updateConfig,
+				vars: expect.objectContaining({ namespace, path }),
+			},
+		]);
+		expect(
+			await screen.findByText(`Config view: ${namespace}|${path}`),
+		).toBeInTheDocument();
+	});
+
+	it("creates a config in a namespace named like a route keyword", async () => {
+		const user = userEvent.setup();
+		renderForm(newConfigPath("Edit", "/new"));
+
+		expect(
+			screen.getByRole("heading", { name: "New Config" }),
+		).toBeInTheDocument();
+		await user.type(filenameInput(), "c.json");
+		await user.type(await contentInput(), "x");
+		await user.click(screen.getByRole("button", { name: "Create Config" }));
+
+		expect(mutateCalls).toEqual([
+			{
+				method: createConfig,
+				vars: expect.objectContaining({
+					namespace: "Edit",
+					path: "/new/c.json",
+				}),
+			},
+		]);
+		expect(
+			await screen.findByText("Browse view: Edit|/new"),
+		).toBeInTheDocument();
 	});
 });
