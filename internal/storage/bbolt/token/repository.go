@@ -7,9 +7,9 @@
 //   - A secondary index (`auth_token_by_id`) maps ID → TokenHash for O(1)
 //     lookup-by-ID. Create and Delete keep it in sync; there is no
 //     repair pass.
-//   - UpdateLastUsed performs a read-modify-write and wraps its own
-//     WithTx so the load+store is atomic even when called outside a
-//     usecase-owned transaction.
+//   - UpdateLastUsed performs a read-modify-write and does not open a
+//     transaction of its own: the caller wraps it in Manager.WithTx so the
+//     load+store is atomic.
 //   - List applies search/sort/pagination — that is data shaping, not
 //     business validation.
 package token
