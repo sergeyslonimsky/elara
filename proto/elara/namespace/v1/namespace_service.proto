@@ -17,11 +17,10 @@ service NamespaceService {
 }
 
 message CreateNamespaceRequest {
-  string name = 1 [(buf.validate.field).string = {
-    min_len: 1
-    max_len: 128
-    pattern: "^[a-zA-Z0-9]([a-zA-Z0-9_-]*[a-zA-Z0-9])?$"
-  }];
+  // Any name an etcd key segment can hold (ADR 0005): the service refuses
+  // only "/", NUL, invalid UTF-8, "*", "." and "..", and names longer than the
+  // storage allows.
+  string name = 1 [(buf.validate.field).string = {min_len: 1}];
   string description = 2;
 }
 

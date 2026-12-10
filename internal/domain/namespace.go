@@ -37,7 +37,7 @@ type Namespace struct {
 }
 
 func (n *Namespace) Validate() error {
-	if err := ValidateCanonicalName("name", n.Name); err != nil {
+	if err := ValidateNamespaceName("name", n.Name); err != nil {
 		return err
 	}
 

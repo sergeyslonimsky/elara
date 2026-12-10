@@ -31,6 +31,12 @@ import (
 
 const (
 	bucketName = "namespaces"
+
+	// maxNameSize bounds a namespace name in bytes: half of bbolt's 32 KiB key
+	// limit, leaving the other half for the path, separators and suffixes of
+	// every key that starts with a namespace (configs, revision records, lock
+	// history).
+	maxNameSize = 16 * 1024
 )
 
 type Repository struct {
@@ -43,7 +49,15 @@ func NewRepository(dbm bbolt.Manager) *Repository {
 
 // Create persists a brand-new namespace. Caller MUST set CreatedAt/UpdatedAt
 // and any other fields — the repo writes verbatim.
+//
+// A name longer than maxNameSize is refused with a domain validation error:
+// the length of a namespace name is a storage limit, not a domain rule.
 func (r *Repository) Create(ctx context.Context, ns *domain.Namespace) error {
+	if len(ns.Name) > maxNameSize {
+		return fmt.Errorf("create namespace: %w", domain.NewValidationError(
+			"name", fmt.Sprintf("name must be at most %d bytes", maxNameSize)))
+	}
+
 	q := r.dbm.GetQuerier(ctx)
 
 	if bbolt.Exists(q, bucketName, []byte(ns.Name)) {

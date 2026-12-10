@@ -85,14 +85,14 @@ func (s PATScope) AllowsAction(action Action) bool {
 	}
 }
 
-// Normalize returns the scope with its namespaces trimmed, de-duplicated and
-// sorted, and validates each of them.
+// Normalize returns the scope with its namespaces de-duplicated and sorted, and
+// validates each of them. Names are kept byte for byte: a namespace may begin
+// or end with whitespace (ADR 0005), so trimming would name another one.
 func (s PATScope) Normalize() (PATScope, error) {
 	out := PATScope{ReadOnly: s.ReadOnly}
 
 	for _, ns := range s.Namespaces {
-		ns = strings.TrimSpace(ns)
-		if err := ValidateCanonicalName("scope.namespaces", ns); err != nil {
+		if err := ValidateNamespaceName("scope.namespaces", ns); err != nil {
 			return PATScope{}, err
 		}
 

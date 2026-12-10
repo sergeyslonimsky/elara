@@ -97,11 +97,11 @@ func TestService_Issue(t *testing.T) {
 			},
 		},
 		{
-			name: "explicit expiry within the max is kept; name trimmed and scope normalized",
+			name: "explicit expiry within the max is kept; name trimmed and scope normalized byte for byte",
 			params: pats.IssueParams{
 				UserID:    "u1",
 				Name:      "  ci  ",
-				Scope:     domain.PATScope{ReadOnly: true, Namespaces: []string{"prod", " dev", "prod"}},
+				Scope:     domain.PATScope{ReadOnly: true, Namespaces: []string{"prod", " dev", "prod", "My_App"}},
 				ExpiresAt: &inOneHour,
 			},
 			mockFunc: func(m mocks) {
@@ -112,7 +112,7 @@ func TestService_Issue(t *testing.T) {
 			want: domain.PAT{
 				UserID:    "u1",
 				Name:      "ci",
-				Scope:     domain.PATScope{ReadOnly: true, Namespaces: []string{"dev", "prod"}},
+				Scope:     domain.PATScope{ReadOnly: true, Namespaces: []string{" dev", "My_App", "prod"}},
 				CreatedAt: now,
 				ExpiresAt: inOneHour,
 			},
@@ -163,11 +163,19 @@ func TestService_Issue(t *testing.T) {
 		},
 		{
 			name:   "invalid scope namespace is a validation error",
-			params: pats.IssueParams{UserID: "u1", Name: "n", Scope: domain.PATScope{Namespaces: []string{"Bad_NS"}}},
+			params: pats.IssueParams{UserID: "u1", Name: "n", Scope: domain.PATScope{Namespaces: []string{"bad/ns"}}},
 			mockFunc: func(m mocks) {
 				m.clock.EXPECT().Now().Return(now)
 			},
-			wantErr: "pats: issue: validation: scope.namespaces: scope.namespaces must be a valid DNS-1123 label",
+			wantErr: `pats: issue: validation: scope.namespaces: scope.namespaces must not contain "/"`,
+		},
+		{
+			name:   "wildcard scope namespace is a validation error",
+			params: pats.IssueParams{UserID: "u1", Name: "n", Scope: domain.PATScope{Namespaces: []string{"*"}}},
+			mockFunc: func(m mocks) {
+				m.clock.EXPECT().Now().Return(now)
+			},
+			wantErr: `pats: issue: validation: scope.namespaces: scope.namespaces must not be "*"`,
 		},
 		{
 			name:   "repository failure",
