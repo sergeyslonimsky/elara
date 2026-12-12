@@ -8,7 +8,7 @@
 # entry of a multi-arch build. The Vite+ image is a build-only image: vp
 # provisions Node and npm from package.json devEngines.
 # It runs as the non-root `vp` user, hence --chown on every COPY.
-FROM --platform=$BUILDPLATFORM ghcr.io/voidzero-dev/vite-plus:1.9.0 AS frontend
+FROM --platform=$BUILDPLATFORM ghcr.io/voidzero-dev/vite-plus:1.10.0 AS frontend
 
 WORKDIR /app/web
 
