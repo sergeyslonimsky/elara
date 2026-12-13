@@ -2450,7 +2450,7 @@ Key sections:</p>
 </tbody>
 </table>
 <h2 id="how-configuration-reaches-the-service">How configuration reaches the service</h2>
-<p><code>values.yaml</code> → <code>ConfigMap</code> (env vars) → service reads them through Viper,
+<p><code>values.yaml</code> → <code>ConfigMap</code> (env vars) → service reads them as environment variables,
 same mapping rule as everywhere else in Elara — see
 <a href="../configuration/#environment-variable-naming">Configuration → Environment-variable naming</a>.
 Sensitive values (<code>basicAuth.password</code>, <code>oidc.clientSecret</code>) go into a Secret

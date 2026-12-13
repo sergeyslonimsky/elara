@@ -1204,6 +1204,18 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#config-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Config files
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Config files">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
   <a href="#config-file-for-local-installs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1211,6 +1223,11 @@
       
     </span>
   </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1879,6 +1896,18 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#config-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Config files
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Config files">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
   <a href="#config-file-for-local-installs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1886,6 +1915,11 @@
       
     </span>
   </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2026,26 +2060,37 @@
 
 
 <h1 id="configuration-reference">Configuration reference</h1>
-<p>Elara is configured entirely through <a href="https://github.com/spf13/viper">Viper</a>.
-Values can come from a config file, but <strong>environment variables override every
+<p>Values can come from config files, but <strong>environment variables override every
 other source</strong> — so a container deployment can be driven purely by env vars with
 no config file at all.</p>
 <h2 id="environment-variable-naming">Environment-variable naming</h2>
-<p>Config keys are dotted (e.g. <code>ui.auth.basicAuth.username</code>). Viper is set up with
-<code>AutomaticEnv()</code> and a <code>.</code> → <code>_</code> key replacer, then uppercases the whole key.
-The mapping is therefore mechanical:</p>
+<p>Config keys are dotted (e.g. <code>ui.auth.basicAuth.username</code>). The environment
+variable for a key is the key upper-cased, with <code>.</code> (and <code>-</code>) replaced by <code>_</code>:</p>
 <div class="highlight"><pre><span></span><code>ui.auth.basicAuth.username   →   UI_AUTH_BASICAUTH_USERNAME
 config.data.path             →   CONFIG_DATA_PATH
 </code></pre></div>
 <p>camelCase segments are <strong>not</strong> split on case — <code>basicAuth</code> becomes <code>BASICAUTH</code>,
 not <code>BASIC_AUTH</code>. Every env var in the tables below was derived from this rule
 and cross-checked against the key strings in <code>internal/di/config/</code>.</p>
-<h2 id="config-file-for-local-installs">Config file for local installs</h2>
+<p>A variable that is set but empty (or only whitespace) counts as not set, so the
+next source — a config file or the default — applies.</p>
+<p>Values are read strictly: a duration needs a unit (<code>30s</code>, not <code>30</code>), a boolean
+is one of <code>true/false</code>, <code>yes/no</code>, <code>on/off</code>, <code>1/0</code>, and a number must be a whole
+number where an integer is expected. A value that does not parse is logged as a
+warning and the setting falls back to its default.</p>
+<h2 id="config-files">Config files</h2>
+<p><code>CONFIG_FILES</code> lists the config files to read, comma-separated:</p>
+<div class="highlight"><pre><span></span><code><span class="nv">CONFIG_FILES</span><span class="o">=</span>/etc/elara/config.yaml,/etc/elara/secrets.yaml<span class="w"> </span>./elara
+</code></pre></div>
+<p>Files are merged in order (later files win) and every file must exist. The format
+follows the extension: <code>.yaml</code>, <code>.yml</code> or no extension is YAML, <code>.json</code> is JSON.
+Each entry is a file path; a directory is not accepted.</p>
+<h3 id="config-file-for-local-installs">Config file for local installs</h3>
 <p>When you run the <code>elara</code> binary directly (rather than the container image),
-it auto-loads <code>~/.elara/config.yaml</code> if that file exists — no <code>APP_CONFIG_FILE_PATH</code>
-needed. This is skipped entirely if you already set <code>APP_CONFIG_FILE_PATH</code> /
-<code>APP_CONFIG_FILE_PATHS</code> yourself, and it never applies inside the container
-image, which always configures itself through environment variables.</p>
+it auto-loads <code>~/.elara/config.yaml</code> if that file exists — no <code>CONFIG_FILES</code>
+needed. This is skipped entirely if you set <code>CONFIG_FILES</code> yourself, and it
+never applies inside the container image, which always configures itself
+through environment variables.</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># ~/.elara/config.yaml</span>
 <span class="nt">ui</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">auth</span><span class="p">:</span>
@@ -2079,8 +2124,8 @@ rather than silently falling back to no-auth.</p>
 <tr>
 <td><code>UI_SERVER_READTIMEOUT</code></td>
 <td><code>ui.server.readTimeout</code></td>
-<td><code>0</code> (no timeout)</td>
-<td>Max duration for reading a request. Accepts Go durations (<code>5s</code>, <code>250ms</code>).</td>
+<td><code>1s</code></td>
+<td>Max duration for reading a whole request, body included. Accepts Go durations (<code>5s</code>, <code>250ms</code>); <code>0</code> means the default, a negative value means no timeout.</td>
 </tr>
 <tr>
 <td><code>UI_SERVER_WRITETIMEOUT</code></td>
@@ -2147,7 +2192,7 @@ rather than silently falling back to no-auth.</p>
 <td><code>TRACING_OTLP_ENDPOINT</code></td>
 <td><code>tracing.otlp.endpoint</code></td>
 <td><em>(empty)</em></td>
-<td>OTLP collector endpoint (OTel Collector, Tempo, or Jaeger OTLP gateway). Required when tracing is enabled; validated at startup.</td>
+<td>OTLP/HTTP collector endpoint (OTel Collector, Tempo, or Jaeger OTLP gateway): a base URL such as <code>http://otel-collector:4318</code> (<code>https://</code> uses TLS), or a bare <code>host:port</code>, which means plain HTTP. <code>/v1/traces</code> is appended. Required when tracing is enabled; validated at startup.</td>
 </tr>
 <tr>
 <td><code>LOG_LEVEL</code></td>

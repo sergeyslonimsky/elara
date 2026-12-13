@@ -2044,7 +2044,7 @@ under a private context key (<code>pkg/bbolt/manager.go</code>, <code>txKey{}</c
 <code>GetQuerier(ctx)</code> — the active tx if one is in ctx, otherwise a short-lived
 auto-tx. Signatures never mention <code>tx</code>; code in and out of a transaction is
 identical. The reusable orchestration lives in <code>pkg/bbolt</code>, deliberately mirroring
-<code>sergeyslonimsky/core/sql</code> so a Postgres adapter can be dropped in with no usecase
+<code>eidon-go/core/contrib/sql</code> so a Postgres adapter can be dropped in with no usecase
 changes.</p>
 <p><strong>Nested <code>WithTx</code> flattens.</strong> The implementation checks for an existing writable
 tx in ctx and, if present, just calls the callback in the same tx rather than

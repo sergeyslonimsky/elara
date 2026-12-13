@@ -1863,7 +1863,8 @@ satisfy the embed directive from module source alone. Use a release
 archive or the container image. See <a href="../../reference/cli/">CLI Reference</a>.</p>
 </div>
 <p>With no config at all, it stores its bbolt state at <code>~/.elara/data/elara.db</code>
-and auto-loads <code>~/.elara/config.yaml</code> if you create one — see
+and auto-loads <code>~/.elara/config.yaml</code> if you create one (unless <code>CONFIG_FILES</code>
+names other files) — see
 <a href="../../deployment/configuration/#config-file-for-local-installs">Configuration</a>.</p>
 <h2 id="kubernetes-helm">Kubernetes (Helm)</h2>
 <div class="highlight"><pre><span></span><code>helm<span class="w"> </span>repo<span class="w"> </span>add<span class="w"> </span>elara<span class="w"> </span>https://sergeyslonimsky.github.io/elara
