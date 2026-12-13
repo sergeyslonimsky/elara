@@ -1340,6 +1340,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#logging-in-from-the-cli" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Logging in from the CLI
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Logging in from the CLI">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#elara-auth-login-server-url" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        elara auth login [--server URL]
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#elara-auth-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        elara auth status
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#elara-auth-logout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        elara auth logout
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#installing" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1807,6 +1857,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#logging-in-from-the-cli" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Logging in from the CLI
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Logging in from the CLI">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#elara-auth-login-server-url" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        elara auth login [--server URL]
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#elara-auth-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        elara auth status
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#elara-auth-logout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        elara auth logout
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#installing" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1838,9 +1938,10 @@
 
 
 <h1 id="cli-reference">CLI Reference</h1>
-<p>The <code>elara</code> binary ships three commands. There is no separate client binary —
-the same executable serves the UI, the ConnectRPC API, and the
-etcd-compatible gRPC API.</p>
+<p>The <code>elara</code> binary runs the server and is also its command-line client. There
+is no separate client binary — the same executable serves the UI, the
+ConnectRPC API, and the etcd-compatible gRPC API, and logs a terminal in to a
+server with <code>elara auth</code>.</p>
 <h2 id="elara"><code>elara</code></h2>
 <p>Runs the server. Equivalent to <code>elara serve</code>.</p>
 <p>Running bare is the supported default, not a shorthand: the container image's
@@ -1867,6 +1968,51 @@ the published container images always carry real values, so this is the fastest
 way to confirm which build a running instance came from.</p>
 <p>The same version is used as the default for <code>SERVICE_VERSION</code> in logs and
 metrics when you do not set it explicitly.</p>
+<h2 id="logging-in-from-the-cli">Logging in from the CLI</h2>
+<p><code>elara auth</code> logs the CLI in to an Elara server's ConnectRPC API. It needs a
+server with UI auth enabled (<code>basic-auth</code> or <code>oidc</code>).</p>
+<h3 id="elara-auth-login-server-url"><code>elara auth login [--server URL]</code></h3>
+<div class="highlight"><pre><span></span><code><span class="gp">$ </span>elara<span class="w"> </span>auth<span class="w"> </span>login<span class="w"> </span>--server<span class="w"> </span>https://elara.example.com
+<span class="go">Opening the browser to approve this login. If it does not open, visit:</span>
+
+<span class="go">  https://elara.example.com/auth/cli?challenge=…&amp;state=…&amp;redirect_uri=http%3A%2F%2F127.0.0.1%3A53124%2Fcallback</span>
+
+<span class="go">Waiting for the approval in the browser (Ctrl-C to cancel)...</span>
+<span class="go">Logged in to https://elara.example.com as alice@example.com. The session expires Mon, 11 Jan 2027 10:02:13 UTC.</span>
+</code></pre></div>
+<ol>
+<li>The CLI starts a listener on <code>127.0.0.1</code> on a random port and opens the
+   browser on the server's consent page. On a machine without a browser, open
+   the printed URL anywhere that can reach both the server and this machine's
+   loopback — normally that means the same machine.</li>
+<li>If the browser is not signed in to Elara, it goes through the normal login
+   first and comes back to the consent page.</li>
+<li><strong>Approve</strong> sends the browser back to the CLI's listener with a one-time
+   code; <strong>Deny</strong> sends it back with an error and the CLI exits.</li>
+<li>The CLI exchanges the code, with its PKCE verifier, for a CLI session and
+   stores it.</li>
+</ol>
+<p>The CLI waits up to 5 minutes for the browser. The server is taken from
+<code>--server</code>, then <code>$ELARA_SERVER</code>, then the current login, then
+<code>http://localhost:8080</code>.</p>
+<p>The session lasts 30 days (absolute, not extended by use) and shows up as a
+<strong>CLI</strong> session under Sessions in your profile, where you can revoke it like any
+other. CLI sessions are not personal access tokens: for <code>etcdctl</code> and scripts on
+the etcd port, issue a PAT — see
+<a href="../../auth/sessions-tokens/#cli-sessions-and-personal-access-tokens">Sessions &amp; Tokens</a>.</p>
+<p>The login is stored in <code>~/.elara/credentials</code> as JSON (<code>server</code>, <code>session_id</code>),
+mode <code>0600</code> in a <code>0700</code> directory, replaced atomically. The session id is a
+bearer credential: anyone who reads the file can act as you until the session
+expires or is revoked. The CLI warns when the file is readable by other users.</p>
+<h3 id="elara-auth-status"><code>elara auth status</code></h3>
+<p>Prints the server and the user the stored session belongs to. Exits non-zero
+when there is no login or the server rejects the session (expired, revoked, or
+the user deactivated).</p>
+<h3 id="elara-auth-logout"><code>elara auth logout</code></h3>
+<p>Revokes the session on the server and deletes <code>~/.elara/credentials</code>. The file is
+deleted even when the server cannot be reached; the command then reports the
+failure and exits non-zero, and the session stays valid on the server until it
+expires or is revoked from the profile.</p>
 <h2 id="installing">Installing</h2>
 <p>See <a href="../../getting-started/install/">Install</a> for the three supported routes:
 container image, release archive, and Helm.</p>

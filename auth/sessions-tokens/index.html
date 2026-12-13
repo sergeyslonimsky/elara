@@ -951,10 +951,43 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#cli-sessions-and-personal-access-tokens" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CLI sessions and personal access tokens
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#audit-log" class="md-nav__link">
     <span class="md-ellipsis">
       
         Audit log
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#retention" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Retention
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#managing-sessions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Managing sessions
       
     </span>
   </a>
@@ -1875,10 +1908,43 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#cli-sessions-and-personal-access-tokens" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CLI sessions and personal access tokens
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#audit-log" class="md-nav__link">
     <span class="md-ellipsis">
       
         Audit log
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#retention" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Retention
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#managing-sessions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Managing sessions
       
     </span>
   </a>
@@ -2060,9 +2126,61 @@ before the cookie).</p>
 <p>Web sliding-TTL refresh is throttled (~60s) and only extends when the delta
 exceeds ~5 minutes, so an active session keeps rolling forward its 8-hour window
 until it hits the 30-day hard cap from creation.</p>
+<h3 id="cli-sessions-and-personal-access-tokens">CLI sessions and personal access tokens</h3>
+<p>A human who works from a terminal holds two different credentials, for two
+different ports:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>CLI session</th>
+<th><a href="../personal-access-tokens/">Personal access token</a></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Used by</td>
+<td><code>elara</code> commands</td>
+<td><code>etcdctl</code>, scripts, etcd client libraries</td>
+</tr>
+<tr>
+<td>Port</td>
+<td>ConnectRPC (8080)</td>
+<td>etcd gRPC (2379) only</td>
+</tr>
+<tr>
+<td>Obtained with</td>
+<td><code>elara auth login</code> (browser approval)</td>
+<td>Profile → Personal access tokens</td>
+</tr>
+<tr>
+<td>Lifetime</td>
+<td>30 days, absolute</td>
+<td>Chosen at issue (default 1 month, max 1 year)</td>
+</tr>
+<tr>
+<td>Revoked through</td>
+<td>Sessions (profile, admin, <code>elara auth logout</code>)</td>
+<td>Personal access tokens</td>
+</tr>
+</tbody>
+</table>
+<p>The ConnectRPC API does not accept PATs, and the etcd port does not accept
+sessions, so the <code>elara</code> CLI authenticates with a CLI session. The two coexist
+and share nothing: revoking one leaves the other working, and each follows its
+own rules when the user is deactivated or loses a group. A CLI session is an
+ordinary session of client type <code>cli</code> — it appears in the profile's Sessions
+list next to the browser sessions and is revoked the same way.</p>
+<p><code>elara auth login</code> is a loopback login with PKCE (RFC 8252, RFC 7636): the CLI
+listens on <code>127.0.0.1</code>, the browser shows a consent page at <code>/auth/cli</code> where
+the signed-in user approves it, and the server hands the CLI a one-time code
+(60 seconds, kept in server memory only) that the CLI trades, together with
+its PKCE verifier, for the session. See
+<a href="../../reference/cli/#logging-in-from-the-cli">CLI reference</a>.</p>
 <h3 id="audit-log">Audit log</h3>
 <p>Every <strong>active</strong> state change appends a <code>SessionEvent</code> to the <code>session_events</code>
-bucket (append-only audit trail). Event types:</p>
+bucket (an append-only audit trail, bounded by <a href="#retention">retention</a>). Event
+types:</p>
 <ul>
 <li><code>created</code> — a session was minted (login)</li>
 <li><code>refreshed</code> — a sliding-TTL extension was applied (web only)</li>
@@ -2074,6 +2192,31 @@ bucket (append-only audit trail). Event types:</p>
 stops authenticating; the expiration moment is observable directly from the
 row's <code>ExpiresAt</code>. The audit log records observed actions, not time-driven
 transitions.</p>
+<h3 id="retention">Retention</h3>
+<p>Nothing is appended to the audit log except by the actions above, and nothing
+in it is edited, but neither sessions nor events are kept forever. A background
+worker deletes:</p>
+<ul>
+<li>sessions that expired or were revoked longer ago than
+  <code>auth.retention.sessions</code> (default 30 days), together with their entry in the
+  per-user index, so they drop out of every session list;</li>
+<li>session events, and PAT events, older than <code>auth.retention.events</code> (default
+  90 days), together with their index entries.</li>
+</ul>
+<p>The deletion itself is not logged — it is housekeeping, not an action on a
+session — so the statement above holds: an expiration never produces an event,
+and neither does the removal that follows it. Live sessions are never touched,
+whatever their age. Set either value to <code>0</code> to keep that part forever. See
+<a href="../../deployment/configuration/#session-and-auth-event-retention">Configuration</a>.</p>
+<h3 id="managing-sessions">Managing sessions</h3>
+<p>Users see their active sessions in the API (<code>SessionService.ListMySessions</code>)
+and can revoke any one of them, or all except the current one. Admins who may
+manage a user — user write permission over them plus holding every permission
+the user has, the same rule as deactivating them — can list that user's
+sessions and terminate one with a reason, recorded as <code>revoked_by_admin</code>. The
+audit log above is readable through <code>SessionService.ListSessionEvents</code>. The
+session id never appears in these responses; sessions are addressed by a
+non-secret handle. See <a href="../../reference/connectrpc-api/#sessionservice">ConnectRPC API</a>.</p>
 <h3 id="enforcement-on-every-request">Enforcement on every request</h3>
 <p>The auth interceptor, per request: extract session id (Bearer beats cookie) →
 <code>SessionService.Validate</code> (rejects not-found / revoked / expired) → load the user

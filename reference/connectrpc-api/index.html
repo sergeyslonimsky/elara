@@ -1495,6 +1495,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#sessionservice" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        SessionService
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#clientsservice" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2060,6 +2071,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#sessionservice" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        SessionService
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#clientsservice" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2253,6 +2275,11 @@ the routes do not exist at all and calls return HTTP 404, not <code>Unauthentica
 <td><code>ui.auth.enabled=true</code></td>
 </tr>
 <tr>
+<td><code>SessionService</code></td>
+<td>Session required</td>
+<td><code>ui.auth.enabled=true</code> with a real login type (not passthrough)</td>
+</tr>
+<tr>
 <td><code>TokenService</code></td>
 <td>Session required</td>
 <td><code>client.auth.enabled=true</code></td>
@@ -2307,6 +2334,10 @@ unauthenticated client calls to obtain a session.</p>
 <td><code>BasicLogin</code></td>
 <td>Password login with <code>email</code> + <code>password</code>; sets the session cookie and returns <code>password_change_required</code>.</td>
 </tr>
+<tr>
+<td><code>ExchangeCLIAuthCode</code></td>
+<td>The second half of <code>elara auth login</code>: trades a one-time <code>code</code> (from <code>ProfileService.CreateCLIAuthCode</code>), the PKCE <code>code_verifier</code> and the same <code>redirect_uri</code> for a CLI session. Returns <code>session_id</code>, <code>expires_at</code> and the user's <code>email</code>; sets no cookie. The code is spent by the first attempt, successful or not; a wrong, expired or reused code, a verifier that does not match the challenge or a different <code>redirect_uri</code> all return <code>Unauthenticated</code>; a user deactivated since approving gets <code>PermissionDenied</code>. <code>Unimplemented</code> when UI auth is off or <code>none</code>.</td>
+</tr>
 </tbody>
 </table>
 <p>There is no <code>Login</code>-side logout — logout lives on <code>ProfileService</code>, which is
@@ -2332,6 +2363,10 @@ authenticated by definition.</p>
 <tr>
 <td><code>Logout</code></td>
 <td>Revokes the current session and clears the cookie.</td>
+</tr>
+<tr>
+<td><code>CreateCLIAuthCode</code></td>
+<td>Approves an <code>elara auth login</code> for the caller (the consent page at <code>/auth/cli</code> calls it). Takes the CLI's S256 <code>code_challenge</code> and its loopback <code>redirect_uri</code> (<code>http://127.0.0.1:&lt;port&gt;/callback</code>, <code>http://[::1]:&lt;port&gt;/callback</code> or <code>http://localhost:&lt;port&gt;/callback</code>; anything else is <code>InvalidArgument</code>) and returns a one-time <code>code</code>, valid for 60 seconds and held only in server memory. No permission beyond being signed in: it grants nothing the caller does not already have. At most 5 pending codes per user and 256 in total (<code>ResourceExhausted</code>). <code>Unimplemented</code> when UI auth is off or <code>none</code>.</td>
 </tr>
 </tbody>
 </table>
@@ -2652,6 +2687,49 @@ session; a PAT itself is never accepted on this API.</p>
 </table>
 <p>A PAT is immutable after issue: there is no update RPC — revoke it and issue a
 new one.</p>
+<h2 id="sessionservice">SessionService</h2>
+<p>Login <a href="../../auth/sessions-tokens/#sessions">sessions</a> of the web UI and the
+<code>elara</code> CLI. Mounted only when <code>ui.auth.enabled=true</code> with a real login type
+(basic or OIDC; passthrough has no users). Every RPC requires a session.</p>
+<p>A session's id is its bearer credential (the cookie value, the CLI's Bearer
+token), so this API never returns it. A session is shown and addressed by its
+<code>handle</code>: 16 URL-safe characters derived from the id by SHA-256, stable for the
+session's lifetime and useless for authenticating. Audit events carry the
+same handle in <code>session_handle</code>.</p>
+<table>
+<thead>
+<tr>
+<th>RPC</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ListMySessions</code></td>
+<td>The caller's active sessions (not revoked, not expired), newest first. The session making the request has <code>current = true</code>.</td>
+</tr>
+<tr>
+<td><code>RevokeMySession</code></td>
+<td>Revokes one of the caller's sessions by <code>handle</code>, the current one included (which logs the caller out). Another user's handle answers <code>NotFound</code>. Recorded as <code>revoked_by_user</code>.</td>
+</tr>
+<tr>
+<td><code>RevokeMyOtherSessions</code></td>
+<td>Revokes every active session of the caller except the current one; returns <code>revoked_count</code>. Recorded as <code>revoked_by_user</code>.</td>
+</tr>
+<tr>
+<td><code>ListUserSessions</code></td>
+<td>All of a user's sessions, revoked and expired ones included, with <code>status</code>, newest first. Requires the rule for managing that user: user write permission over them plus holding every permission they have (<code>PermissionDenied</code> otherwise). Callers may always list their own.</td>
+</tr>
+<tr>
+<td><code>TerminateSession</code></td>
+<td>Terminates a user's session by <code>user_id</code> + <code>handle</code>, under the same rule as <code>ListUserSessions</code>. Recorded as <code>revoked_by_admin</code> with the optional <code>reason</code> (default <code>terminated by admin</code>).</td>
+</tr>
+<tr>
+<td><code>ListSessionEvents</code></td>
+<td>The session audit log, newest first, filtered by optional <code>user_id</code>, <code>type</code>, <code>from</code> (inclusive) and <code>to</code> (exclusive), paginated. With <code>user_id</code>: the same rule as <code>ListUserSessions</code> on that user. Without: user write permission on every user (global <code>user</code>/<code>write</code>).</td>
+</tr>
+</tbody>
+</table>
 <hr />
 <h2 id="clientsservice">ClientsService</h2>
 <p>Observability over the etcd-API clients currently connected to <code>:2379</code>.

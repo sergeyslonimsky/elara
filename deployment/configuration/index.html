@@ -1245,6 +1245,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Authentication">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#origin-check-on-state-changing-requests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Origin check on state-changing requests
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1263,6 +1280,17 @@
     <span class="md-ellipsis">
       
         History retention
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#session-and-auth-event-retention" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Session and auth event retention
       
     </span>
   </a>
@@ -1892,6 +1920,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Authentication">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#origin-check-on-state-changing-requests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Origin check on state-changing requests
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1910,6 +1955,17 @@
     <span class="md-ellipsis">
       
         History retention
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#session-and-auth-event-retention" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Session and auth event retention
       
     </span>
   </a>
@@ -2196,8 +2252,30 @@ alone; read that section first.</p>
 <td><code>false</code></td>
 <td>Marks the session cookie <code>Secure</code>. Set to <code>true</code> only when served over HTTPS — browsers drop <code>Secure</code> cookies on plain HTTP.</td>
 </tr>
+<tr>
+<td><code>HTTP_CORS_ALLOWED_ORIGINS</code></td>
+<td><code>http.cors.allowed_origins</code></td>
+<td><em>(empty)</em></td>
+<td>Comma-separated origins (<code>https://ui.example.com</code>), besides Elara's own, whose pages may make state-changing requests with a user's session cookie. Each must be an absolute <code>http://</code> or <code>https://</code> origin without a path; anything else fails at startup.</td>
+</tr>
 </tbody>
 </table>
+<h3 id="origin-check-on-state-changing-requests">Origin check on state-changing requests</h3>
+<p>Every request on the HTTP port that is not <code>GET</code>, <code>HEAD</code> or <code>OPTIONS</code> and
+carries the <code>elara_session</code> cookie must come from an allowed origin, or it is
+refused with <code>403</code>. Allowed are Elara's own origin — the request's host and
+scheme, taken from <code>X-Forwarded-Host</code> / <code>X-Forwarded-Proto</code> when the ingress
+sets them — and every entry of <code>http.cors.allowed_origins</code>.</p>
+<p>The browser's <code>Origin</code> header is compared; when it is absent, the origin of the
+<code>Referer</code> header is used instead. A request with neither header is allowed:
+browsers always send <code>Origin</code> on cross-origin <code>POST</code>s, so such a request comes
+from a non-browser client, which another site cannot drive. Requests without
+the session cookie, such as the <code>elara</code> CLI sending <code>Authorization: Bearer</code>,
+are not checked.</p>
+<p>The Vite dev server (<code>npm run dev</code> on port 3000) proxies to Elara with the
+browser's <code>Host</code> header kept, so its requests count as same-origin and need no
+allow-list entry. A proxy that rewrites <code>Host</code> must either forward the original
+in <code>X-Forwarded-Host</code> or list its public origin here.</p>
 <h2 id="client-etcd-api">Client / etcd API</h2>
 <table>
 <thead>
@@ -2272,6 +2350,52 @@ reads and watches below it fail with <code>ErrCompacted</code>.</p>
 <td><code>history.prune.batch</code></td>
 <td><code>1000</code></td>
 <td>Changes discarded per write transaction, so pruning a large backlog never holds the single database writer for long. Values <code>&lt;= 0</code> fall back to the default.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="session-and-auth-event-retention">Session and auth event retention</h2>
+<p>Sessions stay in the database after they expire or are revoked, so the session
+list can still show them, and every login, refresh, revocation and PAT use
+appends an event to an audit log. A background worker deletes what has aged
+out: sessions that ended — expired or were revoked — longer ago than
+<code>auth.retention.sessions</code>, and session and PAT events older than
+<code>auth.retention.events</code>. Deleting writes no event of its own. PATs themselves
+are not deleted. See <a href="../../auth/sessions-tokens/">Sessions &amp; tokens</a>.</p>
+<p>Durations use Go syntax (<code>720h</code>, not <code>30d</code>); a value that does not parse is
+ignored and the default applies.</p>
+<table>
+<thead>
+<tr>
+<th>Env Var</th>
+<th>Config Key</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AUTH_RETENTION_SESSIONS</code></td>
+<td><code>auth.retention.sessions</code></td>
+<td><code>720h</code> (30 days)</td>
+<td>How long a session is kept after it expired or was revoked. <code>0</code> keeps ended sessions forever; negative values are treated as <code>0</code>.</td>
+</tr>
+<tr>
+<td><code>AUTH_RETENTION_EVENTS</code></td>
+<td><code>auth.retention.events</code></td>
+<td><code>2160h</code> (90 days)</td>
+<td>How long session and PAT events are kept. <code>0</code> keeps them forever; negative values are treated as <code>0</code>.</td>
+</tr>
+<tr>
+<td><code>AUTH_RETENTION_INTERVAL</code></td>
+<td><code>auth.retention.interval</code></td>
+<td><code>1h</code></td>
+<td>How often the retention is applied. Values <code>&lt;= 0</code> fall back to the default.</td>
+</tr>
+<tr>
+<td><code>AUTH_RETENTION_BATCH</code></td>
+<td><code>auth.retention.batch</code></td>
+<td><code>1000</code></td>
+<td>Rows examined per write transaction, so purging a large backlog never holds the single database writer for long. Values <code>&lt;= 0</code> fall back to the default.</td>
 </tr>
 </tbody>
 </table>
