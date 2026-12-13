@@ -89,6 +89,7 @@ unauthenticated client calls to obtain a session.
 | `OIDCLogin` | Starts the OIDC flow; returns the IdP `redirect_url` to send the browser to. |
 | `OIDCCallback` | Exchanges the IdP `code` + `state` for a session; sets the `elara_session` cookie. |
 | `BasicLogin` | Password login with `email` + `password`; sets the session cookie and returns `password_change_required`. |
+| `ExchangeCLIAuthCode` | The second half of `elara auth login`: trades a one-time `code` (from `ProfileService.CreateCLIAuthCode`), the PKCE `code_verifier` and the same `redirect_uri` for a CLI session. Returns `session_id`, `expires_at` and the user's `email`; sets no cookie. The code is spent by the first attempt, successful or not; a wrong, expired or reused code, a verifier that does not match the challenge or a different `redirect_uri` all return `Unauthenticated`; a user deactivated since approving gets `PermissionDenied`. `Unimplemented` when UI auth is off or `none`. |
 
 There is no `Login`-side logout — logout lives on `ProfileService`, which is
 authenticated by definition.
@@ -102,6 +103,7 @@ The current session's own identity and credentials.
 | `Me` | Returns the caller's `email`, `name`, `picture`, `password_change_required`, and the full flattened list of permission assignments the UI uses for client-side gating. |
 | `ChangePassword` | Sets a new password. `current_password` is required for a voluntary change but may be omitted when `password_change_required` is set. Basic-auth only — returns `InvalidArgument` under OIDC/passthrough. |
 | `Logout` | Revokes the current session and clears the cookie. |
+| `CreateCLIAuthCode` | Approves an `elara auth login` for the caller (the consent page at `/auth/cli` calls it). Takes the CLI's S256 `code_challenge` and its loopback `redirect_uri` (`http://127.0.0.1:<port>/callback`, `http://[::1]:<port>/callback` or `http://localhost:<port>/callback`; anything else is `InvalidArgument`) and returns a one-time `code`, valid for 60 seconds and held only in server memory. No permission beyond being signed in: it grants nothing the caller does not already have. At most 5 pending codes per user and 256 in total (`ResourceExhausted`). `Unimplemented` when UI auth is off or `none`. |
 
 ## CapabilitiesService
 

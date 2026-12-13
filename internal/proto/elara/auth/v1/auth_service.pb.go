@@ -7,8 +7,10 @@
 package authv1
 
 import (
+	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -365,11 +367,134 @@ func (x *BasicLoginResponse) GetPasswordChangeRequired() bool {
 	return false
 }
 
+type ExchangeCLIAuthCodeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Code  string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	// RFC 7636 code_verifier.
+	CodeVerifier string `protobuf:"bytes,2,opt,name=code_verifier,json=codeVerifier,proto3" json:"code_verifier,omitempty"`
+	// Must equal the redirect_uri the code was issued for.
+	RedirectUri   string `protobuf:"bytes,3,opt,name=redirect_uri,json=redirectUri,proto3" json:"redirect_uri,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExchangeCLIAuthCodeRequest) Reset() {
+	*x = ExchangeCLIAuthCodeRequest{}
+	mi := &file_elara_auth_v1_auth_service_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExchangeCLIAuthCodeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExchangeCLIAuthCodeRequest) ProtoMessage() {}
+
+func (x *ExchangeCLIAuthCodeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_elara_auth_v1_auth_service_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExchangeCLIAuthCodeRequest.ProtoReflect.Descriptor instead.
+func (*ExchangeCLIAuthCodeRequest) Descriptor() ([]byte, []int) {
+	return file_elara_auth_v1_auth_service_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ExchangeCLIAuthCodeRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *ExchangeCLIAuthCodeRequest) GetCodeVerifier() string {
+	if x != nil {
+		return x.CodeVerifier
+	}
+	return ""
+}
+
+func (x *ExchangeCLIAuthCodeRequest) GetRedirectUri() string {
+	if x != nil {
+		return x.RedirectUri
+	}
+	return ""
+}
+
+type ExchangeCLIAuthCodeResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Sent by the CLI as "Authorization: Bearer <session_id>".
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	Email         string                 `protobuf:"bytes,3,opt,name=email,proto3" json:"email,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExchangeCLIAuthCodeResponse) Reset() {
+	*x = ExchangeCLIAuthCodeResponse{}
+	mi := &file_elara_auth_v1_auth_service_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExchangeCLIAuthCodeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExchangeCLIAuthCodeResponse) ProtoMessage() {}
+
+func (x *ExchangeCLIAuthCodeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_elara_auth_v1_auth_service_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExchangeCLIAuthCodeResponse.ProtoReflect.Descriptor instead.
+func (*ExchangeCLIAuthCodeResponse) Descriptor() ([]byte, []int) {
+	return file_elara_auth_v1_auth_service_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ExchangeCLIAuthCodeResponse) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ExchangeCLIAuthCodeResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *ExchangeCLIAuthCodeResponse) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
 var File_elara_auth_v1_auth_service_proto protoreflect.FileDescriptor
 
 const file_elara_auth_v1_auth_service_proto_rawDesc = "" +
 	"\n" +
-	" elara/auth/v1/auth_service.proto\x12\relara.auth.v1\x1a\x18elara/auth/v1/auth.proto\"\x14\n" +
+	" elara/auth/v1/auth_service.proto\x12\relara.auth.v1\x1a\x1bbuf/validate/validate.proto\x1a\x18elara/auth/v1/auth.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x14\n" +
 	"\x12GetAuthInfoRequest\"K\n" +
 	"\x13GetAuthInfoResponse\x124\n" +
 	"\tauth_type\x18\x01 \x01(\x0e2\x17.elara.auth.v1.AuthTypeR\bauthType\"\x12\n" +
@@ -384,13 +509,26 @@ const file_elara_auth_v1_auth_service_proto_rawDesc = "" +
 	"\x05email\x18\x01 \x01(\tR\x05email\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\"N\n" +
 	"\x12BasicLoginResponse\x128\n" +
-	"\x18password_change_required\x18\x01 \x01(\bR\x16passwordChangeRequired2\xdf\x02\n" +
+	"\x18password_change_required\x18\x01 \x01(\bR\x16passwordChangeRequired\"\xb2\x01\n" +
+	"\x1aExchangeCLIAuthCodeRequest\x12\x1e\n" +
+	"\x04code\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x04code\x12E\n" +
+	"\rcode_verifier\x18\x02 \x01(\tB \xbaH\x1dr\x1b2\x19^[A-Za-z0-9._~-]{43,128}$R\fcodeVerifier\x12-\n" +
+	"\fredirect_uri\x18\x03 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x10R\vredirectUri\"\x8d\x01\n" +
+	"\x1bExchangeCLIAuthCodeResponse\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x129\n" +
+	"\n" +
+	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x14\n" +
+	"\x05email\x18\x03 \x01(\tR\x05email2\xcd\x03\n" +
 	"\vAuthService\x12T\n" +
 	"\vGetAuthInfo\x12!.elara.auth.v1.GetAuthInfoRequest\x1a\".elara.auth.v1.GetAuthInfoResponse\x12N\n" +
 	"\tOIDCLogin\x12\x1f.elara.auth.v1.OIDCLoginRequest\x1a .elara.auth.v1.OIDCLoginResponse\x12W\n" +
 	"\fOIDCCallback\x12\".elara.auth.v1.OIDCCallbackRequest\x1a#.elara.auth.v1.OIDCCallbackResponse\x12Q\n" +
 	"\n" +
-	"BasicLogin\x12 .elara.auth.v1.BasicLoginRequest\x1a!.elara.auth.v1.BasicLoginResponseB\xc1\x01\n" +
+	"BasicLogin\x12 .elara.auth.v1.BasicLoginRequest\x1a!.elara.auth.v1.BasicLoginResponse\x12l\n" +
+	"\x13ExchangeCLIAuthCode\x12).elara.auth.v1.ExchangeCLIAuthCodeRequest\x1a*.elara.auth.v1.ExchangeCLIAuthCodeResponseB\xc1\x01\n" +
 	"\x11com.elara.auth.v1B\x10AuthServiceProtoP\x01ZDgithub.com/sergeyslonimsky/elara/internal/proto/elara/auth/v1;authv1\xa2\x02\x03EAX\xaa\x02\rElara.Auth.V1\xca\x02\rElara\\Auth\\V1\xe2\x02\x19Elara\\Auth\\V1\\GPBMetadata\xea\x02\x0fElara::Auth::V1b\x06proto3"
 
 var (
@@ -405,33 +543,39 @@ func file_elara_auth_v1_auth_service_proto_rawDescGZIP() []byte {
 	return file_elara_auth_v1_auth_service_proto_rawDescData
 }
 
-var file_elara_auth_v1_auth_service_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_elara_auth_v1_auth_service_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_elara_auth_v1_auth_service_proto_goTypes = []any{
-	(*GetAuthInfoRequest)(nil),   // 0: elara.auth.v1.GetAuthInfoRequest
-	(*GetAuthInfoResponse)(nil),  // 1: elara.auth.v1.GetAuthInfoResponse
-	(*OIDCLoginRequest)(nil),     // 2: elara.auth.v1.OIDCLoginRequest
-	(*OIDCLoginResponse)(nil),    // 3: elara.auth.v1.OIDCLoginResponse
-	(*OIDCCallbackRequest)(nil),  // 4: elara.auth.v1.OIDCCallbackRequest
-	(*OIDCCallbackResponse)(nil), // 5: elara.auth.v1.OIDCCallbackResponse
-	(*BasicLoginRequest)(nil),    // 6: elara.auth.v1.BasicLoginRequest
-	(*BasicLoginResponse)(nil),   // 7: elara.auth.v1.BasicLoginResponse
-	(AuthType)(0),                // 8: elara.auth.v1.AuthType
+	(*GetAuthInfoRequest)(nil),          // 0: elara.auth.v1.GetAuthInfoRequest
+	(*GetAuthInfoResponse)(nil),         // 1: elara.auth.v1.GetAuthInfoResponse
+	(*OIDCLoginRequest)(nil),            // 2: elara.auth.v1.OIDCLoginRequest
+	(*OIDCLoginResponse)(nil),           // 3: elara.auth.v1.OIDCLoginResponse
+	(*OIDCCallbackRequest)(nil),         // 4: elara.auth.v1.OIDCCallbackRequest
+	(*OIDCCallbackResponse)(nil),        // 5: elara.auth.v1.OIDCCallbackResponse
+	(*BasicLoginRequest)(nil),           // 6: elara.auth.v1.BasicLoginRequest
+	(*BasicLoginResponse)(nil),          // 7: elara.auth.v1.BasicLoginResponse
+	(*ExchangeCLIAuthCodeRequest)(nil),  // 8: elara.auth.v1.ExchangeCLIAuthCodeRequest
+	(*ExchangeCLIAuthCodeResponse)(nil), // 9: elara.auth.v1.ExchangeCLIAuthCodeResponse
+	(AuthType)(0),                       // 10: elara.auth.v1.AuthType
+	(*timestamppb.Timestamp)(nil),       // 11: google.protobuf.Timestamp
 }
 var file_elara_auth_v1_auth_service_proto_depIdxs = []int32{
-	8, // 0: elara.auth.v1.GetAuthInfoResponse.auth_type:type_name -> elara.auth.v1.AuthType
-	0, // 1: elara.auth.v1.AuthService.GetAuthInfo:input_type -> elara.auth.v1.GetAuthInfoRequest
-	2, // 2: elara.auth.v1.AuthService.OIDCLogin:input_type -> elara.auth.v1.OIDCLoginRequest
-	4, // 3: elara.auth.v1.AuthService.OIDCCallback:input_type -> elara.auth.v1.OIDCCallbackRequest
-	6, // 4: elara.auth.v1.AuthService.BasicLogin:input_type -> elara.auth.v1.BasicLoginRequest
-	1, // 5: elara.auth.v1.AuthService.GetAuthInfo:output_type -> elara.auth.v1.GetAuthInfoResponse
-	3, // 6: elara.auth.v1.AuthService.OIDCLogin:output_type -> elara.auth.v1.OIDCLoginResponse
-	5, // 7: elara.auth.v1.AuthService.OIDCCallback:output_type -> elara.auth.v1.OIDCCallbackResponse
-	7, // 8: elara.auth.v1.AuthService.BasicLogin:output_type -> elara.auth.v1.BasicLoginResponse
-	5, // [5:9] is the sub-list for method output_type
-	1, // [1:5] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	10, // 0: elara.auth.v1.GetAuthInfoResponse.auth_type:type_name -> elara.auth.v1.AuthType
+	11, // 1: elara.auth.v1.ExchangeCLIAuthCodeResponse.expires_at:type_name -> google.protobuf.Timestamp
+	0,  // 2: elara.auth.v1.AuthService.GetAuthInfo:input_type -> elara.auth.v1.GetAuthInfoRequest
+	2,  // 3: elara.auth.v1.AuthService.OIDCLogin:input_type -> elara.auth.v1.OIDCLoginRequest
+	4,  // 4: elara.auth.v1.AuthService.OIDCCallback:input_type -> elara.auth.v1.OIDCCallbackRequest
+	6,  // 5: elara.auth.v1.AuthService.BasicLogin:input_type -> elara.auth.v1.BasicLoginRequest
+	8,  // 6: elara.auth.v1.AuthService.ExchangeCLIAuthCode:input_type -> elara.auth.v1.ExchangeCLIAuthCodeRequest
+	1,  // 7: elara.auth.v1.AuthService.GetAuthInfo:output_type -> elara.auth.v1.GetAuthInfoResponse
+	3,  // 8: elara.auth.v1.AuthService.OIDCLogin:output_type -> elara.auth.v1.OIDCLoginResponse
+	5,  // 9: elara.auth.v1.AuthService.OIDCCallback:output_type -> elara.auth.v1.OIDCCallbackResponse
+	7,  // 10: elara.auth.v1.AuthService.BasicLogin:output_type -> elara.auth.v1.BasicLoginResponse
+	9,  // 11: elara.auth.v1.AuthService.ExchangeCLIAuthCode:output_type -> elara.auth.v1.ExchangeCLIAuthCodeResponse
+	7,  // [7:12] is the sub-list for method output_type
+	2,  // [2:7] is the sub-list for method input_type
+	2,  // [2:2] is the sub-list for extension type_name
+	2,  // [2:2] is the sub-list for extension extendee
+	0,  // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_elara_auth_v1_auth_service_proto_init() }
@@ -446,7 +590,7 @@ func file_elara_auth_v1_auth_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_elara_auth_v1_auth_service_proto_rawDesc), len(file_elara_auth_v1_auth_service_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -23,3 +23,12 @@ export const oIDCCallback = AuthService.method.oIDCCallback;
  * @generated from rpc elara.auth.v1.AuthService.BasicLogin
  */
 export const basicLogin = AuthService.method.basicLogin;
+
+/**
+ * Trades a one-time code issued by ProfileService.CreateCLIAuthCode for a
+ * CLI session. Public: the code and the PKCE verifier are the credentials.
+ * The code is consumed by the first attempt, successful or not.
+ *
+ * @generated from rpc elara.auth.v1.AuthService.ExchangeCLIAuthCode
+ */
+export const exchangeCLIAuthCode = AuthService.method.exchangeCLIAuthCode;

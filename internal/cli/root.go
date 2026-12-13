@@ -6,10 +6,15 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
 )
+
+// ErrReported marks an error the command has already shown to the user;
+// main exits non-zero without logging it again.
+var ErrReported = errors.New("reported")
 
 // VersionInfo carries build-time metadata injected via ldflags (see
 // cmd/service/main.go) plus the toolchain/platform info available at
@@ -55,6 +60,7 @@ func newRootCmd(serve func() error, info VersionInfo) *cobra.Command {
 
 	root.AddCommand(newServeCmd(serve))
 	root.AddCommand(newVersionCmd(info))
+	root.AddCommand(newAuthCmd(defaultAuthEnv()))
 
 	return root
 }

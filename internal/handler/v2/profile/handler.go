@@ -13,6 +13,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/handler/v2/permission"
 	sessions_handler "github.com/sergeyslonimsky/elara/internal/handler/v2/sessions"
 	profilev1 "github.com/sergeyslonimsky/elara/internal/proto/elara/profile/v1"
+	"github.com/sergeyslonimsky/elara/internal/usecase/clilogin"
 	profileuc "github.com/sergeyslonimsky/elara/internal/usecase/profile"
 )
 
@@ -24,13 +25,29 @@ type (
 		ChangePassword(ctx context.Context, params profileuc.ChangePasswordParams) (*domain.Session, error)
 		Logout(ctx context.Context, sessionID, revokedBy string) error
 	}
+
+	cliLogin interface {
+		Authorize(ctx context.Context, in clilogin.AuthorizeInput) (string, error)
+	}
 )
 
 // Handler implements profilev1connect.ProfileServiceHandler.
 type Handler struct {
 	uc           usecase
+	cli          cliLogin
 	authType     domain.AuthType
 	secureCookie bool
+}
+
+// Option configures optional parts of the Handler.
+type Option func(*Handler)
+
+// WithCLILogin enables CreateCLIAuthCode. Without it the RPC reports the
+// feature as unavailable.
+func WithCLILogin(cli cliLogin) Option {
+	return func(h *Handler) {
+		h.cli = cli
+	}
 }
 
 // New returns a new Handler wired with profile use cases.
@@ -38,12 +55,19 @@ func New(
 	uc usecase,
 	authType domain.AuthType,
 	secureCookie bool,
+	opts ...Option,
 ) *Handler {
-	return &Handler{
+	h := &Handler{
 		uc:           uc,
 		authType:     authType,
 		secureCookie: secureCookie,
 	}
+
+	for _, opt := range opts {
+		opt(h)
+	}
+
+	return h
 }
 
 func (h *Handler) Me(
@@ -129,4 +153,35 @@ func (h *Handler) Logout(
 	sessions_handler.ClearSessionCookie(resp.Header(), h.secureCookie)
 
 	return resp, nil
+}
+
+// CreateCLIAuthCode approves a CLI login for the caller. It needs no
+// authz.Require* call: it grants nothing beyond the caller's own identity,
+// the same identity a fresh login would. It must, however, have one.
+func (h *Handler) CreateCLIAuthCode(
+	ctx context.Context,
+	req *connect.Request[profilev1.CreateCLIAuthCodeRequest],
+) (*connect.Response[profilev1.CreateCLIAuthCodeResponse], error) {
+	if h.cli == nil {
+		return nil, connect.NewError(
+			connect.CodeUnimplemented,
+			fmt.Errorf("cli login is not available: %w", domain.ErrFeatureNotAvailable),
+		)
+	}
+
+	user, ok := authctx.UserFromContext(ctx)
+	if !ok || user == nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, domain.ErrUnauthorized)
+	}
+
+	code, err := h.cli.Authorize(ctx, clilogin.AuthorizeInput{
+		UserID:      user.ID,
+		Challenge:   req.Msg.GetCodeChallenge(),
+		RedirectURI: req.Msg.GetRedirectUri(),
+	})
+	if err != nil {
+		return nil, v2.ToConnectError(err)
+	}
+
+	return connect.NewResponse(&profilev1.CreateCLIAuthCodeResponse{Code: code}), nil
 }

@@ -4,15 +4,18 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import { file_buf_validate_validate } from "../../../buf/validate/validate_pb";
 import type { AuthType } from "./auth_pb";
 import { file_elara_auth_v1_auth } from "./auth_pb";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file elara/auth/v1/auth_service.proto.
  */
 export const file_elara_auth_v1_auth_service: GenFile = /*@__PURE__*/
-  fileDesc("CiBlbGFyYS9hdXRoL3YxL2F1dGhfc2VydmljZS5wcm90bxINZWxhcmEuYXV0aC52MSIUChJHZXRBdXRoSW5mb1JlcXVlc3QiQQoTR2V0QXV0aEluZm9SZXNwb25zZRIqCglhdXRoX3R5cGUYASABKA4yFy5lbGFyYS5hdXRoLnYxLkF1dGhUeXBlIhIKEE9JRENMb2dpblJlcXVlc3QiKQoRT0lEQ0xvZ2luUmVzcG9uc2USFAoMcmVkaXJlY3RfdXJsGAEgASgJIjIKE09JRENDYWxsYmFja1JlcXVlc3QSDAoEY29kZRgBIAEoCRINCgVzdGF0ZRgCIAEoCSIWChRPSURDQ2FsbGJhY2tSZXNwb25zZSI0ChFCYXNpY0xvZ2luUmVxdWVzdBINCgVlbWFpbBgBIAEoCRIQCghwYXNzd29yZBgCIAEoCSI2ChJCYXNpY0xvZ2luUmVzcG9uc2USIAoYcGFzc3dvcmRfY2hhbmdlX3JlcXVpcmVkGAEgASgIMt8CCgtBdXRoU2VydmljZRJUCgtHZXRBdXRoSW5mbxIhLmVsYXJhLmF1dGgudjEuR2V0QXV0aEluZm9SZXF1ZXN0GiIuZWxhcmEuYXV0aC52MS5HZXRBdXRoSW5mb1Jlc3BvbnNlEk4KCU9JRENMb2dpbhIfLmVsYXJhLmF1dGgudjEuT0lEQ0xvZ2luUmVxdWVzdBogLmVsYXJhLmF1dGgudjEuT0lEQ0xvZ2luUmVzcG9uc2USVwoMT0lEQ0NhbGxiYWNrEiIuZWxhcmEuYXV0aC52MS5PSURDQ2FsbGJhY2tSZXF1ZXN0GiMuZWxhcmEuYXV0aC52MS5PSURDQ2FsbGJhY2tSZXNwb25zZRJRCgpCYXNpY0xvZ2luEiAuZWxhcmEuYXV0aC52MS5CYXNpY0xvZ2luUmVxdWVzdBohLmVsYXJhLmF1dGgudjEuQmFzaWNMb2dpblJlc3BvbnNlQsEBChFjb20uZWxhcmEuYXV0aC52MUIQQXV0aFNlcnZpY2VQcm90b1ABWkRnaXRodWIuY29tL3NlcmdleXNsb25pbXNreS9lbGFyYS9pbnRlcm5hbC9wcm90by9lbGFyYS9hdXRoL3YxO2F1dGh2MaICA0VBWKoCDUVsYXJhLkF1dGguVjHKAg1FbGFyYVxBdXRoXFYx4gIZRWxhcmFcQXV0aFxWMVxHUEJNZXRhZGF0YeoCD0VsYXJhOjpBdXRoOjpWMWIGcHJvdG8z", [file_elara_auth_v1_auth]);
+  fileDesc("CiBlbGFyYS9hdXRoL3YxL2F1dGhfc2VydmljZS5wcm90bxINZWxhcmEuYXV0aC52MSIUChJHZXRBdXRoSW5mb1JlcXVlc3QiQQoTR2V0QXV0aEluZm9SZXNwb25zZRIqCglhdXRoX3R5cGUYASABKA4yFy5lbGFyYS5hdXRoLnYxLkF1dGhUeXBlIhIKEE9JRENMb2dpblJlcXVlc3QiKQoRT0lEQ0xvZ2luUmVzcG9uc2USFAoMcmVkaXJlY3RfdXJsGAEgASgJIjIKE09JRENDYWxsYmFja1JlcXVlc3QSDAoEY29kZRgBIAEoCRINCgVzdGF0ZRgCIAEoCSIWChRPSURDQ2FsbGJhY2tSZXNwb25zZSI0ChFCYXNpY0xvZ2luUmVxdWVzdBINCgVlbWFpbBgBIAEoCRIQCghwYXNzd29yZBgCIAEoCSI2ChJCYXNpY0xvZ2luUmVzcG9uc2USIAoYcGFzc3dvcmRfY2hhbmdlX3JlcXVpcmVkGAEgASgIIpEBChpFeGNoYW5nZUNMSUF1dGhDb2RlUmVxdWVzdBIYCgRjb2RlGAEgASgJQgq6SAdyBRABGIABEjcKDWNvZGVfdmVyaWZpZXIYAiABKAlCILpIHXIbMhleW0EtWmEtejAtOS5ffi1dezQzLDEyOH0kEiAKDHJlZGlyZWN0X3VyaRgDIAEoCUIKukgHcgUQARiAECJwChtFeGNoYW5nZUNMSUF1dGhDb2RlUmVzcG9uc2USEgoKc2Vzc2lvbl9pZBgBIAEoCRIuCgpleHBpcmVzX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVlbWFpbBgDIAEoCTLNAwoLQXV0aFNlcnZpY2USVAoLR2V0QXV0aEluZm8SIS5lbGFyYS5hdXRoLnYxLkdldEF1dGhJbmZvUmVxdWVzdBoiLmVsYXJhLmF1dGgudjEuR2V0QXV0aEluZm9SZXNwb25zZRJOCglPSURDTG9naW4SHy5lbGFyYS5hdXRoLnYxLk9JRENMb2dpblJlcXVlc3QaIC5lbGFyYS5hdXRoLnYxLk9JRENMb2dpblJlc3BvbnNlElcKDE9JRENDYWxsYmFjaxIiLmVsYXJhLmF1dGgudjEuT0lEQ0NhbGxiYWNrUmVxdWVzdBojLmVsYXJhLmF1dGgudjEuT0lEQ0NhbGxiYWNrUmVzcG9uc2USUQoKQmFzaWNMb2dpbhIgLmVsYXJhLmF1dGgudjEuQmFzaWNMb2dpblJlcXVlc3QaIS5lbGFyYS5hdXRoLnYxLkJhc2ljTG9naW5SZXNwb25zZRJsChNFeGNoYW5nZUNMSUF1dGhDb2RlEikuZWxhcmEuYXV0aC52MS5FeGNoYW5nZUNMSUF1dGhDb2RlUmVxdWVzdBoqLmVsYXJhLmF1dGgudjEuRXhjaGFuZ2VDTElBdXRoQ29kZVJlc3BvbnNlQsEBChFjb20uZWxhcmEuYXV0aC52MUIQQXV0aFNlcnZpY2VQcm90b1ABWkRnaXRodWIuY29tL3NlcmdleXNsb25pbXNreS9lbGFyYS9pbnRlcm5hbC9wcm90by9lbGFyYS9hdXRoL3YxO2F1dGh2MaICA0VBWKoCDUVsYXJhLkF1dGguVjHKAg1FbGFyYVxBdXRoXFYx4gIZRWxhcmFcQXV0aFxWMVxHUEJNZXRhZGF0YeoCD0VsYXJhOjpBdXRoOjpWMWIGcHJvdG8z", [file_buf_validate_validate, file_elara_auth_v1_auth, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message elara.auth.v1.GetAuthInfoRequest
@@ -149,6 +152,66 @@ export const BasicLoginResponseSchema: GenMessage<BasicLoginResponse> = /*@__PUR
   messageDesc(file_elara_auth_v1_auth_service, 7);
 
 /**
+ * @generated from message elara.auth.v1.ExchangeCLIAuthCodeRequest
+ */
+export type ExchangeCLIAuthCodeRequest = Message<"elara.auth.v1.ExchangeCLIAuthCodeRequest"> & {
+  /**
+   * @generated from field: string code = 1;
+   */
+  code: string;
+
+  /**
+   * RFC 7636 code_verifier.
+   *
+   * @generated from field: string code_verifier = 2;
+   */
+  codeVerifier: string;
+
+  /**
+   * Must equal the redirect_uri the code was issued for.
+   *
+   * @generated from field: string redirect_uri = 3;
+   */
+  redirectUri: string;
+};
+
+/**
+ * Describes the message elara.auth.v1.ExchangeCLIAuthCodeRequest.
+ * Use `create(ExchangeCLIAuthCodeRequestSchema)` to create a new message.
+ */
+export const ExchangeCLIAuthCodeRequestSchema: GenMessage<ExchangeCLIAuthCodeRequest> = /*@__PURE__*/
+  messageDesc(file_elara_auth_v1_auth_service, 8);
+
+/**
+ * @generated from message elara.auth.v1.ExchangeCLIAuthCodeResponse
+ */
+export type ExchangeCLIAuthCodeResponse = Message<"elara.auth.v1.ExchangeCLIAuthCodeResponse"> & {
+  /**
+   * Sent by the CLI as "Authorization: Bearer <session_id>".
+   *
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp expires_at = 2;
+   */
+  expiresAt?: Timestamp;
+
+  /**
+   * @generated from field: string email = 3;
+   */
+  email: string;
+};
+
+/**
+ * Describes the message elara.auth.v1.ExchangeCLIAuthCodeResponse.
+ * Use `create(ExchangeCLIAuthCodeResponseSchema)` to create a new message.
+ */
+export const ExchangeCLIAuthCodeResponseSchema: GenMessage<ExchangeCLIAuthCodeResponse> = /*@__PURE__*/
+  messageDesc(file_elara_auth_v1_auth_service, 9);
+
+/**
  * @generated from service elara.auth.v1.AuthService
  */
 export const AuthService: GenService<{
@@ -183,6 +246,18 @@ export const AuthService: GenService<{
     methodKind: "unary";
     input: typeof BasicLoginRequestSchema;
     output: typeof BasicLoginResponseSchema;
+  },
+  /**
+   * Trades a one-time code issued by ProfileService.CreateCLIAuthCode for a
+   * CLI session. Public: the code and the PKCE verifier are the credentials.
+   * The code is consumed by the first attempt, successful or not.
+   *
+   * @generated from rpc elara.auth.v1.AuthService.ExchangeCLIAuthCode
+   */
+  exchangeCLIAuthCode: {
+    methodKind: "unary";
+    input: typeof ExchangeCLIAuthCodeRequestSchema;
+    output: typeof ExchangeCLIAuthCodeResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_elara_auth_v1_auth_service, 0);

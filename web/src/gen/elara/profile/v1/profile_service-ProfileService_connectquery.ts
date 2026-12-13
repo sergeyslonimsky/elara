@@ -21,3 +21,12 @@ export const changePassword = ProfileService.method.changePassword;
  * @generated from rpc elara.profile.v1.ProfileService.Logout
  */
 export const logout = ProfileService.method.logout;
+
+/**
+ * Approves an `elara auth login` on this machine: mints a one-time code,
+ * valid for 60 s, that the CLI exchanges through
+ * AuthService.ExchangeCLIAuthCode for a CLI session of the calling user.
+ *
+ * @generated from rpc elara.profile.v1.ProfileService.CreateCLIAuthCode
+ */
+export const createCLIAuthCode = ProfileService.method.createCLIAuthCode;

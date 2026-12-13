@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package elara.profile.v1;
 
+import "buf/validate/validate.proto";
 import "elara/common/v1/permission.proto";
 
 service ProfileService {
@@ -10,6 +11,10 @@ service ProfileService {
   // current_password is required unless password_change_required is true in the session
   rpc ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse);
   rpc Logout(LogoutRequest) returns (LogoutResponse);
+  // Approves an `elara auth login` on this machine: mints a one-time code,
+  // valid for 60 s, that the CLI exchanges through
+  // AuthService.ExchangeCLIAuthCode for a CLI session of the calling user.
+  rpc CreateCLIAuthCode(CreateCLIAuthCodeRequest) returns (CreateCLIAuthCodeResponse);
 }
 
 message MeRequest {}
@@ -32,3 +37,18 @@ message ChangePasswordResponse {}
 message LogoutRequest {}
 
 message LogoutResponse {}
+
+message CreateCLIAuthCodeRequest {
+  // RFC 7636 S256 code_challenge: base64url(SHA-256(code_verifier)), unpadded.
+  string code_challenge = 1 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_-]{43}$"];
+  // The CLI's loopback listener: http://127.0.0.1:<port>/callback,
+  // http://[::1]:<port>/callback or http://localhost:<port>/callback.
+  string redirect_uri = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 2048
+  }];
+}
+
+message CreateCLIAuthCodeResponse {
+  string code = 1;
+}

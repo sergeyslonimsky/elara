@@ -40,6 +40,33 @@ Web sliding-TTL refresh is throttled (~60s) and only extends when the delta
 exceeds ~5 minutes, so an active session keeps rolling forward its 8-hour window
 until it hits the 30-day hard cap from creation.
 
+### CLI sessions and personal access tokens
+
+A human who works from a terminal holds two different credentials, for two
+different ports:
+
+| | CLI session | [Personal access token](personal-access-tokens.md) |
+|---|---|---|
+| Used by | `elara` commands | `etcdctl`, scripts, etcd client libraries |
+| Port | ConnectRPC (8080) | etcd gRPC (2379) only |
+| Obtained with | `elara auth login` (browser approval) | Profile → Personal access tokens |
+| Lifetime | 30 days, absolute | Chosen at issue (default 1 month, max 1 year) |
+| Revoked through | Sessions (profile, admin, `elara auth logout`) | Personal access tokens |
+
+The ConnectRPC API does not accept PATs, and the etcd port does not accept
+sessions, so the `elara` CLI authenticates with a CLI session. The two coexist
+and share nothing: revoking one leaves the other working, and each follows its
+own rules when the user is deactivated or loses a group. A CLI session is an
+ordinary session of client type `cli` — it appears in the profile's Sessions
+list next to the browser sessions and is revoked the same way.
+
+`elara auth login` is a loopback login with PKCE (RFC 8252, RFC 7636): the CLI
+listens on `127.0.0.1`, the browser shows a consent page at `/auth/cli` where
+the signed-in user approves it, and the server hands the CLI a one-time code
+(60 seconds, kept in server memory only) that the CLI trades, together with
+its PKCE verifier, for the session. See
+[CLI reference](../reference/cli.md#logging-in-from-the-cli).
+
 ### Audit log
 
 Every **active** state change appends a `SessionEvent` to the `session_events`

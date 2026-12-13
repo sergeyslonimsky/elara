@@ -7,6 +7,7 @@
 package profilev1
 
 import (
+	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	v1 "github.com/sergeyslonimsky/elara/internal/proto/elara/common/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -294,11 +295,110 @@ func (*LogoutResponse) Descriptor() ([]byte, []int) {
 	return file_elara_profile_v1_profile_service_proto_rawDescGZIP(), []int{5}
 }
 
+type CreateCLIAuthCodeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// RFC 7636 S256 code_challenge: base64url(SHA-256(code_verifier)), unpadded.
+	CodeChallenge string `protobuf:"bytes,1,opt,name=code_challenge,json=codeChallenge,proto3" json:"code_challenge,omitempty"`
+	// The CLI's loopback listener: http://127.0.0.1:<port>/callback,
+	// http://[::1]:<port>/callback or http://localhost:<port>/callback.
+	RedirectUri   string `protobuf:"bytes,2,opt,name=redirect_uri,json=redirectUri,proto3" json:"redirect_uri,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateCLIAuthCodeRequest) Reset() {
+	*x = CreateCLIAuthCodeRequest{}
+	mi := &file_elara_profile_v1_profile_service_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateCLIAuthCodeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateCLIAuthCodeRequest) ProtoMessage() {}
+
+func (x *CreateCLIAuthCodeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_elara_profile_v1_profile_service_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateCLIAuthCodeRequest.ProtoReflect.Descriptor instead.
+func (*CreateCLIAuthCodeRequest) Descriptor() ([]byte, []int) {
+	return file_elara_profile_v1_profile_service_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *CreateCLIAuthCodeRequest) GetCodeChallenge() string {
+	if x != nil {
+		return x.CodeChallenge
+	}
+	return ""
+}
+
+func (x *CreateCLIAuthCodeRequest) GetRedirectUri() string {
+	if x != nil {
+		return x.RedirectUri
+	}
+	return ""
+}
+
+type CreateCLIAuthCodeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateCLIAuthCodeResponse) Reset() {
+	*x = CreateCLIAuthCodeResponse{}
+	mi := &file_elara_profile_v1_profile_service_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateCLIAuthCodeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateCLIAuthCodeResponse) ProtoMessage() {}
+
+func (x *CreateCLIAuthCodeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_elara_profile_v1_profile_service_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateCLIAuthCodeResponse.ProtoReflect.Descriptor instead.
+func (*CreateCLIAuthCodeResponse) Descriptor() ([]byte, []int) {
+	return file_elara_profile_v1_profile_service_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *CreateCLIAuthCodeResponse) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
 var File_elara_profile_v1_profile_service_proto protoreflect.FileDescriptor
 
 const file_elara_profile_v1_profile_service_proto_rawDesc = "" +
 	"\n" +
-	"&elara/profile/v1/profile_service.proto\x12\x10elara.profile.v1\x1a elara/common/v1/permission.proto\"\v\n" +
+	"&elara/profile/v1/profile_service.proto\x12\x10elara.profile.v1\x1a\x1bbuf/validate/validate.proto\x1a elara/common/v1/permission.proto\"\v\n" +
 	"\tMeRequest\"\xd3\x01\n" +
 	"\n" +
 	"MeResponse\x12\x14\n" +
@@ -313,11 +413,18 @@ const file_elara_profile_v1_profile_service_proto_rawDesc = "" +
 	"\x11_current_password\"\x18\n" +
 	"\x16ChangePasswordResponse\"\x0f\n" +
 	"\rLogoutRequest\"\x10\n" +
-	"\x0eLogoutResponse2\x83\x02\n" +
+	"\x0eLogoutResponse\"\x8c\x01\n" +
+	"\x18CreateCLIAuthCodeRequest\x12A\n" +
+	"\x0ecode_challenge\x18\x01 \x01(\tB\x1a\xbaH\x17r\x152\x13^[A-Za-z0-9_-]{43}$R\rcodeChallenge\x12-\n" +
+	"\fredirect_uri\x18\x02 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x10R\vredirectUri\"/\n" +
+	"\x19CreateCLIAuthCodeResponse\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code2\xf1\x02\n" +
 	"\x0eProfileService\x12?\n" +
 	"\x02Me\x12\x1b.elara.profile.v1.MeRequest\x1a\x1c.elara.profile.v1.MeResponse\x12c\n" +
 	"\x0eChangePassword\x12'.elara.profile.v1.ChangePasswordRequest\x1a(.elara.profile.v1.ChangePasswordResponse\x12K\n" +
-	"\x06Logout\x12\x1f.elara.profile.v1.LogoutRequest\x1a .elara.profile.v1.LogoutResponseB\xd9\x01\n" +
+	"\x06Logout\x12\x1f.elara.profile.v1.LogoutRequest\x1a .elara.profile.v1.LogoutResponse\x12l\n" +
+	"\x11CreateCLIAuthCode\x12*.elara.profile.v1.CreateCLIAuthCodeRequest\x1a+.elara.profile.v1.CreateCLIAuthCodeResponseB\xd9\x01\n" +
 	"\x14com.elara.profile.v1B\x13ProfileServiceProtoP\x01ZJgithub.com/sergeyslonimsky/elara/internal/proto/elara/profile/v1;profilev1\xa2\x02\x03EPX\xaa\x02\x10Elara.Profile.V1\xca\x02\x10Elara\\Profile\\V1\xe2\x02\x1cElara\\Profile\\V1\\GPBMetadata\xea\x02\x12Elara::Profile::V1b\x06proto3"
 
 var (
@@ -332,26 +439,30 @@ func file_elara_profile_v1_profile_service_proto_rawDescGZIP() []byte {
 	return file_elara_profile_v1_profile_service_proto_rawDescData
 }
 
-var file_elara_profile_v1_profile_service_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_elara_profile_v1_profile_service_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_elara_profile_v1_profile_service_proto_goTypes = []any{
-	(*MeRequest)(nil),               // 0: elara.profile.v1.MeRequest
-	(*MeResponse)(nil),              // 1: elara.profile.v1.MeResponse
-	(*ChangePasswordRequest)(nil),   // 2: elara.profile.v1.ChangePasswordRequest
-	(*ChangePasswordResponse)(nil),  // 3: elara.profile.v1.ChangePasswordResponse
-	(*LogoutRequest)(nil),           // 4: elara.profile.v1.LogoutRequest
-	(*LogoutResponse)(nil),          // 5: elara.profile.v1.LogoutResponse
-	(*v1.PermissionAssignment)(nil), // 6: elara.common.v1.PermissionAssignment
+	(*MeRequest)(nil),                 // 0: elara.profile.v1.MeRequest
+	(*MeResponse)(nil),                // 1: elara.profile.v1.MeResponse
+	(*ChangePasswordRequest)(nil),     // 2: elara.profile.v1.ChangePasswordRequest
+	(*ChangePasswordResponse)(nil),    // 3: elara.profile.v1.ChangePasswordResponse
+	(*LogoutRequest)(nil),             // 4: elara.profile.v1.LogoutRequest
+	(*LogoutResponse)(nil),            // 5: elara.profile.v1.LogoutResponse
+	(*CreateCLIAuthCodeRequest)(nil),  // 6: elara.profile.v1.CreateCLIAuthCodeRequest
+	(*CreateCLIAuthCodeResponse)(nil), // 7: elara.profile.v1.CreateCLIAuthCodeResponse
+	(*v1.PermissionAssignment)(nil),   // 8: elara.common.v1.PermissionAssignment
 }
 var file_elara_profile_v1_profile_service_proto_depIdxs = []int32{
-	6, // 0: elara.profile.v1.MeResponse.permissions:type_name -> elara.common.v1.PermissionAssignment
+	8, // 0: elara.profile.v1.MeResponse.permissions:type_name -> elara.common.v1.PermissionAssignment
 	0, // 1: elara.profile.v1.ProfileService.Me:input_type -> elara.profile.v1.MeRequest
 	2, // 2: elara.profile.v1.ProfileService.ChangePassword:input_type -> elara.profile.v1.ChangePasswordRequest
 	4, // 3: elara.profile.v1.ProfileService.Logout:input_type -> elara.profile.v1.LogoutRequest
-	1, // 4: elara.profile.v1.ProfileService.Me:output_type -> elara.profile.v1.MeResponse
-	3, // 5: elara.profile.v1.ProfileService.ChangePassword:output_type -> elara.profile.v1.ChangePasswordResponse
-	5, // 6: elara.profile.v1.ProfileService.Logout:output_type -> elara.profile.v1.LogoutResponse
-	4, // [4:7] is the sub-list for method output_type
-	1, // [1:4] is the sub-list for method input_type
+	6, // 4: elara.profile.v1.ProfileService.CreateCLIAuthCode:input_type -> elara.profile.v1.CreateCLIAuthCodeRequest
+	1, // 5: elara.profile.v1.ProfileService.Me:output_type -> elara.profile.v1.MeResponse
+	3, // 6: elara.profile.v1.ProfileService.ChangePassword:output_type -> elara.profile.v1.ChangePasswordResponse
+	5, // 7: elara.profile.v1.ProfileService.Logout:output_type -> elara.profile.v1.LogoutResponse
+	7, // 8: elara.profile.v1.ProfileService.CreateCLIAuthCode:output_type -> elara.profile.v1.CreateCLIAuthCodeResponse
+	5, // [5:9] is the sub-list for method output_type
+	1, // [1:5] is the sub-list for method input_type
 	1, // [1:1] is the sub-list for extension type_name
 	1, // [1:1] is the sub-list for extension extendee
 	0, // [0:1] is the sub-list for field type_name
@@ -369,7 +480,7 @@ func file_elara_profile_v1_profile_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_elara_profile_v1_profile_service_proto_rawDesc), len(file_elara_profile_v1_profile_service_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

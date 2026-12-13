@@ -42,6 +42,9 @@ const (
 	AuthServiceOIDCCallbackProcedure = "/elara.auth.v1.AuthService/OIDCCallback"
 	// AuthServiceBasicLoginProcedure is the fully-qualified name of the AuthService's BasicLogin RPC.
 	AuthServiceBasicLoginProcedure = "/elara.auth.v1.AuthService/BasicLogin"
+	// AuthServiceExchangeCLIAuthCodeProcedure is the fully-qualified name of the AuthService's
+	// ExchangeCLIAuthCode RPC.
+	AuthServiceExchangeCLIAuthCodeProcedure = "/elara.auth.v1.AuthService/ExchangeCLIAuthCode"
 )
 
 // AuthServiceClient is a client for the elara.auth.v1.AuthService service.
@@ -50,6 +53,10 @@ type AuthServiceClient interface {
 	OIDCLogin(context.Context, *connect.Request[v1.OIDCLoginRequest]) (*connect.Response[v1.OIDCLoginResponse], error)
 	OIDCCallback(context.Context, *connect.Request[v1.OIDCCallbackRequest]) (*connect.Response[v1.OIDCCallbackResponse], error)
 	BasicLogin(context.Context, *connect.Request[v1.BasicLoginRequest]) (*connect.Response[v1.BasicLoginResponse], error)
+	// Trades a one-time code issued by ProfileService.CreateCLIAuthCode for a
+	// CLI session. Public: the code and the PKCE verifier are the credentials.
+	// The code is consumed by the first attempt, successful or not.
+	ExchangeCLIAuthCode(context.Context, *connect.Request[v1.ExchangeCLIAuthCodeRequest]) (*connect.Response[v1.ExchangeCLIAuthCodeResponse], error)
 }
 
 // NewAuthServiceClient constructs a client for the elara.auth.v1.AuthService service. By default,
@@ -87,15 +94,22 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(authServiceMethods.ByName("BasicLogin")),
 			connect.WithClientOptions(opts...),
 		),
+		exchangeCLIAuthCode: connect.NewClient[v1.ExchangeCLIAuthCodeRequest, v1.ExchangeCLIAuthCodeResponse](
+			httpClient,
+			baseURL+AuthServiceExchangeCLIAuthCodeProcedure,
+			connect.WithSchema(authServiceMethods.ByName("ExchangeCLIAuthCode")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // authServiceClient implements AuthServiceClient.
 type authServiceClient struct {
-	getAuthInfo  *connect.Client[v1.GetAuthInfoRequest, v1.GetAuthInfoResponse]
-	oIDCLogin    *connect.Client[v1.OIDCLoginRequest, v1.OIDCLoginResponse]
-	oIDCCallback *connect.Client[v1.OIDCCallbackRequest, v1.OIDCCallbackResponse]
-	basicLogin   *connect.Client[v1.BasicLoginRequest, v1.BasicLoginResponse]
+	getAuthInfo         *connect.Client[v1.GetAuthInfoRequest, v1.GetAuthInfoResponse]
+	oIDCLogin           *connect.Client[v1.OIDCLoginRequest, v1.OIDCLoginResponse]
+	oIDCCallback        *connect.Client[v1.OIDCCallbackRequest, v1.OIDCCallbackResponse]
+	basicLogin          *connect.Client[v1.BasicLoginRequest, v1.BasicLoginResponse]
+	exchangeCLIAuthCode *connect.Client[v1.ExchangeCLIAuthCodeRequest, v1.ExchangeCLIAuthCodeResponse]
 }
 
 // GetAuthInfo calls elara.auth.v1.AuthService.GetAuthInfo.
@@ -118,12 +132,21 @@ func (c *authServiceClient) BasicLogin(ctx context.Context, req *connect.Request
 	return c.basicLogin.CallUnary(ctx, req)
 }
 
+// ExchangeCLIAuthCode calls elara.auth.v1.AuthService.ExchangeCLIAuthCode.
+func (c *authServiceClient) ExchangeCLIAuthCode(ctx context.Context, req *connect.Request[v1.ExchangeCLIAuthCodeRequest]) (*connect.Response[v1.ExchangeCLIAuthCodeResponse], error) {
+	return c.exchangeCLIAuthCode.CallUnary(ctx, req)
+}
+
 // AuthServiceHandler is an implementation of the elara.auth.v1.AuthService service.
 type AuthServiceHandler interface {
 	GetAuthInfo(context.Context, *connect.Request[v1.GetAuthInfoRequest]) (*connect.Response[v1.GetAuthInfoResponse], error)
 	OIDCLogin(context.Context, *connect.Request[v1.OIDCLoginRequest]) (*connect.Response[v1.OIDCLoginResponse], error)
 	OIDCCallback(context.Context, *connect.Request[v1.OIDCCallbackRequest]) (*connect.Response[v1.OIDCCallbackResponse], error)
 	BasicLogin(context.Context, *connect.Request[v1.BasicLoginRequest]) (*connect.Response[v1.BasicLoginResponse], error)
+	// Trades a one-time code issued by ProfileService.CreateCLIAuthCode for a
+	// CLI session. Public: the code and the PKCE verifier are the credentials.
+	// The code is consumed by the first attempt, successful or not.
+	ExchangeCLIAuthCode(context.Context, *connect.Request[v1.ExchangeCLIAuthCodeRequest]) (*connect.Response[v1.ExchangeCLIAuthCodeResponse], error)
 }
 
 // NewAuthServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -157,6 +180,12 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(authServiceMethods.ByName("BasicLogin")),
 		connect.WithHandlerOptions(opts...),
 	)
+	authServiceExchangeCLIAuthCodeHandler := connect.NewUnaryHandler(
+		AuthServiceExchangeCLIAuthCodeProcedure,
+		svc.ExchangeCLIAuthCode,
+		connect.WithSchema(authServiceMethods.ByName("ExchangeCLIAuthCode")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/elara.auth.v1.AuthService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AuthServiceGetAuthInfoProcedure:
@@ -167,6 +196,8 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 			authServiceOIDCCallbackHandler.ServeHTTP(w, r)
 		case AuthServiceBasicLoginProcedure:
 			authServiceBasicLoginHandler.ServeHTTP(w, r)
+		case AuthServiceExchangeCLIAuthCodeProcedure:
+			authServiceExchangeCLIAuthCodeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -190,4 +221,8 @@ func (UnimplementedAuthServiceHandler) OIDCCallback(context.Context, *connect.Re
 
 func (UnimplementedAuthServiceHandler) BasicLogin(context.Context, *connect.Request[v1.BasicLoginRequest]) (*connect.Response[v1.BasicLoginResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("elara.auth.v1.AuthService.BasicLogin is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) ExchangeCLIAuthCode(context.Context, *connect.Request[v1.ExchangeCLIAuthCodeRequest]) (*connect.Response[v1.ExchangeCLIAuthCodeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("elara.auth.v1.AuthService.ExchangeCLIAuthCode is not implemented"))
 }

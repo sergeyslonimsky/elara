@@ -14,6 +14,7 @@ import (
 	reflect "reflect"
 
 	domain "github.com/sergeyslonimsky/elara/internal/domain"
+	clilogin "github.com/sergeyslonimsky/elara/internal/usecase/clilogin"
 	profile "github.com/sergeyslonimsky/elara/internal/usecase/profile"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -84,4 +85,43 @@ func (m *Mockusecase) Me(ctx context.Context) (*profile.MeResult, error) {
 func (mr *MockusecaseMockRecorder) Me(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Me", reflect.TypeOf((*Mockusecase)(nil).Me), ctx)
+}
+
+// MockcliLogin is a mock of cliLogin interface.
+type MockcliLogin struct {
+	ctrl     *gomock.Controller
+	recorder *MockcliLoginMockRecorder
+	isgomock struct{}
+}
+
+// MockcliLoginMockRecorder is the mock recorder for MockcliLogin.
+type MockcliLoginMockRecorder struct {
+	mock *MockcliLogin
+}
+
+// NewMockcliLogin creates a new mock instance.
+func NewMockcliLogin(ctrl *gomock.Controller) *MockcliLogin {
+	mock := &MockcliLogin{ctrl: ctrl}
+	mock.recorder = &MockcliLoginMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockcliLogin) EXPECT() *MockcliLoginMockRecorder {
+	return m.recorder
+}
+
+// Authorize mocks base method.
+func (m *MockcliLogin) Authorize(ctx context.Context, in clilogin.AuthorizeInput) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Authorize", ctx, in)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Authorize indicates an expected call of Authorize.
+func (mr *MockcliLoginMockRecorder) Authorize(ctx, in any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Authorize", reflect.TypeOf((*MockcliLogin)(nil).Authorize), ctx, in)
 }

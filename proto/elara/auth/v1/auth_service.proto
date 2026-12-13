@@ -2,13 +2,19 @@ syntax = "proto3";
 
 package elara.auth.v1;
 
+import "buf/validate/validate.proto";
 import "elara/auth/v1/auth.proto";
+import "google/protobuf/timestamp.proto";
 
 service AuthService {
   rpc GetAuthInfo(GetAuthInfoRequest) returns (GetAuthInfoResponse);
   rpc OIDCLogin(OIDCLoginRequest) returns (OIDCLoginResponse);
   rpc OIDCCallback(OIDCCallbackRequest) returns (OIDCCallbackResponse);
   rpc BasicLogin(BasicLoginRequest) returns (BasicLoginResponse);
+  // Trades a one-time code issued by ProfileService.CreateCLIAuthCode for a
+  // CLI session. Public: the code and the PKCE verifier are the credentials.
+  // The code is consumed by the first attempt, successful or not.
+  rpc ExchangeCLIAuthCode(ExchangeCLIAuthCodeRequest) returns (ExchangeCLIAuthCodeResponse);
 }
 
 message GetAuthInfoRequest {}
@@ -37,4 +43,25 @@ message BasicLoginRequest {
 
 message BasicLoginResponse {
   bool password_change_required = 1;
+}
+
+message ExchangeCLIAuthCodeRequest {
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  // RFC 7636 code_verifier.
+  string code_verifier = 2 [(buf.validate.field).string.pattern = "^[A-Za-z0-9._~-]{43,128}$"];
+  // Must equal the redirect_uri the code was issued for.
+  string redirect_uri = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 2048
+  }];
+}
+
+message ExchangeCLIAuthCodeResponse {
+  // Sent by the CLI as "Authorization: Bearer <session_id>".
+  string session_id = 1;
+  google.protobuf.Timestamp expires_at = 2;
+  string email = 3;
 }

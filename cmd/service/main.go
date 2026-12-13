@@ -63,7 +63,12 @@ func main() {
 		Arch:      runtime.GOARCH,
 	}
 
-	if err := cli.Execute(run, info); err != nil && !errors.Is(err, context.Canceled) {
+	err := cli.Execute(run, info)
+	if errors.Is(err, cli.ErrReported) {
+		os.Exit(1)
+	}
+
+	if err != nil && !errors.Is(err, context.Canceled) {
 		slog.Error("service exited with error", slog.Any("err", err))
 		os.Exit(1)
 	}
