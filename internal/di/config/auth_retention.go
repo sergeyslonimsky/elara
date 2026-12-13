@@ -3,7 +3,7 @@ package config
 import (
 	"time"
 
-	"github.com/sergeyslonimsky/core/di"
+	coreconfig "github.com/eidon-go/core/config"
 )
 
 const (
@@ -39,22 +39,22 @@ type AuthRetention struct {
 // newAuthRetentionConfig reads the retention. The two windows are not
 // durOrDefault: zero is meaningful there (keep forever), so only an absent key
 // takes the default.
-func newAuthRetentionConfig(cfg *di.Config) AuthRetention {
+func newAuthRetentionConfig(cfg *coreconfig.Config) AuthRetention {
 	return AuthRetention{
 		Sessions: max(
-			di.GetOrDefault(cfg, "auth.retention.sessions", defaultAuthRetentionSessions),
+			coreconfig.GetOrDefault(cfg, "auth.retention.sessions", defaultAuthRetentionSessions),
 			0,
 		),
 		Events: max(
-			di.GetOrDefault(cfg, "auth.retention.events", defaultAuthRetentionEvents),
+			coreconfig.GetOrDefault(cfg, "auth.retention.events", defaultAuthRetentionEvents),
 			0,
 		),
 		Interval: durOrDefault(
-			di.Get[time.Duration](cfg, "auth.retention.interval"),
+			coreconfig.Get[time.Duration](cfg, "auth.retention.interval"),
 			defaultAuthRetentionInterval,
 		),
 		Batch: intOrDefault(
-			di.Get[int](cfg, "auth.retention.batch"),
+			coreconfig.Get[int](cfg, "auth.retention.batch"),
 			defaultAuthRetentionBatch,
 		),
 	}

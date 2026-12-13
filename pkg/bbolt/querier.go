@@ -7,7 +7,7 @@ import (
 )
 
 // Querier is the minimal interface implemented by both transaction-backed and
-// auto-tx Querier types. It is the bbolt analogue of core/sql.Querier:
+// auto-tx Querier types. It is the bbolt analogue of contrib/sql.Querier:
 // generic executors (Get, List, Put, Delete in executor.go) accept a Querier
 // so they work uniformly inside or outside a transaction.
 //
@@ -44,7 +44,7 @@ func (q txQuerier) Bucket(name string) Bucket {
 
 // autoQuerier is the Querier returned when ctx carries no transaction. Each
 // Bucket operation opens its own short-lived bbolt transaction. This mirrors
-// how *sql.DB acts as a Querier in core/sql — operations work, but they are
+// how *sql.DB acts as a Querier in contrib/sql — operations work, but they are
 // NOT atomic across calls.
 type autoQuerier struct {
 	db *bolt.DB

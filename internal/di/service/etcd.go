@@ -1,7 +1,7 @@
 package service
 
 import (
-	coregrpc "github.com/sergeyslonimsky/core/grpc"
+	coregrpc "github.com/eidon-go/core/contrib/grpc"
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"google.golang.org/grpc"
 
@@ -124,8 +124,8 @@ func EtcdAuthOptions(services *Services, auth EtcdAuth) []coregrpc.Option {
 		ai := etcdinterceptor.NewAuthDisabledInterceptor()
 
 		return []coregrpc.Option{
-			coregrpc.WithUnaryInterceptor(ai.Unary()),
-			coregrpc.WithStreamInterceptor(ai.Stream()),
+			coregrpc.WithUnaryInterceptors(ai.Unary()),
+			coregrpc.WithStreamInterceptors(ai.Stream()),
 		}
 	}
 
@@ -139,19 +139,17 @@ func EtcdAuthOptions(services *Services, auth EtcdAuth) []coregrpc.Option {
 	ti := etcdinterceptor.NewTokenInterceptor(services.Token, opts...)
 
 	return []coregrpc.Option{
-		coregrpc.WithUnaryInterceptor(ti.Unary()),
-		coregrpc.WithStreamInterceptor(ti.Stream()),
+		coregrpc.WithUnaryInterceptors(ti.Unary()),
+		coregrpc.WithStreamInterceptors(ti.Stream()),
 	}
 }
 
 // EtcdRoutes registers all etcd v3 gRPC services on the given gRPC server.
-func EtcdRoutes(server *coregrpc.Server, handlers *EtcdHandlers) {
-	server.Mount(func(gs *grpc.Server) {
-		etcdserverpb.RegisterAuthServer(gs, handlers.Auth)
-		etcdserverpb.RegisterKVServer(gs, handlers.KV)
-		etcdserverpb.RegisterWatchServer(gs, handlers.Watch)
-		etcdserverpb.RegisterMaintenanceServer(gs, handlers.Maintenance)
-		etcdserverpb.RegisterClusterServer(gs, handlers.Cluster)
-		etcdserverpb.RegisterLeaseServer(gs, handlers.Lease)
-	})
+func EtcdRoutes(server grpc.ServiceRegistrar, handlers *EtcdHandlers) {
+	etcdserverpb.RegisterAuthServer(server, handlers.Auth)
+	etcdserverpb.RegisterKVServer(server, handlers.KV)
+	etcdserverpb.RegisterWatchServer(server, handlers.Watch)
+	etcdserverpb.RegisterMaintenanceServer(server, handlers.Maintenance)
+	etcdserverpb.RegisterClusterServer(server, handlers.Cluster)
+	etcdserverpb.RegisterLeaseServer(server, handlers.Lease)
 }

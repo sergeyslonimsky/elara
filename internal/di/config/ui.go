@@ -1,12 +1,13 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"time"
 
-	"github.com/sergeyslonimsky/core/di"
-	"github.com/sergeyslonimsky/core/http2"
+	coreconfig "github.com/eidon-go/core/config"
+	"github.com/eidon-go/core/contrib/http2"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
@@ -97,7 +98,7 @@ func (c UIAuthConfig) Validate() error {
 	return nil
 }
 
-func newUIConfig(cfg *di.Config) (UI, error) {
+func newUIConfig(cfg *coreconfig.Config) (UI, error) {
 	authType, err := getAuthType(cfg)
 	if err != nil {
 		return UI{}, err
@@ -105,34 +106,38 @@ func newUIConfig(cfg *di.Config) (UI, error) {
 
 	ui := UI{
 		Server: http2.Config{
-			Port:        di.GetOrDefault(cfg, "ui.server.port", defaultHTTPPort),
-			ReadTimeout: di.Get[time.Duration](cfg, "ui.server.readTimeout"),
+			Addr: ":" + coreconfig.GetOrDefault(cfg, "ui.server.port", defaultHTTPPort),
+			// Only zero takes the default: a negative value means no timeout.
+			ReadTimeout: cmp.Or(
+				coreconfig.Get[time.Duration](cfg, "ui.server.readTimeout"),
+				defaultFrontendReadTimeout,
+			),
 			// Streaming-friendly default — see defaultFrontendWriteTimeout.
 			WriteTimeout: durOrDefault(
-				di.Get[time.Duration](cfg, "ui.server.writeTimeout"),
+				coreconfig.Get[time.Duration](cfg, "ui.server.writeTimeout"),
 				defaultFrontendWriteTimeout,
 			),
 		},
 		Auth: UIAuthConfig{
-			Enabled: di.Get[bool](cfg, "ui.auth.enabled"),
+			Enabled: coreconfig.Get[bool](cfg, "ui.auth.enabled"),
 			Type:    authType,
 			BasicAuth: BasicAuthConfig{
-				Username: di.Get[string](cfg, "ui.auth.basicAuth.username"),
-				Password: di.Get[string](cfg, "ui.auth.basicAuth.password"),
+				Username: coreconfig.Get[string](cfg, "ui.auth.basicAuth.username"),
+				Password: coreconfig.Get[string](cfg, "ui.auth.basicAuth.password"),
 			},
 			OIDC: OIDCConfig{
-				IssuerURL:    di.Get[string](cfg, "ui.auth.oidc.issuerUrl"),
-				ClientID:     di.Get[string](cfg, "ui.auth.oidc.clientId"),
-				ClientSecret: di.Get[string](cfg, "ui.auth.oidc.clientSecret"),
-				RedirectURL:  di.Get[string](cfg, "ui.auth.oidc.redirectUrl"),
+				IssuerURL:    coreconfig.Get[string](cfg, "ui.auth.oidc.issuerUrl"),
+				ClientID:     coreconfig.Get[string](cfg, "ui.auth.oidc.clientId"),
+				ClientSecret: coreconfig.Get[string](cfg, "ui.auth.oidc.clientSecret"),
+				RedirectURL:  coreconfig.Get[string](cfg, "ui.auth.oidc.redirectUrl"),
 				Scopes: stringsOrDefault(
-					di.Get[[]string](cfg, "ui.auth.oidc.scopes"),
+					coreconfig.Get[[]string](cfg, "ui.auth.oidc.scopes"),
 					[]string{"openid", "email", "profile"},
 				),
-				AdminEmail: di.Get[string](cfg, "ui.auth.oidc.adminEmail"),
+				AdminEmail: coreconfig.Get[string](cfg, "ui.auth.oidc.adminEmail"),
 			},
 			Session: SessionConfig{
-				SecureCookie: di.Get[bool](cfg, "ui.auth.session.secureCookie"),
+				SecureCookie: coreconfig.Get[bool](cfg, "ui.auth.session.secureCookie"),
 			},
 		},
 	}
@@ -144,12 +149,12 @@ func newUIConfig(cfg *di.Config) (UI, error) {
 	return ui, nil
 }
 
-func getAuthType(cfg *di.Config) (domain.AuthType, error) {
-	return resolveAuthType(di.Get[bool](cfg, "ui.auth.enabled"), di.Get[string](cfg, "ui.auth.type"))
+func getAuthType(cfg *coreconfig.Config) (domain.AuthType, error) {
+	return resolveAuthType(coreconfig.Get[bool](cfg, "ui.auth.enabled"), coreconfig.Get[string](cfg, "ui.auth.type"))
 }
 
 // resolveAuthType is getAuthType's pure logic, split out so it's testable
-// without a *di.Config. When enabled is false, auth is off entirely and the
+// without a *coreconfig.Config. When enabled is false, auth is off entirely and the
 // raw type string is irrelevant. When enabled is true, an empty raw value
 // and "none" both legitimately mean AuthTypeNone (see
 // ErrUIAuthTypeUnrecognized's doc comment on why empty must not error); any

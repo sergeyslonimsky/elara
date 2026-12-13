@@ -1,6 +1,6 @@
 // Package bbolt is a transaction-orchestration layer over go.etcd.io/bbolt.
 //
-// It mirrors the API of github.com/sergeyslonimsky/core/sql so repositories
+// It mirrors the API of github.com/eidon-go/core/contrib/sql so repositories
 // written against this package can be re-pointed at a SQL backend (or vice
 // versa) with no signature changes — they always call manager.GetQuerier(ctx)
 // and operate against the returned Querier.

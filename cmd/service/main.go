@@ -5,17 +5,24 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
-	coreapp "github.com/sergeyslonimsky/core/app"
-	coregrpc "github.com/sergeyslonimsky/core/grpc"
-	corehttp "github.com/sergeyslonimsky/core/http2"
+	coreapp "github.com/eidon-go/core/app"
+	coregrpc "github.com/eidon-go/core/contrib/grpc"
+	grpcmiddleware "github.com/eidon-go/core/contrib/grpc/middleware"
+	corehttp "github.com/eidon-go/core/contrib/http2"
+	httpmiddleware "github.com/eidon-go/core/contrib/http2/middleware"
+	coreotel "github.com/eidon-go/core/contrib/otel"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
+	"google.golang.org/grpc"
 
 	"github.com/sergeyslonimsky/elara/internal/cli"
 	"github.com/sergeyslonimsky/elara/internal/di"
@@ -28,7 +35,12 @@ import (
 	"github.com/sergeyslonimsky/elara/web"
 )
 
-const shutdownTimeout = 30 * time.Second
+const (
+	shutdownTimeout = 30 * time.Second
+
+	// metricsPath is where the frontend port serves Prometheus metrics.
+	metricsPath = "/metrics"
+)
 
 // version, commit, and date are stamped at build time via ldflags (see
 // .goreleaser.yaml and the Dockerfile) — e.g.
@@ -41,17 +53,6 @@ var (
 	//nolint:gochecknoglobals // ldflags injection target, see comment above
 	date = "unknown"
 )
-
-// Env vars core/di's config loader checks to decide whether to read a
-// config file at all (see vendor/.../core/di/config.go loadFromFile) — it
-// only loads a file when one of these is explicitly set, it never searches
-// standard locations on its own.
-const (
-	envConfigFilePaths = "APP_CONFIG_FILE_PATHS"
-	envConfigFilePath  = "APP_CONFIG_FILE_PATH"
-)
-
-const localConfigFileName = "config.yaml"
 
 func main() {
 	info := cli.VersionInfo{
@@ -75,16 +76,12 @@ func main() {
 }
 
 func run() error {
-	// Signal-aware ctx for the loader: if dynamic-etcd watching is ever
-	// enabled, di.NewConfig starts a goroutine that exits on ctx.Done.
-	// app.Run manages its own signal handling for runners; the loader ctx
-	// is separate so the watcher goroutine doesn't outlive the process.
+	// Signal-aware ctx shared by the background workers below and app.Run: a
+	// shutdown signal stops the workers and starts the app's graceful stop.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	useLocalConfigFileIfPresent()
-
-	container, err := di.LoadContainer(ctx)
+	container, err := di.LoadContainer(ctx, config.LocalFileOptions(os.LookupEnv, config.ElaraHomeDir())...)
 	if err != nil {
 		return fmt.Errorf("load container: %w", err)
 	}
@@ -92,8 +89,6 @@ func run() error {
 	cfg, svc := container.Config, container.Services
 	cfg = withDefaultServiceVersion(cfg)
 	setupLogger(cfg)
-
-	a := coreapp.New(coreapp.WithShutdownTimeout(shutdownTimeout))
 
 	// Observability wiring. Both metrics (Prometheus pull) and tracing
 	// (OTLP push) are opt-in — operators deploying elara into a cluster
@@ -104,7 +99,7 @@ func run() error {
 		return fmt.Errorf("setup metrics: %w", err)
 	}
 
-	otelProvider, err := setupTracing(ctx, cfg)
+	otelProvider, err := setupTracing(cfg)
 	if err != nil {
 		return fmt.Errorf("setup tracing: %w", err)
 	}
@@ -127,6 +122,14 @@ func run() error {
 		return fmt.Errorf("reload casbin policy after bootstrap: %w", err)
 	}
 
+	startWorkers(ctx, svc)
+
+	return serve(ctx, cfg, svc, promMetrics, otelProvider)
+}
+
+// startWorkers starts the background workers. They live until ctx is
+// cancelled by a shutdown signal.
+func startWorkers(ctx context.Context, svc *service.Managers) {
 	// Background worker: fan-out webhook delivery. Lives for the lifetime of
 	// ctx — app.App's signal handler cancels ctx on shutdown, the dispatcher
 	// drains and exits.
@@ -162,42 +165,44 @@ func run() error {
 	go func() {
 		_ = svc.Services.AuthRetentionPurger.Run(ctx)
 	}()
+}
 
-	// Registration order is LIFO for shutdown:
-	//   otelProvider      ← shuts down LAST (telemetry exporters close last)
-	//   promMetrics       ← just before otel (flushes metrics before close)
-	//   svc.Adapters      ← domain resources
-	//   etcdServer        ← middle
-	//   frontendServer    ← shuts down FIRST (stops accepting traffic)
-	a.AddResource(otelProvider)
+// serve runs the servers and every resource under app.App until ctx is
+// cancelled or a component fails, then shuts them down.
+func serve(
+	ctx context.Context,
+	cfg config.Config,
+	svc *service.Managers,
+	promMetrics *service.PrometheusMetrics,
+	otelProvider *coreotel.Provider,
+) error {
+	a := coreapp.New(coreapp.WithShutdownTimeout(shutdownTimeout))
+
+	frontendServer, err := newFrontendServer(a, cfg, svc, promMetrics)
+	if err != nil {
+		return err
+	}
+
+	etcdServer, err := newEtcdServer(a, cfg, svc)
+	if err != nil {
+		return err
+	}
+
+	// Components are added in dependency order and shut down in reverse:
+	// both servers stop first (concurrently, draining in-flight requests),
+	// then the domain resources, then promMetrics, and otelProvider last so
+	// the spans recorded while stopping are still exported.
+	a.Add(otelProvider)
 
 	if promMetrics != nil {
-		a.AddResource(promMetrics)
+		a.Add(promMetrics)
 	}
 
-	a.AddResource(svc.Adapters)
+	a.Add(svc.Adapters)
+	a.Add(etcdServer)
+	a.Add(frontendServer)
 
-	frontendServer := corehttp.NewServer(cfg.UI.Server, frontendServerOptions(a, cfg, promMetrics)...)
-	service.V2Routes(frontendServer, svc.V2Handlers, svc.Sessions, svc.Adapters.AuthUsers, cfg)
-
-	// Mount UI static file handler (serves frontend, fallback to index.html).
-	if distFS := web.DistFS(); distFS != nil {
-		frontendServer.Mount("/", ui.NewHandler(distFS))
-	}
-
-	// etcd-compatible gRPC API. Stats handler bridges connection & per-RPC
-	// events into the connected-clients monitor. WithHealthService exposes
-	// grpc.health.v1.Health so Envoy / k8s gRPC probes can reach us on the
-	// same port as the etcd API — the response is driven by a.Healthcheck,
-	// same as the HTTP /readyz above.
-	statsHandler := grpctransport.NewStatsHandler(svc.Adapters.ClientRegistry)
-	etcdServer := coregrpc.NewServer(cfg.Client.EtcdServer, etcdServerOptions(a, cfg, svc, statsHandler)...)
-	service.EtcdRoutes(etcdServer, svc.EtcdHandlers)
-
-	// frontendServer registered LAST → drains FIRST on SIGTERM.
-	a.AddRunner(etcdServer, frontendServer)
-
-	if err := a.Run(); err != nil {
+	if err := a.Run(ctx); err != nil {
 		return fmt.Errorf("app run: %w", err)
 	}
 
@@ -333,87 +338,98 @@ func seedDemo(ctx context.Context, svc *service.Managers, cfg config.Config) err
 	return nil
 }
 
-// frontendServerOptions builds the http2.Option list, adding otel + metrics
-// handlers only when the corresponding feature is enabled.
-func frontendServerOptions(
-	a *coreapp.App,
-	cfg config.Config,
-	promMetrics *service.PrometheusMetrics,
-) []corehttp.Option {
-	opts := []corehttp.Option{
-		corehttp.WithRecovery(),
-		corehttp.WithHealthcheckFrom(a),
-		// h2c: inside a cluster the hop to the pod is cleartext, and the Helm
-		// chart advertises appProtocol: http2 — meshes and gateways then
-		// speak HTTP/2 with prior knowledge. HTTP/1.1 stays on for probes.
-		corehttp.WithUnencryptedHTTP2(),
-	}
-
-	if cfg.Tracing.Enabled {
-		opts = append(opts, corehttp.WithOtel())
-	}
-
-	if promMetrics != nil {
-		opts = append(opts, corehttp.WithMetricsHandler(promMetrics.Handler()))
-	}
-
-	return opts
-}
-
-// etcdServerOptions builds the coregrpc.Option list for the etcd API
-// server. Stats handler for client monitor, health service, recovery,
-// and otel (if enabled) all compose cleanly.
-func etcdServerOptions(
+// newFrontendServer builds the HTTP server of the Web UI, the ConnectRPC API,
+// /metrics (when enabled) and the /livez and /readyz probes, which answer from
+// a: readiness fails as soon as shutdown begins.
+func newFrontendServer(
 	a *coreapp.App,
 	cfg config.Config,
 	svc *service.Managers,
-	statsHandler *grpctransport.StatsHandler,
-) []coregrpc.Option {
-	opts := []coregrpc.Option{
-		coregrpc.WithRecovery(),
-		coregrpc.WithStatsHandler(statsHandler),
-		coregrpc.WithHealthService(a),
+	promMetrics *service.PrometheusMetrics,
+) (*corehttp.Server, error) {
+	mux := http.NewServeMux()
+	service.V2Routes(muxRoutes{mux: mux}, svc.V2Handlers, svc.Sessions, svc.Adapters.AuthUsers, cfg)
+
+	if promMetrics != nil {
+		mux.Handle(metricsPath, promMetrics.Handler())
 	}
 
-	if cfg.Tracing.Enabled {
-		opts = append(opts, coregrpc.WithOtel())
+	// UI static file handler (serves frontend, fallback to index.html).
+	if distFS := web.DistFS(); distFS != nil {
+		mux.Handle("/", ui.NewHandler(distFS))
 	}
 
-	opts = append(
-		opts,
-		service.EtcdAuthOptions(svc.Services, svc.EtcdAuth)...,
-	)
+	serverCfg := cfg.UI.Server
+	// h2c: inside a cluster the hop to the pod is cleartext, and the Helm
+	// chart advertises appProtocol: http2 — meshes and gateways then speak
+	// HTTP/2 with prior knowledge. HTTP/1.1 stays on for probes.
+	serverCfg.UnencryptedHTTP2 = true
 
-	return opts
+	opts := append([]corehttp.Option{corehttp.WithName("frontend"), corehttp.WithProbes(a)}, httpTelemetry(cfg)...)
+
+	server, err := corehttp.New(serverCfg, httpmiddleware.Recover(slog.Default())(mux), opts...)
+	if err != nil {
+		return nil, fmt.Errorf("create frontend server: %w", err)
+	}
+
+	return server, nil
 }
 
-// useLocalConfigFileIfPresent lets a bare binary run (go install / a
-// downloaded release, as opposed to the container image, which always sets
-// CONFIG_DATA_PATH and its own config explicitly) pick up ~/.elara/config.yaml
-// automatically, the way e.g. ~/.docker/config.json or ~/.kube/config do for
-// other CLI-shaped tools.
-//
-// core/di's config loader (see vendor/.../core/di/config.go) never searches
-// standard locations on its own — it only reads a file when
-// APP_CONFIG_FILE_PATH(S) is set. So: if the operator already set one of
-// those, or ~/.elara/config.yaml doesn't exist, this is a no-op.
-func useLocalConfigFileIfPresent() {
-	if os.Getenv(envConfigFilePaths) != "" || os.Getenv(envConfigFilePath) != "" {
-		return
+// newEtcdServer builds the etcd-compatible gRPC server. The stats handler
+// bridges connection and per-RPC events into the connected-clients monitor.
+// The grpc.health.v1.Health service lets Envoy / k8s gRPC probes reach us on
+// the same port as the etcd API; it answers from a, like the HTTP /readyz.
+func newEtcdServer(a *coreapp.App, cfg config.Config, svc *service.Managers) (*coregrpc.Server, error) {
+	statsHandler := grpctransport.NewStatsHandler(svc.Adapters.ClientRegistry)
+
+	opts := slices.Concat(
+		[]coregrpc.Option{
+			coregrpc.WithName("etcd"),
+			// Outermost, so a panic in the auth interceptors is recovered too.
+			coregrpc.WithUnaryInterceptors(grpcmiddleware.RecoverUnary(slog.Default())),
+			coregrpc.WithStreamInterceptors(grpcmiddleware.RecoverStream(slog.Default())),
+			coregrpc.WithServerOptions(grpc.StatsHandler(statsHandler)),
+			coregrpc.WithHealth(a),
+		},
+		grpcTelemetry(cfg),
+		service.EtcdAuthOptions(svc.Services, svc.EtcdAuth),
+	)
+
+	server, err := coregrpc.New(cfg.Client.EtcdServer, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("create etcd server: %w", err)
 	}
 
-	home := config.ElaraHomeDir()
-	if home == "" {
-		return
+	service.EtcdRoutes(server, svc.EtcdHandlers)
+
+	return server, nil
+}
+
+// httpTelemetry keeps the frontend server's request spans and metrics off
+// unless tracing is enabled. The server instruments with the otel globals by
+// default, and with Prometheus on the global meter provider is the
+// Prometheus one.
+func httpTelemetry(cfg config.Config) []corehttp.Option {
+	if cfg.Tracing.Enabled {
+		return nil
 	}
 
-	if _, err := os.Stat(filepath.Join(home, localConfigFileName)); err != nil {
-		return
+	return []corehttp.Option{
+		corehttp.WithTracerProvider(tracenoop.NewTracerProvider()),
+		corehttp.WithMeterProvider(metricnoop.NewMeterProvider()),
+	}
+}
+
+// grpcTelemetry is httpTelemetry for the etcd gRPC server.
+func grpcTelemetry(cfg config.Config) []coregrpc.Option {
+	if cfg.Tracing.Enabled {
+		return nil
 	}
 
-	// loadFromFile does SetConfigName("config") + AddConfigPath(<dir>), so
-	// the value here is the directory, not the file path.
-	_ = os.Setenv(envConfigFilePaths, home)
+	return []coregrpc.Option{
+		coregrpc.WithTracerProvider(tracenoop.NewTracerProvider()),
+		coregrpc.WithMeterProvider(metricnoop.NewMeterProvider()),
+	}
 }
 
 func setupLogger(cfg config.Config) {
@@ -441,4 +457,13 @@ func parseLogLevel(s string) slog.Level {
 	default:
 		return slog.LevelInfo
 	}
+}
+
+// muxRoutes lets service.V2Routes mount its handlers on a ServeMux.
+type muxRoutes struct {
+	mux *http.ServeMux
+}
+
+func (r muxRoutes) Mount(pattern string, handler http.Handler) {
+	r.mux.Handle(pattern, handler)
 }

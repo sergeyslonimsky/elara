@@ -56,7 +56,7 @@ under a private context key (`pkg/bbolt/manager.go`, `txKey{}`); repos read it v
 `GetQuerier(ctx)` — the active tx if one is in ctx, otherwise a short-lived
 auto-tx. Signatures never mention `tx`; code in and out of a transaction is
 identical. The reusable orchestration lives in `pkg/bbolt`, deliberately mirroring
-`sergeyslonimsky/core/sql` so a Postgres adapter can be dropped in with no usecase
+`eidon-go/core/contrib/sql` so a Postgres adapter can be dropped in with no usecase
 changes.
 
 **Nested `WithTx` flattens.** The implementation checks for an existing writable

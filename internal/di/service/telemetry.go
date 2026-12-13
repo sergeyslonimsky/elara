@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/eidon-go/core/lifecycle"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"github.com/sergeyslonimsky/core/lifecycle"
 	"go.opentelemetry.io/otel"
 	promexporter "go.opentelemetry.io/otel/exporters/prometheus"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -16,13 +16,12 @@ import (
 )
 
 // PrometheusMetrics wires a pull-based Prometheus meter provider and
-// exposes an http.Handler ready to be mounted on /metrics via
-// http2.WithMetricsHandler.
+// exposes an http.Handler ready to be mounted on /metrics.
 //
-// This is the infra-service counterpart to core/otel.Setup's OTLP push
-// metrics: Prometheus Operator scrapes /metrics on the service, no
-// collector required. Tracing (if enabled) still goes through core/otel
-// as OTLP push — metrics and traces are independent signals here.
+// This is the infra-service counterpart to the OTLP push metrics of
+// eidon-go/core/contrib/otel: Prometheus Operator scrapes /metrics on the
+// service, no collector required. Tracing (if enabled) still goes through
+// contrib/otel as OTLP push — metrics and traces are independent signals here.
 //
 // Implements lifecycle.Resource.
 type PrometheusMetrics struct {
@@ -63,7 +62,7 @@ func NewPrometheusMetrics(serviceName, serviceVersion string) (*PrometheusMetric
 }
 
 // Handler returns the http.Handler that serves Prometheus-format metrics.
-// Typical use: pass to http2.WithMetricsHandler so it's mounted at /metrics.
+// cmd/service mounts it at /metrics on the frontend port.
 func (p *PrometheusMetrics) Handler() http.Handler {
 	return p.handler
 }

@@ -8,7 +8,7 @@ import (
 // Get fetches the value at key from bucket, JSON-decodes it into T, and
 // returns it. Returns ErrNotFound if the key is absent.
 //
-// Mirrors core/sql.Get[T]: a single Querier-parameterised generic call
+// Mirrors contrib/sql.Get[T]: a single Querier-parameterised generic call
 // that works identically inside or outside a transaction.
 func Get[T any](q Querier, bucket string, key []byte) (T, error) {
 	return GetWithCodec[T](q, bucket, key, JSONCodec[T]{})

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	coregrpc "github.com/sergeyslonimsky/core/grpc"
+	coregrpc "github.com/eidon-go/core/contrib/grpc"
 	"github.com/stretchr/testify/require"
 	clientv3 "go.etcd.io/etcd/client/v3"
 
@@ -14,6 +14,9 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/di/service"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
+
+// etcdShutdownTimeout bounds the drain of a test's etcd server at cleanup.
+const etcdShutdownTimeout = 5 * time.Second
 
 // StartEtcd boots a real etcd-compatible gRPC server (KV/Watch/Maintenance/
 // Cluster/Lease) backed by s's adapters — the same bbolt store already wired
@@ -95,8 +98,10 @@ func (s *Suite) startEtcdWithConfig(t *testing.T, cfg config.Config) string {
 		service.EtcdAuthOptions(s.Services, auth)...,
 	)
 
-	grpcServer := coregrpc.NewServer(coregrpc.Config{}, opts...)
+	grpcServer, err := coregrpc.New(coregrpc.Config{}, opts...)
+	require.NoError(t, err)
 	service.EtcdRoutes(grpcServer, handlers)
+	require.NoError(t, grpcServer.Start(ctx))
 
 	done := make(chan struct{})
 	go func() {
@@ -106,6 +111,12 @@ func (s *Suite) startEtcdWithConfig(t *testing.T, cfg config.Config) string {
 
 	t.Cleanup(func() {
 		cancel()
+
+		// Cancelling Run's ctx starts the drain; Shutdown bounds it.
+		shutdownCtx, cancelShutdown := context.WithTimeout(context.WithoutCancel(ctx), etcdShutdownTimeout)
+		defer cancelShutdown()
+
+		_ = grpcServer.Shutdown(shutdownCtx)
 		<-done
 	})
 
