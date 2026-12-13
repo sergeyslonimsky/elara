@@ -192,6 +192,18 @@ config:
       interval: "5m"
       # -- Changes discarded per write transaction.
       batch: 1000
+  auth:
+    retention:
+      # -- How long a session is kept after it expired or was revoked
+      # (Go duration). "0" keeps ended sessions forever.
+      sessions: "720h"
+      # -- How long session and PAT audit events are kept (Go duration).
+      # "0" keeps them forever.
+      events: "2160h"
+      # -- How often the retention is applied (Go duration).
+      interval: "1h"
+      # -- Rows examined per write transaction.
+      batch: 1000
   watch:
     progressNotify:
       # -- How often a watch created with progress_notify is told the current

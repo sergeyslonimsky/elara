@@ -4,7 +4,7 @@
 // Repository contract:
 //   - Pure CRUD (Get, Create, Update) on Repository is "dumb": callers
 //     prepare every field, the repo writes verbatim.
-//   - Create / Delete keep the `sessions_by_user` secondary index in sync.
+//   - Create / PurgeBefore keep the `sessions_by_user` secondary index in sync.
 //     Atomicity of the multi-bucket write is the caller's responsibility:
 //     wrap in Manager.WithTx if the partial state matters.
 //   - RevokeAllForUser is a load-then-write fan-out across many sessions —
@@ -24,8 +24,10 @@ import (
 	"time"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/collection"
 	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/ownerindex"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/sweep"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
@@ -131,6 +133,50 @@ func (r *Repository) RevokeAllForUser(ctx context.Context, userID, revokedBy str
 	}
 
 	return count, nil
+}
+
+// PurgeBefore deletes the sessions that ended — expired or were revoked —
+// before cutoff, together with their sessions_by_user entries. It examines at
+// most limit sessions following the key after (from the first when empty) and
+// reports how many it deleted and where to resume; see storage.PurgeBatch.
+//
+// It joins the caller's transaction, or opens one: the walk needs a cursor,
+// and a session must not lose its row without its index entry.
+func (r *Repository) PurgeBefore(
+	ctx context.Context,
+	cutoff time.Time,
+	after string,
+	limit int,
+) (storage.PurgeBatch, error) {
+	batch, err := storage.InTx(ctx, r.dbm, func(ctx context.Context) (storage.PurgeBatch, error) {
+		q := r.dbm.GetQuerier(ctx)
+
+		ended, next, err := sweep.Step(q, bucketSessions, after, limit, func(m internal.SessionMeta) bool {
+			return internal.SessionMetaToDomain(m).EndedBefore(cutoff)
+		})
+		if err != nil {
+			return storage.PurgeBatch{}, err
+		}
+
+		for i := range ended {
+			m := &ended[i]
+
+			if err := bbolt.Delete(q, bucketSessions, []byte(m.ID)); err != nil {
+				return storage.PurgeBatch{}, fmt.Errorf("delete session %s: %w", m.ID, err)
+			}
+
+			if err := r.byUser.Remove(q, m.UserID, m.ID); err != nil {
+				return storage.PurgeBatch{}, fmt.Errorf("delete session %s: %w", m.ID, err)
+			}
+		}
+
+		return storage.PurgeBatch{Deleted: len(ended), Next: next}, nil
+	})
+	if err != nil {
+		return storage.PurgeBatch{}, fmt.Errorf("purge sessions: %w", err)
+	}
+
+	return batch, nil
 }
 
 // listByUserPrefix loads every session owned by userID through the

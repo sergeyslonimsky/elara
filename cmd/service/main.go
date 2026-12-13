@@ -155,6 +155,14 @@ func run() error {
 		_ = svc.Services.HistoryPruner.Run(ctx)
 	}()
 
+	// Background worker: delete sessions long past their end and session and
+	// PAT events older than the audit retention (auth.retention.*). Returns at
+	// once when both are set to keep everything, and otherwise blocks until ctx
+	// cancel like the workers above.
+	go func() {
+		_ = svc.Services.AuthRetentionPurger.Run(ctx)
+	}()
+
 	// Registration order is LIFO for shutdown:
 	//   otelProvider      ← shuts down LAST (telemetry exporters close last)
 	//   promMetrics       ← just before otel (flushes metrics before close)

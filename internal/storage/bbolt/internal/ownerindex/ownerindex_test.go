@@ -104,6 +104,58 @@ func TestIndex_Add(t *testing.T) {
 		"an index entry carries an empty value")
 }
 
+func TestIndex_Remove(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		owner string
+		child string
+		want  map[string][]string
+	}{
+		{
+			name:  "removes one child and keeps its siblings and other owners",
+			owner: "u",
+			child: "b",
+			want:  map[string][]string{"u": {"a", "c"}, "v": {"b"}},
+		},
+		{
+			name:  "an absent entry is not an error",
+			owner: "u",
+			child: "missing",
+			want:  map[string][]string{"u": {"a", "b", "c"}, "v": {"b"}},
+		},
+		{
+			name:  "an absent owner is not an error",
+			owner: "nobody",
+			child: "a",
+			want:  map[string][]string{"u": {"a", "b", "c"}, "v": {"b"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dbm := newManager(t, map[string]map[string]string{
+				bucketIndex: {"u\x00a": "", "u\x00b": "", "u\x00c": "", "v\x00b": ""},
+			})
+			idx := ownerindex.Index{Bucket: bucketIndex}
+
+			err := dbm.WithTx(t.Context(), func(ctx context.Context) error {
+				return idx.Remove(dbm.GetQuerier(ctx), tt.owner, tt.child)
+			})
+			require.NoError(t, err)
+
+			for owner, want := range tt.want {
+				got, err := idx.Children(dbm.GetQuerier(t.Context()), owner)
+				require.NoError(t, err)
+				assert.Equal(t, want, got, "children of %s", owner)
+			}
+		})
+	}
+}
+
 func TestIndex_Load(t *testing.T) {
 	t.Parallel()
 

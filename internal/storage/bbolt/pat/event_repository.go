@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/ownerindex"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/sweep"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
@@ -64,4 +67,48 @@ func (r *EventRepository) ListByPAT(ctx context.Context, patID string) ([]*domai
 	})
 
 	return events, nil
+}
+
+// PurgeBefore deletes the events recorded before cutoff, together with their
+// by-PAT index entries. It examines at most limit events following the key
+// after (from the first when empty) and reports how many it deleted and where
+// to resume; see storage.PurgeBatch.
+//
+// It joins the caller's transaction, or opens one: the walk needs a cursor,
+// and an event must not lose its row without its index entry.
+func (r *EventRepository) PurgeBefore(
+	ctx context.Context,
+	cutoff time.Time,
+	after string,
+	limit int,
+) (storage.PurgeBatch, error) {
+	batch, err := storage.InTx(ctx, r.dbm, func(ctx context.Context) (storage.PurgeBatch, error) {
+		q := r.dbm.GetQuerier(ctx)
+
+		old, next, err := sweep.Step(q, bucketPATEvents, after, limit, func(m internal.PATEventMeta) bool {
+			return m.Timestamp.Before(cutoff)
+		})
+		if err != nil {
+			return storage.PurgeBatch{}, err
+		}
+
+		for i := range old {
+			m := &old[i]
+
+			if err := bbolt.Delete(q, bucketPATEvents, []byte(m.ID)); err != nil {
+				return storage.PurgeBatch{}, fmt.Errorf("delete pat event %s: %w", m.ID, err)
+			}
+
+			if err := r.byPAT.Remove(q, m.PATID, m.ID); err != nil {
+				return storage.PurgeBatch{}, fmt.Errorf("delete pat event %s: %w", m.ID, err)
+			}
+		}
+
+		return storage.PurgeBatch{Deleted: len(old), Next: next}, nil
+	})
+	if err != nil {
+		return storage.PurgeBatch{}, fmt.Errorf("purge pat events: %w", err)
+	}
+
+	return batch, nil
 }

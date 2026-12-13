@@ -15,6 +15,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/service/authz"
 	"github.com/sergeyslonimsky/elara/internal/service/schemavalidator"
 	authuc "github.com/sergeyslonimsky/elara/internal/usecase/auth"
+	authretentionuc "github.com/sergeyslonimsky/elara/internal/usecase/authretention"
 	clientsuc "github.com/sergeyslonimsky/elara/internal/usecase/clients"
 	cliloginuc "github.com/sergeyslonimsky/elara/internal/usecase/clilogin"
 	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
@@ -70,6 +71,11 @@ type Services struct {
 	// cfg.History.RetainRevisions revisions; with none configured its Run
 	// returns at once and the history grows without bound.
 	HistoryPruner *retentionuc.Pruner
+
+	// AuthRetentionPurger is started by cmd/service/main.go. It deletes ended
+	// sessions and old session and PAT events per cfg.AuthRetention; without
+	// it they accumulate forever.
+	AuthRetentionPurger *authretentionuc.Purger
 
 	// Authz is the shared per-RPC authorization gate used by v2 handlers.
 	// It is exposed on Services so V2Handlers wiring can pass it into each
@@ -152,8 +158,9 @@ func NewServices(
 		Session:  sessionuc.New(a.StorageManager, sessionSvc, scope, pdp),
 		EtcdAuth: etcdauthuc.New(a.StorageManager, a.AuthUsers, a.AuthGroups, pap),
 		Filter:   filteruc.New(pdp, a.NamespaceRepo, a.AuthGroups, a.AuthUsers),
-
-		HistoryPruner: newHistoryPruner(a, cfg),
+		// Background workers; started by cmd/service/main.go.
+		HistoryPruner:       newHistoryPruner(a, cfg),
+		AuthRetentionPurger: newAuthRetentionPurger(a, cfg),
 
 		Authz:          authzSvc,
 		PATPermissions: authz.NewPDP(enforcer),
@@ -209,6 +216,20 @@ func newHistoryPruner(a *Adapters, cfg config.Config) *retentionuc.Pruner {
 		cfg.History.RetainRevisions,
 		cfg.History.PruneInterval,
 		cfg.History.PruneBatch,
+	)
+}
+
+// newAuthRetentionPurger builds the worker deleting ended sessions and old auth
+// events.
+func newAuthRetentionPurger(a *Adapters, cfg config.Config) *authretentionuc.Purger {
+	return authretentionuc.NewPurger(
+		authretentionuc.New(a.StorageManager, a.SessionRepo, a.SessionEventRepo, a.PATEventRepo),
+		authretentionuc.Config{
+			SessionGrace:   cfg.AuthRetention.Sessions,
+			EventRetention: cfg.AuthRetention.Events,
+			Interval:       cfg.AuthRetention.Interval,
+			Batch:          cfg.AuthRetention.Batch,
+		},
 	)
 }
 

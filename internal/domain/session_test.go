@@ -82,6 +82,68 @@ func TestSession_IsExpired(t *testing.T) {
 	}
 }
 
+func TestSession_EndedBefore(t *testing.T) {
+	t.Parallel()
+
+	cutoff := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name      string
+		expiresAt time.Time
+		revokedAt *time.Time
+		want      bool
+	}{
+		{
+			name:      "expired before t",
+			expiresAt: cutoff.Add(-time.Hour),
+			want:      true,
+		},
+		{
+			name:      "revoked before t, expires later",
+			expiresAt: cutoff.Add(24 * time.Hour),
+			revokedAt: new(cutoff.Add(-time.Minute)),
+			want:      true,
+		},
+		{
+			name:      "live: neither expired nor revoked",
+			expiresAt: cutoff.Add(time.Hour),
+			want:      false,
+		},
+		{
+			name:      "revoked after t, expires later",
+			expiresAt: cutoff.Add(24 * time.Hour),
+			revokedAt: new(cutoff.Add(time.Minute)),
+			want:      false,
+		},
+		{
+			name:      "expires exactly at t",
+			expiresAt: cutoff,
+			want:      false,
+		},
+		{
+			name:      "revoked exactly at t, expires later",
+			expiresAt: cutoff.Add(time.Hour),
+			revokedAt: new(cutoff),
+			want:      false,
+		},
+		{
+			name:      "revoked after t but expired before it",
+			expiresAt: cutoff.Add(-time.Hour),
+			revokedAt: new(cutoff.Add(time.Hour)),
+			want:      true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := domain.Session{ExpiresAt: tt.expiresAt, RevokedAt: tt.revokedAt}
+			assert.Equal(t, tt.want, s.EndedBefore(cutoff))
+		})
+	}
+}
+
 func TestSession_EnsureActive(t *testing.T) {
 	t.Parallel()
 
