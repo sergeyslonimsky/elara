@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	"github.com/sergeyslonimsky/elara/internal/storage"
 	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/ownerindex"
+	"github.com/sergeyslonimsky/elara/internal/storage/bbolt/internal/sweep"
 	"github.com/sergeyslonimsky/elara/internal/storage/internal"
 	"github.com/sergeyslonimsky/elara/internal/util/sliceutil"
 	"github.com/sergeyslonimsky/elara/pkg/bbolt"
@@ -93,6 +96,61 @@ func (r *EventRepository) ListAll(ctx context.Context) ([]*domain.SessionEvent, 
 	sortOldestFirst(events)
 
 	return events, nil
+}
+
+// PurgeBefore deletes the events recorded before cutoff, together with their
+// entries in both indexes. It examines at most limit events following the key
+// after (from the first when empty) and reports how many it deleted and where
+// to resume; see storage.PurgeBatch.
+//
+// It joins the caller's transaction, or opens one: the walk needs a cursor,
+// and an event must not lose its row without its index entries.
+func (r *EventRepository) PurgeBefore(
+	ctx context.Context,
+	cutoff time.Time,
+	after string,
+	limit int,
+) (storage.PurgeBatch, error) {
+	batch, err := storage.InTx(ctx, r.dbm, func(ctx context.Context) (storage.PurgeBatch, error) {
+		q := r.dbm.GetQuerier(ctx)
+
+		old, next, err := sweep.Step(q, bucketSessionEvents, after, limit, func(m internal.SessionEventMeta) bool {
+			return m.Timestamp.Before(cutoff)
+		})
+		if err != nil {
+			return storage.PurgeBatch{}, err
+		}
+
+		for i := range old {
+			if err := r.delete(q, &old[i]); err != nil {
+				return storage.PurgeBatch{}, err
+			}
+		}
+
+		return storage.PurgeBatch{Deleted: len(old), Next: next}, nil
+	})
+	if err != nil {
+		return storage.PurgeBatch{}, fmt.Errorf("purge session events: %w", err)
+	}
+
+	return batch, nil
+}
+
+// delete removes one event and its entries in both indexes.
+func (r *EventRepository) delete(q bbolt.Querier, m *internal.SessionEventMeta) error {
+	if err := bbolt.Delete(q, bucketSessionEvents, []byte(m.ID)); err != nil {
+		return fmt.Errorf("delete session event %s: %w", m.ID, err)
+	}
+
+	if err := r.bySession.Remove(q, m.SessionID, m.ID); err != nil {
+		return fmt.Errorf("delete session event %s: %w", m.ID, err)
+	}
+
+	if err := r.byUser.Remove(q, m.UserID, m.ID); err != nil {
+		return fmt.Errorf("delete session event %s: %w", m.ID, err)
+	}
+
+	return nil
 }
 
 // listByOwner loads owner's events through idx and returns them oldest first.

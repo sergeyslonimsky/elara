@@ -65,6 +65,10 @@ type Config struct {
 	// Watch paces the etcd Watch API.
 	Watch Watch
 
+	// AuthRetention bounds the ended sessions and the session and PAT events
+	// kept in the database, and paces their purge.
+	AuthRetention AuthRetention
+
 	DangerouslySkipPermissions bool
 }
 
@@ -159,6 +163,7 @@ func NewConfig(ctx context.Context) (Config, error) {
 		Lease:                      newLeaseConfig(cfg),
 		History:                    newHistoryConfig(cfg),
 		Watch:                      newWatchConfig(cfg),
+		AuthRetention:              newAuthRetentionConfig(cfg),
 		DangerouslySkipPermissions: di.Get[bool](cfg, "dangerously.skip.permissions"),
 	}
 

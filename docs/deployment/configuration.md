@@ -142,6 +142,26 @@ reads and watches below it fail with `ErrCompacted`.
 | `HISTORY_PRUNE_INTERVAL` | `history.prune.interval` | `5m` | How often the retention window is applied. Values `<= 0` fall back to the default. |
 | `HISTORY_PRUNE_BATCH` | `history.prune.batch` | `1000` | Changes discarded per write transaction, so pruning a large backlog never holds the single database writer for long. Values `<= 0` fall back to the default. |
 
+## Session and auth event retention
+
+Sessions stay in the database after they expire or are revoked, so the session
+list can still show them, and every login, refresh, revocation and PAT use
+appends an event to an audit log. A background worker deletes what has aged
+out: sessions that ended — expired or were revoked — longer ago than
+`auth.retention.sessions`, and session and PAT events older than
+`auth.retention.events`. Deleting writes no event of its own. PATs themselves
+are not deleted. See [Sessions & tokens](../auth/sessions-tokens.md).
+
+Durations use Go syntax (`720h`, not `30d`); a value that does not parse is
+ignored and the default applies.
+
+| Env Var | Config Key | Default | Description |
+|---|---|---|---|
+| `AUTH_RETENTION_SESSIONS` | `auth.retention.sessions` | `720h` (30 days) | How long a session is kept after it expired or was revoked. `0` keeps ended sessions forever; negative values are treated as `0`. |
+| `AUTH_RETENTION_EVENTS` | `auth.retention.events` | `2160h` (90 days) | How long session and PAT events are kept. `0` keeps them forever; negative values are treated as `0`. |
+| `AUTH_RETENTION_INTERVAL` | `auth.retention.interval` | `1h` | How often the retention is applied. Values `<= 0` fall back to the default. |
+| `AUTH_RETENTION_BATCH` | `auth.retention.batch` | `1000` | Rows examined per write transaction, so purging a large backlog never holds the single database writer for long. Values `<= 0` fall back to the default. |
+
 ## Watch
 
 | Env Var | Config Key | Default | Description |

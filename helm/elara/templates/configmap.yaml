@@ -37,6 +37,12 @@ data:
   HISTORY_PRUNE_INTERVAL: {{ .Values.config.history.prune.interval | quote }}
   HISTORY_PRUNE_BATCH: {{ .Values.config.history.prune.batch | quote }}
 
+  # Ended sessions and session/PAT audit events retention (0 = keep forever)
+  AUTH_RETENTION_SESSIONS: {{ .Values.config.auth.retention.sessions | quote }}
+  AUTH_RETENTION_EVENTS: {{ .Values.config.auth.retention.events | quote }}
+  AUTH_RETENTION_INTERVAL: {{ .Values.config.auth.retention.interval | quote }}
+  AUTH_RETENTION_BATCH: {{ .Values.config.auth.retention.batch | quote }}
+
   # etcd Watch API
   WATCH_PROGRESSNOTIFY_INTERVAL: {{ .Values.config.watch.progressNotify.interval | quote }}
 

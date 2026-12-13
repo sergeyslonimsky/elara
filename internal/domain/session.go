@@ -48,6 +48,12 @@ func (s *Session) IsExpired(now time.Time) bool {
 	return !now.Before(s.ExpiresAt)
 }
 
+// EndedBefore reports whether the session stopped authenticating before t:
+// it expired or was revoked earlier than t, whichever came first.
+func (s *Session) EndedBefore(t time.Time) bool {
+	return s.ExpiresAt.Before(t) || (s.RevokedAt != nil && s.RevokedAt.Before(t))
+}
+
 func (s *Session) EnsureActive(now time.Time) error {
 	if !s.IsActive() {
 		return ErrSessionRevoked

@@ -34,6 +34,15 @@ func (i Index) Add(q bbolt.Querier, owner, child string) error {
 	return nil
 }
 
+// Remove drops child's entry under owner. An absent entry is not an error.
+func (i Index) Remove(q bbolt.Querier, owner, child string) error {
+	if err := q.Bucket(i.Bucket).Delete(Key(owner, child)); err != nil {
+		return fmt.Errorf("index %s: %w", i.Bucket, err)
+	}
+
+	return nil
+}
+
 // Children returns the child IDs recorded under owner, in key order.
 //
 // It walks the bucket with ForEach rather than seeking a cursor: outside a

@@ -70,7 +70,8 @@ its PKCE verifier, for the session. See
 ### Audit log
 
 Every **active** state change appends a `SessionEvent` to the `session_events`
-bucket (append-only audit trail). Event types:
+bucket (an append-only audit trail, bounded by [retention](#retention)). Event
+types:
 
 - `created` — a session was minted (login)
 - `refreshed` — a sliding-TTL extension was applied (web only)
@@ -82,6 +83,24 @@ bucket (append-only audit trail). Event types:
 stops authenticating; the expiration moment is observable directly from the
 row's `ExpiresAt`. The audit log records observed actions, not time-driven
 transitions.
+
+### Retention
+
+Nothing is appended to the audit log except by the actions above, and nothing
+in it is edited, but neither sessions nor events are kept forever. A background
+worker deletes:
+
+- sessions that expired or were revoked longer ago than
+  `auth.retention.sessions` (default 30 days), together with their entry in the
+  per-user index, so they drop out of every session list;
+- session events, and PAT events, older than `auth.retention.events` (default
+  90 days), together with their index entries.
+
+The deletion itself is not logged — it is housekeeping, not an action on a
+session — so the statement above holds: an expiration never produces an event,
+and neither does the removal that follows it. Live sessions are never touched,
+whatever their age. Set either value to `0` to keep that part forever. See
+[Configuration](../deployment/configuration.md#session-and-auth-event-retention).
 
 ### Managing sessions
 
