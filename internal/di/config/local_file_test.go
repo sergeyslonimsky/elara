@@ -11,30 +11,34 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/di/config"
 )
 
+const (
+	localYAML = "config:\n  data:\n    path: /from-local\n"
+	otherYAML = "config:\n  data:\n    path: /from-other\n"
+)
+
+type localFileCase struct {
+	name string
+	// homeYAML is written to <homeDir>/config.yaml; empty means no file.
+	homeYAML string
+	// noHome passes "" as homeDir.
+	noHome bool
+	// configFiles is the CONFIG_FILES value; "{other}" is replaced with
+	// the path of a file holding otherYAML.
+	configFiles string
+	dataPathEnv string
+	wantOpts    int
+	// wantDefault expects the DataPath NewConfig yields with no options.
+	wantDefault bool
+	want        string
+	wantErr     string
+}
+
 // TestLocalFileOptions drives the loader with environment variables;
 // t.Setenv panics under t.Parallel, hence the serial cases.
+//
+//nolint:paralleltest // deliberately serial: setupLocalFileEnv calls t.Setenv
 func TestLocalFileOptions(t *testing.T) {
-	const (
-		localYAML = "config:\n  data:\n    path: /from-local\n"
-		otherYAML = "config:\n  data:\n    path: /from-other\n"
-	)
-
-	tests := []struct {
-		name string
-		// homeYAML is written to <homeDir>/config.yaml; empty means no file.
-		homeYAML string
-		// noHome passes "" as homeDir.
-		noHome bool
-		// configFiles is the CONFIG_FILES value; "{other}" is replaced with
-		// the path of a file holding otherYAML.
-		configFiles string
-		dataPathEnv string
-		wantOpts    int
-		// wantDefault expects the DataPath NewConfig yields with no options.
-		wantDefault bool
-		want        string
-		wantErr     string
-	}{
+	tests := []localFileCase{
 		{
 			name:     "home config.yaml is read when CONFIG_FILES is unset",
 			homeYAML: localYAML,
@@ -83,28 +87,7 @@ func TestLocalFileOptions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			homeDir := t.TempDir()
-			if tt.homeYAML != "" {
-				writeFile(t, filepath.Join(homeDir, "config.yaml"), tt.homeYAML)
-			}
-
-			if tt.noHome {
-				homeDir = ""
-			}
-
-			configFiles := tt.configFiles
-			if configFiles == "{other}" {
-				configFiles = filepath.Join(t.TempDir(), "other.yaml")
-				writeFile(t, configFiles, otherYAML)
-			}
-
-			t.Setenv(config.EnvConfigFiles, configFiles)
-
-			if tt.dataPathEnv != "" {
-				t.Setenv("CONFIG_DATA_PATH", tt.dataPathEnv)
-			} else {
-				unsetEnv(t, "CONFIG_DATA_PATH")
-			}
+			homeDir := setupLocalFileEnv(t, tt)
 
 			opts := config.LocalFileOptions(os.LookupEnv, homeDir)
 			require.Len(t, opts, tt.wantOpts)
@@ -117,19 +100,56 @@ func TestLocalFileOptions(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-
-			want := tt.want
-			if tt.wantDefault {
-				baseline, baseErr := config.NewConfig(t.Context())
-				require.NoError(t, baseErr)
-
-				want = baseline.DataPath
-				require.NotEqual(t, "/from-local", want, "test setup: default must differ from the home file value")
-			}
-
-			assert.Equal(t, want, got.DataPath)
+			assert.Equal(t, wantDataPath(t, tt), got.DataPath)
 		})
 	}
+}
+
+// setupLocalFileEnv writes the case's files, sets CONFIG_FILES and
+// CONFIG_DATA_PATH, and returns the home directory to pass to the loader.
+func setupLocalFileEnv(t *testing.T, tt localFileCase) string {
+	t.Helper()
+
+	homeDir := t.TempDir()
+	if tt.homeYAML != "" {
+		writeFile(t, filepath.Join(homeDir, "config.yaml"), tt.homeYAML)
+	}
+
+	if tt.noHome {
+		homeDir = ""
+	}
+
+	configFiles := tt.configFiles
+	if configFiles == "{other}" {
+		configFiles = filepath.Join(t.TempDir(), "other.yaml")
+		writeFile(t, configFiles, otherYAML)
+	}
+
+	t.Setenv(config.EnvConfigFiles, configFiles)
+
+	if tt.dataPathEnv != "" {
+		t.Setenv("CONFIG_DATA_PATH", tt.dataPathEnv)
+	} else {
+		unsetEnv(t, "CONFIG_DATA_PATH")
+	}
+
+	return homeDir
+}
+
+// wantDataPath resolves the expected DataPath; for wantDefault it is what
+// NewConfig yields with no options, read in the environment the case set up.
+func wantDataPath(t *testing.T, tt localFileCase) string {
+	t.Helper()
+
+	if !tt.wantDefault {
+		return tt.want
+	}
+
+	baseline, err := config.NewConfig(t.Context())
+	require.NoError(t, err)
+	require.NotEqual(t, "/from-local", baseline.DataPath, "test setup: default must differ from the home file value")
+
+	return baseline.DataPath
 }
 
 func writeFile(t *testing.T, path, content string) {
