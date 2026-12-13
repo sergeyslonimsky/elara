@@ -25,6 +25,7 @@ import (
 	profileuc "github.com/sergeyslonimsky/elara/internal/usecase/profile"
 	retentionuc "github.com/sergeyslonimsky/elara/internal/usecase/retention"
 	schemauc "github.com/sergeyslonimsky/elara/internal/usecase/schema"
+	sessionuc "github.com/sergeyslonimsky/elara/internal/usecase/session"
 	tokenuc "github.com/sergeyslonimsky/elara/internal/usecase/token"
 	transferuc "github.com/sergeyslonimsky/elara/internal/usecase/transfer"
 	"github.com/sergeyslonimsky/elara/internal/usecase/txevents"
@@ -47,6 +48,7 @@ type Services struct {
 	Group     *groupuc.Service
 	Token     *tokenuc.Service
 	PAT       *patuc.Service
+	Session   *sessionuc.Service
 	// EtcdAuth describes users, groups and permissions for etcd's read-only
 	// Auth RPCs. It does no authorization of its own.
 	EtcdAuth *etcdauthuc.Service
@@ -142,6 +144,7 @@ func NewServices(
 		Group:    groupuc.New(a.StorageManager, a.AuthGroups, pdp, pap, scope),
 		Token:    tokenuc.New(a.StorageManager, pdp, a.AuthTokens),
 		PAT:      patuc.New(a.StorageManager, patSvc, a.AuthUsers, scope),
+		Session:  sessionuc.New(a.StorageManager, sessionSvc, scope, pdp),
 		EtcdAuth: etcdauthuc.New(a.StorageManager, a.AuthUsers, a.AuthGroups, pap),
 		Filter:   filteruc.New(pdp, a.NamespaceRepo, a.AuthGroups, a.AuthUsers),
 

@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package elara.session.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// A login session of a user, from the web UI (cookie) or the elara CLI
+// (Bearer). The session's secret ID is never returned by this API: a session
+// is shown and addressed by its handle, a value derived from the secret that
+// cannot be used to authenticate.
+message Session {
+  // Stable public identifier of the session. Not a credential.
+  string handle = 1;
+  string user_id = 2;
+  ClientType client_type = 3;
+  SessionStatus status = 4;
+  // The client's IP address and User-Agent at login.
+  string ip = 5;
+  string user_agent = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp last_seen_at = 8;
+  google.protobuf.Timestamp expires_at = 9;
+  optional google.protobuf.Timestamp revoked_at = 10;
+  // ID of the user who revoked the session; empty when it is not revoked.
+  string revoked_by = 11;
+  // Set on the session that made the request; only in ListMySessions.
+  bool current = 12;
+}
+
+enum ClientType {
+  CLIENT_TYPE_UNSPECIFIED = 0;
+  CLIENT_TYPE_WEB = 1;
+  CLIENT_TYPE_CLI = 2;
+}
+
+enum SessionStatus {
+  SESSION_STATUS_UNSPECIFIED = 0;
+  SESSION_STATUS_ACTIVE = 1;
+  SESSION_STATUS_REVOKED = 2;
+  SESSION_STATUS_EXPIRED = 3;
+}
+
+// An entry of the session audit log. Only actions are logged; a session that
+// simply runs past its expiry leaves no event.
+message SessionEvent {
+  string id = 1;
+  // Handle of the session the event is about.
+  string session_handle = 2;
+  string user_id = 3;
+  SessionEventType type = 4;
+  string reason = 5;
+  string ip = 6;
+  string user_agent = 7;
+  google.protobuf.Timestamp timestamp = 8;
+}
+
+enum SessionEventType {
+  SESSION_EVENT_TYPE_UNSPECIFIED = 0;
+  // A session was opened (login).
+  SESSION_EVENT_TYPE_CREATED = 1;
+  // A web session's sliding expiry was extended.
+  SESSION_EVENT_TYPE_REFRESHED = 2;
+  // The owner revoked the session (logout or session management).
+  SESSION_EVENT_TYPE_REVOKED_BY_USER = 3;
+  // An admin terminated the session.
+  SESSION_EVENT_TYPE_REVOKED_BY_ADMIN = 4;
+  // Revoked as a consequence of an account change (deactivation, password
+  // reset, deletion).
+  SESSION_EVENT_TYPE_REVOKED_CASCADE = 5;
+}

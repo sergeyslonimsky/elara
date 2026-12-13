@@ -168,6 +168,21 @@ func (mr *MockEventRepositoryMockRecorder) Append(ctx, e any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Append", reflect.TypeOf((*MockEventRepository)(nil).Append), ctx, e)
 }
 
+// ListAll mocks base method.
+func (m *MockEventRepository) ListAll(ctx context.Context) ([]*domain.SessionEvent, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListAll", ctx)
+	ret0, _ := ret[0].([]*domain.SessionEvent)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListAll indicates an expected call of ListAll.
+func (mr *MockEventRepositoryMockRecorder) ListAll(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAll", reflect.TypeOf((*MockEventRepository)(nil).ListAll), ctx)
+}
+
 // ListBySession mocks base method.
 func (m *MockEventRepository) ListBySession(ctx context.Context, sessionID string) ([]*domain.SessionEvent, error) {
 	m.ctrl.T.Helper()

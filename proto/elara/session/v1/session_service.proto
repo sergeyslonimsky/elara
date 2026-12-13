@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package elara.session.v1;
+
+import "buf/validate/validate.proto";
+import "elara/common/v1/common.proto";
+import "elara/session/v1/session.proto";
+import "google/protobuf/timestamp.proto";
+
+// SessionService lets users see and end their own login sessions, and lets
+// admins inspect and terminate other users' sessions and read the session
+// audit log. Sessions are addressed by handle, never by their secret ID.
+service SessionService {
+  // Lists the caller's active sessions, newest first. The session making the
+  // request has current = true.
+  rpc ListMySessions(ListMySessionsRequest) returns (ListMySessionsResponse);
+  // Revokes one of the caller's sessions. Revoking the current session logs
+  // the caller out.
+  rpc RevokeMySession(RevokeMySessionRequest) returns (RevokeMySessionResponse);
+  // Revokes every active session of the caller except the current one.
+  rpc RevokeMyOtherSessions(RevokeMyOtherSessionsRequest) returns (RevokeMyOtherSessionsResponse);
+  // Lists all of a user's sessions, including revoked and expired ones,
+  // newest first. Same permission as managing that user's account (user
+  // write scope + anti-escalation).
+  rpc ListUserSessions(ListUserSessionsRequest) returns (ListUserSessionsResponse);
+  // Terminates a user's session and records the reason in the audit log.
+  // Same permission as ListUserSessions.
+  rpc TerminateSession(TerminateSessionRequest) returns (TerminateSessionResponse);
+  // Reads the session audit log, newest first. With user_id: same permission
+  // as ListUserSessions on that user. Without: user write on every user.
+  rpc ListSessionEvents(ListSessionEventsRequest) returns (ListSessionEventsResponse);
+}
+
+message ListMySessionsRequest {}
+
+message ListMySessionsResponse {
+  repeated Session sessions = 1;
+}
+
+message RevokeMySessionRequest {
+  string handle = 1 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_-]{16}$"];
+}
+
+message RevokeMySessionResponse {}
+
+message RevokeMyOtherSessionsRequest {}
+
+message RevokeMyOtherSessionsResponse {
+  int32 revoked_count = 1;
+}
+
+message ListUserSessionsRequest {
+  string user_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message ListUserSessionsResponse {
+  repeated Session sessions = 1;
+}
+
+message TerminateSessionRequest {
+  // Owner of the session.
+  string user_id = 1 [(buf.validate.field).string.uuid = true];
+  string handle = 2 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_-]{16}$"];
+  // Recorded on the revoked_by_admin event. Optional.
+  string reason = 3 [(buf.validate.field).string.max_len = 512];
+}
+
+message TerminateSessionResponse {}
+
+message ListSessionEventsRequest {
+  // Only this user's events. Empty: every user's.
+  string user_id = 1 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string.uuid = true
+  ];
+  // Only events of this type. Unspecified: every type.
+  SessionEventType type = 2 [(buf.validate.field).enum.defined_only = true];
+  // Only events at or after this instant.
+  optional google.protobuf.Timestamp from = 3;
+  // Only events before this instant.
+  optional google.protobuf.Timestamp to = 4;
+  elara.common.v1.PaginationRequest pagination = 5;
+}
+
+message ListSessionEventsResponse {
+  repeated SessionEvent events = 1;
+  elara.common.v1.PaginationResponse pagination = 2;
+}

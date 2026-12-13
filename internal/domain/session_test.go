@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"regexp"
 	"testing"
 	"time"
 
@@ -178,4 +179,128 @@ func TestNewSessionID(t *testing.T) {
 		}
 		assert.Len(t, seen, 1000)
 	})
+}
+
+func TestSessionHandle(t *testing.T) {
+	t.Parallel()
+
+	base64URL := regexp.MustCompile(`^[A-Za-z0-9_-]{16}$`)
+
+	tests := []struct {
+		name string
+		id   string
+		want string
+	}{
+		{
+			name: "pinned digest of a plain id",
+			id:   "sess-1",
+			want: "q-Yz86R6J1gXTqvp",
+		},
+		{
+			name: "empty id still yields a full handle",
+			id:   "",
+			want: "47DEQpj8HBSa-_TI",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := domain.SessionHandle(tt.id)
+
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, got, domain.SessionHandle(tt.id), "deterministic")
+			assert.Regexp(t, base64URL, got)
+			assert.NotEqual(t, tt.id, got)
+		})
+	}
+
+	t.Run("generated ids map to distinct handles that are not the id", func(t *testing.T) {
+		t.Parallel()
+
+		seen := make(map[string]struct{}, 100)
+
+		for range 100 {
+			id, err := domain.NewSessionID()
+			require.NoError(t, err)
+
+			h := domain.SessionHandle(id)
+			assert.Regexp(t, base64URL, h)
+			assert.NotEqual(t, id, h)
+			assert.NotContains(t, id, h)
+
+			seen[h] = struct{}{}
+		}
+
+		assert.Len(t, seen, 100)
+	})
+}
+
+func TestSession_Handle(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		id   string
+	}{
+		{name: "matches SessionHandle of the id", id: "sess-1"},
+		{name: "empty id", id: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := &domain.Session{ID: tt.id}
+
+			assert.Equal(t, domain.SessionHandle(tt.id), s.Handle())
+		})
+	}
+}
+
+func TestSession_Status(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name    string
+		session domain.Session
+		want    domain.SessionStatus
+	}{
+		{
+			name:    "active before expiry",
+			session: domain.Session{ExpiresAt: now.Add(time.Second)},
+			want:    domain.SessionStatusActive,
+		},
+		{
+			name:    "expired exactly at ExpiresAt",
+			session: domain.Session{ExpiresAt: now},
+			want:    domain.SessionStatusExpired,
+		},
+		{
+			name:    "expired after ExpiresAt",
+			session: domain.Session{ExpiresAt: now.Add(-time.Hour)},
+			want:    domain.SessionStatusExpired,
+		},
+		{
+			name:    "revoked while still within lifetime",
+			session: domain.Session{ExpiresAt: now.Add(time.Hour), RevokedAt: new(now.Add(-time.Minute))},
+			want:    domain.SessionStatusRevoked,
+		},
+		{
+			name:    "revoked wins over expired",
+			session: domain.Session{ExpiresAt: now.Add(-time.Hour), RevokedAt: new(now.Add(-2 * time.Hour))},
+			want:    domain.SessionStatusRevoked,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.session.Status(now))
+		})
+	}
 }

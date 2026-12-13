@@ -23,6 +23,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/handler/v2/origin"
 	pathandler "github.com/sergeyslonimsky/elara/internal/handler/v2/pat"
 	profilehandler "github.com/sergeyslonimsky/elara/internal/handler/v2/profile"
+	sessionhandler "github.com/sergeyslonimsky/elara/internal/handler/v2/session"
 	tokenhandler "github.com/sergeyslonimsky/elara/internal/handler/v2/token"
 	transferhandler "github.com/sergeyslonimsky/elara/internal/handler/v2/transfer"
 	userhandler "github.com/sergeyslonimsky/elara/internal/handler/v2/user"
@@ -37,6 +38,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/namespace/v1/namespacev1connect"
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/pat/v1/patv1connect"
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/profile/v1/profilev1connect"
+	"github.com/sergeyslonimsky/elara/internal/proto/elara/session/v1/sessionv1connect"
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/token/v1/tokenv1connect"
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/transfer/v1/transferv1connect"
 	"github.com/sergeyslonimsky/elara/internal/proto/elara/user/v1/userv1connect"
@@ -59,6 +61,7 @@ type V2Handlers struct {
 	Groups       *grouphandler.Handler
 	Tokens       *tokenhandler.Handler
 	PATs         *pathandler.Handler
+	Sessions     *sessionhandler.Handler
 	Capabilities capabilitiesv1connect.CapabilitiesServiceHandler
 }
 
@@ -133,6 +136,11 @@ func initIAMHandlers(handlers *V2Handlers, s *Services, cfg config.Config) {
 
 	handlers.Users = userhandler.New(s.User, cfg.UI.Auth.Type)
 	handlers.Groups = grouphandler.NewHandler(s.Authz, s.Group)
+
+	// Passthrough auth has no users and therefore no sessions to manage.
+	if cfg.UI.Auth.Type != domain.AuthTypeNone {
+		handlers.Sessions = sessionhandler.New(s.Authz, s.Session)
+	}
 }
 
 type server interface {
@@ -219,17 +227,27 @@ func V2Routes(
 	path, handler = filterv1connect.NewFilterServiceHandler(handlers.Filter, privateOpts)
 	server.Mount(path, handler)
 
+	mountIAMRoutes(server, handlers, privateOpts)
+	mountCredentialRoutes(server, handlers, privateOpts)
+}
+
+// mountIAMRoutes mounts the services managing users, groups and users'
+// login sessions. They are present only when UI auth is enabled.
+func mountIAMRoutes(server server, handlers *V2Handlers, opts connect.HandlerOption) {
 	if handlers.Users != nil {
-		path, handler = userv1connect.NewUserServiceHandler(handlers.Users, privateOpts)
+		path, handler := userv1connect.NewUserServiceHandler(handlers.Users, opts)
 		server.Mount(path, handler)
 	}
 
 	if handlers.Groups != nil {
-		path, handler = groupv1connect.NewGroupServiceHandler(handlers.Groups, privateOpts)
+		path, handler := groupv1connect.NewGroupServiceHandler(handlers.Groups, opts)
 		server.Mount(path, handler)
 	}
 
-	mountCredentialRoutes(server, handlers, privateOpts)
+	if handlers.Sessions != nil {
+		path, handler := sessionv1connect.NewSessionServiceHandler(handlers.Sessions, opts)
+		server.Mount(path, handler)
+	}
 }
 
 // mountCredentialRoutes mounts the services managing etcd-port credentials:
