@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/sergeyslonimsky/core/lifecycle"
+	"github.com/eidon-go/core/lifecycle"
 
 	"github.com/sergeyslonimsky/elara/internal/di/config"
 	monitor2 "github.com/sergeyslonimsky/elara/internal/service/monitor"

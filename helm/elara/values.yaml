@@ -99,7 +99,7 @@ config:
     server:
       # -- HTTP/2 port serving ConnectRPC + static UI.
       port: 8080
-      # -- Max duration for reading the request body. `0s` = library default.
+      # -- Max duration for reading the whole request. `0s` = default (1s).
       readTimeout: "0s"
       # -- Max duration for writing the response. Must be long because the
       # service hosts server-streaming RPCs (WatchConfigs, WatchClients).

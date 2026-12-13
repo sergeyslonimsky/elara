@@ -2,9 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
-
-	"github.com/sergeyslonimsky/core/di"
 
 	"github.com/sergeyslonimsky/elara/internal/di/config"
 	"github.com/sergeyslonimsky/elara/internal/service/auth/casbin"
@@ -25,33 +24,26 @@ type Managers struct {
 	Sessions *sessions.Service
 }
 
-// NewServiceManager satisfies di.ServicesInit. The returned di.Rollback is
-// invoked by di.NewContainer only when this function also returns an error —
-// it undoes a partial construction and is discarded on success. Normal
-// shutdown is separate: cmd/service registers Adapters as an app resource.
-func NewServiceManager(
-	ctx context.Context,
-	cfg config.Config,
-) (*Managers, di.Rollback, error) {
+// NewServiceManager builds every service from cfg. When a step fails after
+// the adapters were opened, it shuts them down before returning the error, so
+// a failed construction holds nothing. On success the caller owns the
+// adapters: cmd/service registers them as an app resource.
+func NewServiceManager(ctx context.Context, cfg config.Config) (*Managers, error) {
 	adapters, err := NewAdapters(ctx, cfg)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create adapters: %w", err)
+		return nil, fmt.Errorf("create adapters: %w", err)
 	}
 
 	enforcer, err := casbin.NewEnforcer(adapters.AuthPolicy)
 	if err != nil {
-		_ = adapters.Shutdown(ctx)
-
-		return nil, nil, fmt.Errorf("create enforcer: %w", err)
+		return nil, rollback(ctx, adapters, fmt.Errorf("create enforcer: %w", err))
 	}
 
 	sessionSvc := newSessionService(adapters)
 
 	services, err := NewServices(ctx, adapters, cfg, enforcer, sessionSvc)
 	if err != nil {
-		_ = adapters.Shutdown(ctx)
-
-		return nil, nil, fmt.Errorf("create services: %w", err)
+		return nil, rollback(ctx, adapters, fmt.Errorf("create services: %w", err))
 	}
 
 	handlers := NewV2Handlers(services, sessionSvc, cfg)
@@ -68,11 +60,7 @@ func NewServiceManager(
 		Sessions:     sessionSvc,
 	}
 
-	cleanup := func(ctx context.Context) error {
-		return adapters.Shutdown(ctx)
-	}
-
-	return mgrs, cleanup, nil
+	return mgrs, nil
 }
 
 // NewManagers is a legacy-compatibility helper for NewServiceManager.
@@ -100,4 +88,14 @@ func newSessionService(a *Adapters) *sessions.Service {
 		a.SessionEventRepo,
 		sessions.RealClock{},
 	)
+}
+
+// rollback shuts down the adapters of a failed construction and returns cause
+// joined with the shutdown error, if any.
+func rollback(ctx context.Context, adapters *Adapters, cause error) error {
+	if err := adapters.Shutdown(ctx); err != nil {
+		return errors.Join(cause, fmt.Errorf("rollback after init failure: %w", err))
+	}
+
+	return cause
 }

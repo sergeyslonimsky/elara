@@ -1,15 +1,13 @@
 # Configuration reference
 
-Elara is configured entirely through [Viper](https://github.com/spf13/viper).
-Values can come from a config file, but **environment variables override every
+Values can come from config files, but **environment variables override every
 other source** — so a container deployment can be driven purely by env vars with
 no config file at all.
 
 ## Environment-variable naming
 
-Config keys are dotted (e.g. `ui.auth.basicAuth.username`). Viper is set up with
-`AutomaticEnv()` and a `.` → `_` key replacer, then uppercases the whole key.
-The mapping is therefore mechanical:
+Config keys are dotted (e.g. `ui.auth.basicAuth.username`). The environment
+variable for a key is the key upper-cased, with `.` (and `-`) replaced by `_`:
 
 ```text
 ui.auth.basicAuth.username   →   UI_AUTH_BASICAUTH_USERNAME
@@ -20,13 +18,33 @@ camelCase segments are **not** split on case — `basicAuth` becomes `BASICAUTH`
 not `BASIC_AUTH`. Every env var in the tables below was derived from this rule
 and cross-checked against the key strings in `internal/di/config/`.
 
-## Config file for local installs
+A variable that is set but empty (or only whitespace) counts as not set, so the
+next source — a config file or the default — applies.
+
+Values are read strictly: a duration needs a unit (`30s`, not `30`), a boolean
+is one of `true/false`, `yes/no`, `on/off`, `1/0`, and a number must be a whole
+number where an integer is expected. A value that does not parse is logged as a
+warning and the setting falls back to its default.
+
+## Config files
+
+`CONFIG_FILES` lists the config files to read, comma-separated:
+
+```bash
+CONFIG_FILES=/etc/elara/config.yaml,/etc/elara/secrets.yaml ./elara
+```
+
+Files are merged in order (later files win) and every file must exist. The format
+follows the extension: `.yaml`, `.yml` or no extension is YAML, `.json` is JSON.
+Each entry is a file path; a directory is not accepted.
+
+### Config file for local installs
 
 When you run the `elara` binary directly (rather than the container image),
-it auto-loads `~/.elara/config.yaml` if that file exists — no `APP_CONFIG_FILE_PATH`
-needed. This is skipped entirely if you already set `APP_CONFIG_FILE_PATH` /
-`APP_CONFIG_FILE_PATHS` yourself, and it never applies inside the container
-image, which always configures itself through environment variables.
+it auto-loads `~/.elara/config.yaml` if that file exists — no `CONFIG_FILES`
+needed. This is skipped entirely if you set `CONFIG_FILES` yourself, and it
+never applies inside the container image, which always configures itself
+through environment variables.
 
 ```yaml
 # ~/.elara/config.yaml
@@ -50,7 +68,7 @@ Environment variables still override anything set here.
 | Env Var | Config Key | Default | Description |
 |---|---|---|---|
 | `UI_SERVER_PORT` | `ui.server.port` | `8080` | Port for the HTTP/2 server that serves the Web UI, the ConnectRPC API, and (when enabled) `/metrics`. |
-| `UI_SERVER_READTIMEOUT` | `ui.server.readTimeout` | `0` (no timeout) | Max duration for reading a request. Accepts Go durations (`5s`, `250ms`). |
+| `UI_SERVER_READTIMEOUT` | `ui.server.readTimeout` | `1s` | Max duration for reading a whole request, body included. Accepts Go durations (`5s`, `250ms`); `0` means the default, a negative value means no timeout. |
 | `UI_SERVER_WRITETIMEOUT` | `ui.server.writeTimeout` | `24h` | Max duration for writing a response. Defaults to 24h because server-streaming RPCs (`WatchClients`, `WatchClient`) are hosted on this port and must not be cut off mid-stream. Lower it only if you do not use watch streams. |
 | `CLIENT_ETCD_PORT` | `client.etcd.port` | `2379` | Port for the etcd-compatible gRPC API consumed by `etcdctl` and typed clients. |
 | `CLIENT_ETCD_ADVERTISE_URLS` | `client.etcd.advertise_urls` | `http://<hostname>:<port>` | Comma-separated client URLs the etcd API advertises in `MemberList`. A `clientv3` with endpoint auto-sync (`AutoSyncInterval`) replaces its endpoints with them, so they must be how clients reach the server — a Service DNS name or load balancer address, not the pod's own name. Each must be an absolute `http://` or `https://` URL; anything else fails at startup. The Helm chart sets the Service's in-cluster DNS name unless `config.client.etcd.advertiseUrls` is given. |
@@ -64,7 +82,7 @@ Environment variables still override anything set here.
 |---|---|---|---|
 | `METRICS_ENABLED` | `metrics.enabled` | `false` | When `true`, the HTTP server serves Prometheus-format metrics at `/metrics` (scrapeable by Prometheus / a `ServiceMonitor`). |
 | `TRACING_ENABLED` | `tracing.enabled` | `false` | When `true`, Elara creates spans for HTTP requests and gRPC RPCs and pushes them via OTLP. Requires `TRACING_OTLP_ENDPOINT`. |
-| `TRACING_OTLP_ENDPOINT` | `tracing.otlp.endpoint` | _(empty)_ | OTLP collector endpoint (OTel Collector, Tempo, or Jaeger OTLP gateway). Required when tracing is enabled; validated at startup. |
+| `TRACING_OTLP_ENDPOINT` | `tracing.otlp.endpoint` | _(empty)_ | OTLP/HTTP collector endpoint (OTel Collector, Tempo, or Jaeger OTLP gateway): a base URL such as `http://otel-collector:4318` (`https://` uses TLS), or a bare `host:port`, which means plain HTTP. `/v1/traces` is appended. Required when tracing is enabled; validated at startup. |
 | `LOG_LEVEL` | `log.level` | `info` | Structured-log verbosity: `debug` \| `info` \| `warn` \| `error`. |
 | `LOG_FORMAT` | `log.format` | `json` | Log output format: `json` \| `text`. |
 | `LOG_NOSOURCE` | `log.noSource` | `false` | When `true`, omit source file/line from log records. |

@@ -2,19 +2,34 @@ package di
 
 import (
 	"context"
+	"fmt"
 
-	"github.com/sergeyslonimsky/core/di"
+	coreconfig "github.com/eidon-go/core/config"
 
 	"github.com/sergeyslonimsky/elara/internal/di/config"
 	"github.com/sergeyslonimsky/elara/internal/di/service"
 )
 
-type Container = di.Container[config.Config, *service.Managers]
+// Container is the configuration and the services built from it.
+type Container struct {
+	Config   config.Config
+	Services *service.Managers
+}
 
-func LoadContainer(ctx context.Context) (*Container, error) {
-	return di.NewContainer[config.Config, *service.Managers](
-		ctx,
-		config.NewConfig,
-		service.NewServiceManager,
-	)
+// LoadContainer reads the configuration, then builds the services from it.
+// opts add configuration sources (see config.LocalFileOptions). If building
+// the services fails, whatever they had acquired is released before the error
+// is returned; on success the caller owns Services.Adapters.
+func LoadContainer(ctx context.Context, opts ...coreconfig.Option) (*Container, error) {
+	cfg, err := config.NewConfig(ctx, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("init config: %w", err)
+	}
+
+	services, err := service.NewServiceManager(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("init services: %w", err)
+	}
+
+	return &Container{Config: cfg, Services: services}, nil
 }

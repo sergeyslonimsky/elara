@@ -1,10 +1,10 @@
 package main
 
 import (
-	"context"
 	"fmt"
+	"strings"
 
-	coreotel "github.com/sergeyslonimsky/core/otel"
+	coreotel "github.com/eidon-go/core/contrib/otel"
 
 	"github.com/sergeyslonimsky/elara/internal/di/config"
 	"github.com/sergeyslonimsky/elara/internal/di/service"
@@ -27,28 +27,43 @@ func setupMetrics(cfg config.Config) (*service.PrometheusMetrics, error) {
 	return pm, nil
 }
 
-// setupTracing initialises the core/otel tracer with an OTLP HTTP trace
-// exporter when cfg.Tracing.Enabled is true. Metrics and logs are left
-// off: metrics go via Prometheus pull (see setupMetrics), logs go to
+// setupTracing initialises the OpenTelemetry SDK with an OTLP HTTP trace
+// exporter when cfg.Tracing.Enabled is true and installs it as the otel
+// global, which the HTTP and gRPC servers instrument with. Metrics and logs
+// are left off: metrics go via Prometheus pull (see setupMetrics), logs go to
 // stdout as JSON and are picked up by the cluster log collector.
 //
-// When tracing is disabled, returns a noop Provider so the lifecycle
-// registration path stays uniform.
-func setupTracing(ctx context.Context, cfg config.Config) (*coreotel.Provider, error) {
+// When tracing is disabled, the returned Provider exports nothing and the
+// globals stay untouched, so the lifecycle registration path stays uniform.
+func setupTracing(cfg config.Config) (*coreotel.Provider, error) {
 	otelCfg := coreotel.Config{ //nolint:exhaustruct // we intentionally only enable traces
-		Disabled:       !cfg.Tracing.Enabled,
-		OTelHost:       cfg.Tracing.OTLPEndpoint,
 		ServiceName:    cfg.ServiceName,
 		ServiceVersion: cfg.ServiceVersion,
-		EnableTracer:   cfg.Tracing.Enabled,
-		EnableMetrics:  false,
-		EnableLogger:   false,
+		Traces:         cfg.Tracing.Enabled,
 	}
 
-	provider, err := coreotel.Setup(ctx, otelCfg)
+	if cfg.Tracing.Enabled {
+		otelCfg.Endpoint = otlpEndpointURL(cfg.Tracing.OTLPEndpoint)
+	}
+
+	provider, err := coreotel.New(otelCfg)
 	if err != nil {
 		return nil, fmt.Errorf("otel setup: %w", err)
 	}
 
+	if cfg.Tracing.Enabled {
+		provider.SetGlobal()
+	}
+
 	return provider, nil
+}
+
+// otlpEndpointURL accepts the endpoint as a URL ("http://collector:4318") or
+// as a bare host:port, which has always meant plain HTTP.
+func otlpEndpointURL(endpoint string) string {
+	if endpoint == "" || strings.Contains(endpoint, "://") {
+		return endpoint
+	}
+
+	return "http://" + endpoint
 }

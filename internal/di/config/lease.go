@@ -3,7 +3,7 @@ package config
 import (
 	"time"
 
-	"github.com/sergeyslonimsky/core/di"
+	coreconfig "github.com/eidon-go/core/config"
 )
 
 const (
@@ -39,27 +39,27 @@ type Lease struct {
 	SweepBatch          int
 }
 
-func newLeaseConfig(cfg *di.Config) Lease {
-	threshold := di.Get[float64](cfg, "lease.checkpoint.threshold")
+func newLeaseConfig(cfg *coreconfig.Config) Lease {
+	threshold := coreconfig.Get[float64](cfg, "lease.checkpoint.threshold")
 	if threshold <= 0 {
 		threshold = defaultLeaseCheckpointThreshold
 	}
 
 	return Lease{
 		MinTTL: durOrDefault(
-			di.Get[time.Duration](cfg, "lease.ttl.min"),
+			coreconfig.Get[time.Duration](cfg, "lease.ttl.min"),
 			defaultLeaseMinTTL,
 		),
 		// Not durOrDefault: zero is a meaningful value here (unbounded), and the
 		// helper would replace it with the default.
-		MaxTTL:              di.Get[time.Duration](cfg, "lease.ttl.max"),
+		MaxTTL:              coreconfig.Get[time.Duration](cfg, "lease.ttl.max"),
 		CheckpointThreshold: threshold,
 		SweepInterval: durOrDefault(
-			di.Get[time.Duration](cfg, "lease.sweep.interval"),
+			coreconfig.Get[time.Duration](cfg, "lease.sweep.interval"),
 			defaultLeaseSweepInterval,
 		),
 		SweepBatch: intOrDefault(
-			di.Get[int](cfg, "lease.sweep.batch"),
+			coreconfig.Get[int](cfg, "lease.sweep.batch"),
 			defaultLeaseSweepBatch,
 		),
 	}

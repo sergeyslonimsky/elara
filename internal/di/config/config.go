@@ -7,7 +7,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/sergeyslonimsky/core/di"
+	coreconfig "github.com/eidon-go/core/config"
+	"github.com/eidon-go/core/contrib/config/yaml"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )
@@ -28,6 +29,11 @@ const (
 	// request — otherwise streams get cut every N seconds. 24h means streams
 	// effectively live until the client closes them.
 	defaultFrontendWriteTimeout = 24 * time.Hour
+
+	// defaultFrontendReadTimeout bounds reading a whole request on the
+	// frontend port: requests there are small unary RPCs and forms, so a
+	// client that takes longer to send one is stalled, not slow.
+	defaultFrontendReadTimeout = time.Second
 
 	// defaultServiceName is embedded in Prometheus/OTLP resource labels
 	// when operators don't override it.
@@ -119,10 +125,19 @@ type TracingConfig struct {
 	OTLPEndpoint string
 }
 
-func NewConfig(ctx context.Context) (Config, error) {
-	cfg, err := di.NewConfig(ctx)
+// NewConfig reads the configuration from the files listed in CONFIG_FILES
+// (comma-separated, YAML or JSON, later files win), the sources opts add (see
+// LocalFileOptions) and the environment, which overrides every key under its
+// upper-cased name: config.data.path is CONFIG_DATA_PATH.
+func NewConfig(ctx context.Context, opts ...coreconfig.Option) (Config, error) {
+	sources := []coreconfig.Option{
+		coreconfig.WithParser(yaml.Parse, yaml.Extensions()...),
+		coreconfig.WithEnvBootstrap(),
+	}
+
+	cfg, err := coreconfig.New(ctx, append(sources, opts...)...)
 	if err != nil {
-		return Config{}, fmt.Errorf("init di config: %w", err)
+		return Config{}, fmt.Errorf("load config: %w", err)
 	}
 
 	ui, err := newUIConfig(cfg)
@@ -137,34 +152,34 @@ func NewConfig(ctx context.Context) (Config, error) {
 		Client: client,
 		HTTP:   newHTTPConfig(cfg),
 
-		DataPath:       di.GetOrDefault(cfg, "config.data.path", defaultDataPath()),
-		ServiceName:    di.GetOrDefault(cfg, "service.name", defaultServiceName),
-		ServiceVersion: di.Get[string](cfg, "service.version"),
+		DataPath:       coreconfig.GetOrDefault(cfg, "config.data.path", defaultDataPath()),
+		ServiceName:    coreconfig.GetOrDefault(cfg, "service.name", defaultServiceName),
+		ServiceVersion: coreconfig.Get[string](cfg, "service.version"),
 		Metrics: MetricsConfig{
 			// Reads metrics.enabled / METRICS_ENABLED. Default: false.
-			Enabled: di.Get[bool](cfg, "metrics.enabled"),
+			Enabled: coreconfig.Get[bool](cfg, "metrics.enabled"),
 		},
 		Tracing: TracingConfig{
 			// Reads tracing.enabled / TRACING_ENABLED. Default: false.
-			Enabled: di.Get[bool](cfg, "tracing.enabled"),
+			Enabled: coreconfig.Get[bool](cfg, "tracing.enabled"),
 			// Reads tracing.otlp.endpoint / TRACING_OTLP_ENDPOINT.
 			// Required when Tracing.Enabled is true; validated at setup.
-			OTLPEndpoint: di.Get[string](cfg, "tracing.otlp.endpoint"),
+			OTLPEndpoint: coreconfig.Get[string](cfg, "tracing.otlp.endpoint"),
 		},
 		Log: LogConfig{
-			Level:    di.GetOrDefault(cfg, "log.level", defaultLogLevel),
-			Format:   di.GetOrDefault(cfg, "log.format", defaultLogFormat),
-			NoSource: di.Get[bool](cfg, "log.noSource"),
+			Level:    coreconfig.GetOrDefault(cfg, "log.level", defaultLogLevel),
+			Format:   coreconfig.GetOrDefault(cfg, "log.format", defaultLogFormat),
+			NoSource: coreconfig.Get[bool](cfg, "log.noSource"),
 		},
 		Demo: DemoConfig{
 			// Reads demo.mode / DEMO_MODE. Default: false.
-			Enabled: di.Get[bool](cfg, "demo.mode"),
+			Enabled: coreconfig.Get[bool](cfg, "demo.mode"),
 		},
 		Lease:                      newLeaseConfig(cfg),
 		History:                    newHistoryConfig(cfg),
 		Watch:                      newWatchConfig(cfg),
 		AuthRetention:              newAuthRetentionConfig(cfg),
-		DangerouslySkipPermissions: di.Get[bool](cfg, "dangerously.skip.permissions"),
+		DangerouslySkipPermissions: coreconfig.Get[bool](cfg, "dangerously.skip.permissions"),
 	}
 
 	if err := c.validateSkipPermissions(); err != nil {

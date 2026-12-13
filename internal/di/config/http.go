@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/sergeyslonimsky/core/di"
+	coreconfig "github.com/eidon-go/core/config"
 )
 
 // ErrInvalidAllowedOrigin is returned when an http.cors.allowed_origins entry
@@ -25,10 +25,10 @@ type CORS struct {
 	AllowedOrigins []string
 }
 
-func newHTTPConfig(cfg *di.Config) HTTP {
+func newHTTPConfig(cfg *coreconfig.Config) HTTP {
 	return HTTP{
 		CORS: CORS{
-			AllowedOrigins: di.Get[[]string](cfg, "http.cors.allowed_origins"),
+			AllowedOrigins: coreconfig.Get[[]string](cfg, "http.cors.allowed_origins"),
 		},
 	}
 }

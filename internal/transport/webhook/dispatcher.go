@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sergeyslonimsky/core/lifecycle"
+	"github.com/eidon-go/core/lifecycle"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 )

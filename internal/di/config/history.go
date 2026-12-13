@@ -3,7 +3,7 @@ package config
 import (
 	"time"
 
-	"github.com/sergeyslonimsky/core/di"
+	coreconfig "github.com/eidon-go/core/config"
 )
 
 const (
@@ -28,15 +28,15 @@ type History struct {
 	PruneBatch      int
 }
 
-func newHistoryConfig(cfg *di.Config) History {
+func newHistoryConfig(cfg *coreconfig.Config) History {
 	return History{
-		RetainRevisions: max(di.Get[int64](cfg, "history.retainRevisions"), 0),
+		RetainRevisions: max(coreconfig.Get[int64](cfg, "history.retainRevisions"), 0),
 		PruneInterval: durOrDefault(
-			di.Get[time.Duration](cfg, "history.prune.interval"),
+			coreconfig.Get[time.Duration](cfg, "history.prune.interval"),
 			defaultHistoryPruneInterval,
 		),
 		PruneBatch: intOrDefault(
-			di.Get[int](cfg, "history.prune.batch"),
+			coreconfig.Get[int](cfg, "history.prune.batch"),
 			defaultHistoryPruneBatch,
 		),
 	}

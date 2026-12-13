@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/sergeyslonimsky/core/di"
-	coregrpc "github.com/sergeyslonimsky/core/grpc"
+	coreconfig "github.com/eidon-go/core/config"
+	coregrpc "github.com/eidon-go/core/contrib/grpc"
 )
 
 type Client struct {
@@ -60,34 +60,40 @@ func (c PATConfig) validate() error {
 	return nil
 }
 
-func newClientConfig(cfg *di.Config) Client {
-	port := di.GetOrDefault(cfg, "client.etcd.port", defaultGRPCPort)
+func newClientConfig(cfg *coreconfig.Config) Client {
+	port := coreconfig.GetOrDefault(cfg, "client.etcd.port", defaultGRPCPort)
 
 	return Client{
 		EtcdServer: coregrpc.Config{
-			Port: port,
+			Addr: ":" + port,
 		},
-		EtcdAdvertiseURLs: etcdAdvertiseURLs(di.Get[string](cfg, "client.etcd.advertise_urls"), port),
+		EtcdAdvertiseURLs: etcdAdvertiseURLs(coreconfig.Get[string](cfg, "client.etcd.advertise_urls"), port),
 		Auth: ClientAuth{
-			Enabled: di.Get[bool](cfg, "client.auth.enabled"),
+			Enabled: coreconfig.Get[bool](cfg, "client.auth.enabled"),
 			PAT: PATConfig{
-				DefaultTTL: durOrDefault(di.Get[time.Duration](cfg, "client.auth.pat.default_ttl"), defaultPATTTL),
-				MaxTTL:     durOrDefault(di.Get[time.Duration](cfg, "client.auth.pat.max_ttl"), defaultPATMaxTTL),
+				DefaultTTL: durOrDefault(
+					coreconfig.Get[time.Duration](cfg, "client.auth.pat.default_ttl"),
+					defaultPATTTL,
+				),
+				MaxTTL: durOrDefault(
+					coreconfig.Get[time.Duration](cfg, "client.auth.pat.max_ttl"),
+					defaultPATMaxTTL,
+				),
 			},
 		},
 		History: ClientHistory{
 			MaxRecords: intOrDefault(
-				di.Get[int](cfg, "client.history.max_records"),
+				coreconfig.Get[int](cfg, "client.history.max_records"),
 				defaultClientHistoryMaxRecords,
 			),
 			MaxAge: durOrDefault(
-				di.Get[time.Duration](cfg, "client.history.max_age"),
+				coreconfig.Get[time.Duration](cfg, "client.history.max_age"),
 				defaultClientHistoryMaxAge,
 			),
 		},
 		RecentEvents: ClientRecentEvents{
 			Capacity: intOrDefault(
-				di.Get[int](cfg, "client.recent_events.capacity"),
+				coreconfig.Get[int](cfg, "client.recent_events.capacity"),
 				defaultClientRecentEventsCap,
 			),
 		},

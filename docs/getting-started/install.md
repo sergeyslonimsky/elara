@@ -33,7 +33,8 @@ your platform, extract it, and run:
     archive or the container image. See [CLI Reference](../reference/cli.md).
 
 With no config at all, it stores its bbolt state at `~/.elara/data/elara.db`
-and auto-loads `~/.elara/config.yaml` if you create one — see
+and auto-loads `~/.elara/config.yaml` if you create one (unless `CONFIG_FILES`
+names other files) — see
 [Configuration](../deployment/configuration.md#config-file-for-local-installs).
 
 ## Kubernetes (Helm)

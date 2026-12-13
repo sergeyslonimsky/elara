@@ -3,7 +3,7 @@ package config
 import (
 	"time"
 
-	"github.com/sergeyslonimsky/core/di"
+	coreconfig "github.com/eidon-go/core/config"
 )
 
 // defaultWatchProgressNotifyInterval is etcd's own default for
@@ -18,10 +18,10 @@ type Watch struct {
 	ProgressNotifyInterval time.Duration
 }
 
-func newWatchConfig(cfg *di.Config) Watch {
+func newWatchConfig(cfg *coreconfig.Config) Watch {
 	return Watch{
 		ProgressNotifyInterval: durOrDefault(
-			di.Get[time.Duration](cfg, "watch.progressNotify.interval"),
+			coreconfig.Get[time.Duration](cfg, "watch.progressNotify.interval"),
 			defaultWatchProgressNotifyInterval,
 		),
 	}
