@@ -40,6 +40,9 @@ const (
 	ProfileServiceChangePasswordProcedure = "/elara.profile.v1.ProfileService/ChangePassword"
 	// ProfileServiceLogoutProcedure is the fully-qualified name of the ProfileService's Logout RPC.
 	ProfileServiceLogoutProcedure = "/elara.profile.v1.ProfileService/Logout"
+	// ProfileServiceCreateCLIAuthCodeProcedure is the fully-qualified name of the ProfileService's
+	// CreateCLIAuthCode RPC.
+	ProfileServiceCreateCLIAuthCodeProcedure = "/elara.profile.v1.ProfileService/CreateCLIAuthCode"
 )
 
 // ProfileServiceClient is a client for the elara.profile.v1.ProfileService service.
@@ -49,6 +52,10 @@ type ProfileServiceClient interface {
 	// current_password is required unless password_change_required is true in the session
 	ChangePassword(context.Context, *connect.Request[v1.ChangePasswordRequest]) (*connect.Response[v1.ChangePasswordResponse], error)
 	Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[v1.LogoutResponse], error)
+	// Approves an `elara auth login` on this machine: mints a one-time code,
+	// valid for 60 s, that the CLI exchanges through
+	// AuthService.ExchangeCLIAuthCode for a CLI session of the calling user.
+	CreateCLIAuthCode(context.Context, *connect.Request[v1.CreateCLIAuthCodeRequest]) (*connect.Response[v1.CreateCLIAuthCodeResponse], error)
 }
 
 // NewProfileServiceClient constructs a client for the elara.profile.v1.ProfileService service. By
@@ -80,14 +87,21 @@ func NewProfileServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(profileServiceMethods.ByName("Logout")),
 			connect.WithClientOptions(opts...),
 		),
+		createCLIAuthCode: connect.NewClient[v1.CreateCLIAuthCodeRequest, v1.CreateCLIAuthCodeResponse](
+			httpClient,
+			baseURL+ProfileServiceCreateCLIAuthCodeProcedure,
+			connect.WithSchema(profileServiceMethods.ByName("CreateCLIAuthCode")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // profileServiceClient implements ProfileServiceClient.
 type profileServiceClient struct {
-	me             *connect.Client[v1.MeRequest, v1.MeResponse]
-	changePassword *connect.Client[v1.ChangePasswordRequest, v1.ChangePasswordResponse]
-	logout         *connect.Client[v1.LogoutRequest, v1.LogoutResponse]
+	me                *connect.Client[v1.MeRequest, v1.MeResponse]
+	changePassword    *connect.Client[v1.ChangePasswordRequest, v1.ChangePasswordResponse]
+	logout            *connect.Client[v1.LogoutRequest, v1.LogoutResponse]
+	createCLIAuthCode *connect.Client[v1.CreateCLIAuthCodeRequest, v1.CreateCLIAuthCodeResponse]
 }
 
 // Me calls elara.profile.v1.ProfileService.Me.
@@ -105,6 +119,11 @@ func (c *profileServiceClient) Logout(ctx context.Context, req *connect.Request[
 	return c.logout.CallUnary(ctx, req)
 }
 
+// CreateCLIAuthCode calls elara.profile.v1.ProfileService.CreateCLIAuthCode.
+func (c *profileServiceClient) CreateCLIAuthCode(ctx context.Context, req *connect.Request[v1.CreateCLIAuthCodeRequest]) (*connect.Response[v1.CreateCLIAuthCodeResponse], error) {
+	return c.createCLIAuthCode.CallUnary(ctx, req)
+}
+
 // ProfileServiceHandler is an implementation of the elara.profile.v1.ProfileService service.
 type ProfileServiceHandler interface {
 	Me(context.Context, *connect.Request[v1.MeRequest]) (*connect.Response[v1.MeResponse], error)
@@ -112,6 +131,10 @@ type ProfileServiceHandler interface {
 	// current_password is required unless password_change_required is true in the session
 	ChangePassword(context.Context, *connect.Request[v1.ChangePasswordRequest]) (*connect.Response[v1.ChangePasswordResponse], error)
 	Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[v1.LogoutResponse], error)
+	// Approves an `elara auth login` on this machine: mints a one-time code,
+	// valid for 60 s, that the CLI exchanges through
+	// AuthService.ExchangeCLIAuthCode for a CLI session of the calling user.
+	CreateCLIAuthCode(context.Context, *connect.Request[v1.CreateCLIAuthCodeRequest]) (*connect.Response[v1.CreateCLIAuthCodeResponse], error)
 }
 
 // NewProfileServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -139,6 +162,12 @@ func NewProfileServiceHandler(svc ProfileServiceHandler, opts ...connect.Handler
 		connect.WithSchema(profileServiceMethods.ByName("Logout")),
 		connect.WithHandlerOptions(opts...),
 	)
+	profileServiceCreateCLIAuthCodeHandler := connect.NewUnaryHandler(
+		ProfileServiceCreateCLIAuthCodeProcedure,
+		svc.CreateCLIAuthCode,
+		connect.WithSchema(profileServiceMethods.ByName("CreateCLIAuthCode")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/elara.profile.v1.ProfileService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ProfileServiceMeProcedure:
@@ -147,6 +176,8 @@ func NewProfileServiceHandler(svc ProfileServiceHandler, opts ...connect.Handler
 			profileServiceChangePasswordHandler.ServeHTTP(w, r)
 		case ProfileServiceLogoutProcedure:
 			profileServiceLogoutHandler.ServeHTTP(w, r)
+		case ProfileServiceCreateCLIAuthCodeProcedure:
+			profileServiceCreateCLIAuthCodeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -166,4 +197,8 @@ func (UnimplementedProfileServiceHandler) ChangePassword(context.Context, *conne
 
 func (UnimplementedProfileServiceHandler) Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[v1.LogoutResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("elara.profile.v1.ProfileService.Logout is not implemented"))
+}
+
+func (UnimplementedProfileServiceHandler) CreateCLIAuthCode(context.Context, *connect.Request[v1.CreateCLIAuthCodeRequest]) (*connect.Response[v1.CreateCLIAuthCodeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("elara.profile.v1.ProfileService.CreateCLIAuthCode is not implemented"))
 }

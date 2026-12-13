@@ -9,12 +9,14 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	v2 "github.com/sergeyslonimsky/elara/internal/handler/v2"
 	sessions_handler "github.com/sergeyslonimsky/elara/internal/handler/v2/sessions"
 	authv1 "github.com/sergeyslonimsky/elara/internal/proto/elara/auth/v1"
 	authuc "github.com/sergeyslonimsky/elara/internal/usecase/auth"
+	"github.com/sergeyslonimsky/elara/internal/usecase/clilogin"
 )
 
 //go:generate mockgen -destination=mocks/handler_mock.go -package=auth_mock -source=handler.go
@@ -38,13 +40,29 @@ type (
 		Callback(ctx context.Context, params authuc.CallbackParams) (*domain.User, *domain.Session, error)
 		BasicLogin(ctx context.Context, params authuc.LoginParams) (*domain.User, *domain.Session, error)
 	}
+
+	cliLogin interface {
+		Exchange(ctx context.Context, in clilogin.ExchangeInput) (*domain.User, *domain.Session, error)
+	}
 )
 
 // Handler implements authv1connect.AuthServiceHandler.
 type Handler struct {
 	uc           usecase
+	cli          cliLogin
 	authType     domain.AuthType
 	secureCookie bool
+}
+
+// Option configures optional parts of the Handler.
+type Option func(*Handler)
+
+// WithCLILogin enables ExchangeCLIAuthCode. Without it the RPC reports the
+// feature as unavailable.
+func WithCLILogin(cli cliLogin) Option {
+	return func(h *Handler) {
+		h.cli = cli
+	}
 }
 
 // NewHandler returns a new Handler wired with the login use cases.
@@ -52,12 +70,19 @@ func NewHandler(
 	uc usecase,
 	authType domain.AuthType,
 	secureCookie bool,
+	opts ...Option,
 ) *Handler {
-	return &Handler{
+	h := &Handler{
 		uc:           uc,
 		authType:     authType,
 		secureCookie: secureCookie,
 	}
+
+	for _, opt := range opts {
+		opt(h)
+	}
+
+	return h
 }
 
 func (h *Handler) GetAuthInfo(
@@ -172,6 +197,37 @@ func (h *Handler) BasicLogin(
 	sessions_handler.SetSessionCookie(resp.Header(), sess.ID, sess.ExpiresAt, h.secureCookie)
 
 	return resp, nil
+}
+
+// ExchangeCLIAuthCode is public: the one-time code and the PKCE verifier are
+// the credentials. No cookie is set — the CLI keeps the session id itself.
+func (h *Handler) ExchangeCLIAuthCode(
+	ctx context.Context,
+	req *connect.Request[authv1.ExchangeCLIAuthCodeRequest],
+) (*connect.Response[authv1.ExchangeCLIAuthCodeResponse], error) {
+	if h.cli == nil {
+		return nil, connect.NewError(
+			connect.CodeUnimplemented,
+			fmt.Errorf("cli login is not available: %w", domain.ErrFeatureNotAvailable),
+		)
+	}
+
+	user, sess, err := h.cli.Exchange(ctx, clilogin.ExchangeInput{
+		Code:        req.Msg.GetCode(),
+		Verifier:    req.Msg.GetCodeVerifier(),
+		RedirectURI: req.Msg.GetRedirectUri(),
+		IP:          v2.ClientIP(req.Header(), req.Peer().Addr),
+		UserAgent:   req.Header().Get("User-Agent"),
+	})
+	if err != nil {
+		return nil, v2.ToConnectError(err)
+	}
+
+	return connect.NewResponse(&authv1.ExchangeCLIAuthCodeResponse{
+		SessionId: sess.ID,
+		ExpiresAt: timestamppb.New(sess.ExpiresAt),
+		Email:     user.Email,
+	}), nil
 }
 
 func (h *Handler) exchangeOIDCCallback(

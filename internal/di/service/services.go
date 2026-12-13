@@ -3,17 +3,20 @@ package service
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/sergeyslonimsky/elara/internal/di/config"
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/service/auth"
 	"github.com/sergeyslonimsky/elara/internal/service/auth/casbin"
+	"github.com/sergeyslonimsky/elara/internal/service/auth/clicode"
 	"github.com/sergeyslonimsky/elara/internal/service/auth/pats"
 	"github.com/sergeyslonimsky/elara/internal/service/auth/sessions"
 	"github.com/sergeyslonimsky/elara/internal/service/authz"
 	"github.com/sergeyslonimsky/elara/internal/service/schemavalidator"
 	authuc "github.com/sergeyslonimsky/elara/internal/usecase/auth"
 	clientsuc "github.com/sergeyslonimsky/elara/internal/usecase/clients"
+	cliloginuc "github.com/sergeyslonimsky/elara/internal/usecase/clilogin"
 	configuc "github.com/sergeyslonimsky/elara/internal/usecase/config"
 	dashboarduc "github.com/sergeyslonimsky/elara/internal/usecase/dashboard"
 	etcdauthuc "github.com/sergeyslonimsky/elara/internal/usecase/etcdauth"
@@ -53,6 +56,8 @@ type Services struct {
 	// Auth RPCs. It does no authorization of its own.
 	EtcdAuth *etcdauthuc.Service
 	Auth     *authuc.Service
+	// CLILogin is the elara CLI's browser login. Nil whenever Auth is.
+	CLILogin *cliloginuc.Service
 	Filter   *filteruc.Service
 	Lease    *leaseuc.Service
 
@@ -245,6 +250,7 @@ func configureAuthService(
 		userSvc,
 		sessionSvc,
 	)
+	services.CLILogin = cliloginuc.New(a.StorageManager, clicode.New(time.Now), a.AuthUsers, sessionSvc)
 
 	return nil
 }

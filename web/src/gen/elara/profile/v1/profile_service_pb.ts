@@ -4,6 +4,7 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import { file_buf_validate_validate } from "../../../buf/validate/validate_pb";
 import type { PermissionAssignment } from "../../common/v1/permission_pb";
 import { file_elara_common_v1_permission } from "../../common/v1/permission_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +13,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file elara/profile/v1/profile_service.proto.
  */
 export const file_elara_profile_v1_profile_service: GenFile = /*@__PURE__*/
-  fileDesc("CiZlbGFyYS9wcm9maWxlL3YxL3Byb2ZpbGVfc2VydmljZS5wcm90bxIQZWxhcmEucHJvZmlsZS52MSILCglNZVJlcXVlc3QimAEKCk1lUmVzcG9uc2USDQoFZW1haWwYASABKAkSDAoEbmFtZRgCIAEoCRIPCgdwaWN0dXJlGAMgASgJEiAKGHBhc3N3b3JkX2NoYW5nZV9yZXF1aXJlZBgEIAEoCBI6CgtwZXJtaXNzaW9ucxgFIAMoCzIlLmVsYXJhLmNvbW1vbi52MS5QZXJtaXNzaW9uQXNzaWdubWVudCJhChVDaGFuZ2VQYXNzd29yZFJlcXVlc3QSHQoQY3VycmVudF9wYXNzd29yZBgBIAEoCUgAiAEBEhQKDG5ld19wYXNzd29yZBgCIAEoCUITChFfY3VycmVudF9wYXNzd29yZCIYChZDaGFuZ2VQYXNzd29yZFJlc3BvbnNlIg8KDUxvZ291dFJlcXVlc3QiEAoOTG9nb3V0UmVzcG9uc2UygwIKDlByb2ZpbGVTZXJ2aWNlEj8KAk1lEhsuZWxhcmEucHJvZmlsZS52MS5NZVJlcXVlc3QaHC5lbGFyYS5wcm9maWxlLnYxLk1lUmVzcG9uc2USYwoOQ2hhbmdlUGFzc3dvcmQSJy5lbGFyYS5wcm9maWxlLnYxLkNoYW5nZVBhc3N3b3JkUmVxdWVzdBooLmVsYXJhLnByb2ZpbGUudjEuQ2hhbmdlUGFzc3dvcmRSZXNwb25zZRJLCgZMb2dvdXQSHy5lbGFyYS5wcm9maWxlLnYxLkxvZ291dFJlcXVlc3QaIC5lbGFyYS5wcm9maWxlLnYxLkxvZ291dFJlc3BvbnNlQtkBChRjb20uZWxhcmEucHJvZmlsZS52MUITUHJvZmlsZVNlcnZpY2VQcm90b1ABWkpnaXRodWIuY29tL3NlcmdleXNsb25pbXNreS9lbGFyYS9pbnRlcm5hbC9wcm90by9lbGFyYS9wcm9maWxlL3YxO3Byb2ZpbGV2MaICA0VQWKoCEEVsYXJhLlByb2ZpbGUuVjHKAhBFbGFyYVxQcm9maWxlXFYx4gIcRWxhcmFcUHJvZmlsZVxWMVxHUEJNZXRhZGF0YeoCEkVsYXJhOjpQcm9maWxlOjpWMWIGcHJvdG8z", [file_elara_common_v1_permission]);
+  fileDesc("CiZlbGFyYS9wcm9maWxlL3YxL3Byb2ZpbGVfc2VydmljZS5wcm90bxIQZWxhcmEucHJvZmlsZS52MSILCglNZVJlcXVlc3QimAEKCk1lUmVzcG9uc2USDQoFZW1haWwYASABKAkSDAoEbmFtZRgCIAEoCRIPCgdwaWN0dXJlGAMgASgJEiAKGHBhc3N3b3JkX2NoYW5nZV9yZXF1aXJlZBgEIAEoCBI6CgtwZXJtaXNzaW9ucxgFIAMoCzIlLmVsYXJhLmNvbW1vbi52MS5QZXJtaXNzaW9uQXNzaWdubWVudCJhChVDaGFuZ2VQYXNzd29yZFJlcXVlc3QSHQoQY3VycmVudF9wYXNzd29yZBgBIAEoCUgAiAEBEhQKDG5ld19wYXNzd29yZBgCIAEoCUITChFfY3VycmVudF9wYXNzd29yZCIYChZDaGFuZ2VQYXNzd29yZFJlc3BvbnNlIg8KDUxvZ291dFJlcXVlc3QiEAoOTG9nb3V0UmVzcG9uc2UicAoYQ3JlYXRlQ0xJQXV0aENvZGVSZXF1ZXN0EjIKDmNvZGVfY2hhbGxlbmdlGAEgASgJQhq6SBdyFTITXltBLVphLXowLTlfLV17NDN9JBIgCgxyZWRpcmVjdF91cmkYAiABKAlCCrpIB3IFEAEYgBAiKQoZQ3JlYXRlQ0xJQXV0aENvZGVSZXNwb25zZRIMCgRjb2RlGAEgASgJMvECCg5Qcm9maWxlU2VydmljZRI/CgJNZRIbLmVsYXJhLnByb2ZpbGUudjEuTWVSZXF1ZXN0GhwuZWxhcmEucHJvZmlsZS52MS5NZVJlc3BvbnNlEmMKDkNoYW5nZVBhc3N3b3JkEicuZWxhcmEucHJvZmlsZS52MS5DaGFuZ2VQYXNzd29yZFJlcXVlc3QaKC5lbGFyYS5wcm9maWxlLnYxLkNoYW5nZVBhc3N3b3JkUmVzcG9uc2USSwoGTG9nb3V0Eh8uZWxhcmEucHJvZmlsZS52MS5Mb2dvdXRSZXF1ZXN0GiAuZWxhcmEucHJvZmlsZS52MS5Mb2dvdXRSZXNwb25zZRJsChFDcmVhdGVDTElBdXRoQ29kZRIqLmVsYXJhLnByb2ZpbGUudjEuQ3JlYXRlQ0xJQXV0aENvZGVSZXF1ZXN0GisuZWxhcmEucHJvZmlsZS52MS5DcmVhdGVDTElBdXRoQ29kZVJlc3BvbnNlQtkBChRjb20uZWxhcmEucHJvZmlsZS52MUITUHJvZmlsZVNlcnZpY2VQcm90b1ABWkpnaXRodWIuY29tL3NlcmdleXNsb25pbXNreS9lbGFyYS9pbnRlcm5hbC9wcm90by9lbGFyYS9wcm9maWxlL3YxO3Byb2ZpbGV2MaICA0VQWKoCEEVsYXJhLlByb2ZpbGUuVjHKAhBFbGFyYVxQcm9maWxlXFYx4gIcRWxhcmFcUHJvZmlsZVxWMVxHUEJNZXRhZGF0YeoCEkVsYXJhOjpQcm9maWxlOjpWMWIGcHJvdG8z", [file_buf_validate_validate, file_elara_common_v1_permission]);
 
 /**
  * @generated from message elara.profile.v1.MeRequest
@@ -126,6 +127,50 @@ export const LogoutResponseSchema: GenMessage<LogoutResponse> = /*@__PURE__*/
   messageDesc(file_elara_profile_v1_profile_service, 5);
 
 /**
+ * @generated from message elara.profile.v1.CreateCLIAuthCodeRequest
+ */
+export type CreateCLIAuthCodeRequest = Message<"elara.profile.v1.CreateCLIAuthCodeRequest"> & {
+  /**
+   * RFC 7636 S256 code_challenge: base64url(SHA-256(code_verifier)), unpadded.
+   *
+   * @generated from field: string code_challenge = 1;
+   */
+  codeChallenge: string;
+
+  /**
+   * The CLI's loopback listener: http://127.0.0.1:<port>/callback,
+   * http://[::1]:<port>/callback or http://localhost:<port>/callback.
+   *
+   * @generated from field: string redirect_uri = 2;
+   */
+  redirectUri: string;
+};
+
+/**
+ * Describes the message elara.profile.v1.CreateCLIAuthCodeRequest.
+ * Use `create(CreateCLIAuthCodeRequestSchema)` to create a new message.
+ */
+export const CreateCLIAuthCodeRequestSchema: GenMessage<CreateCLIAuthCodeRequest> = /*@__PURE__*/
+  messageDesc(file_elara_profile_v1_profile_service, 6);
+
+/**
+ * @generated from message elara.profile.v1.CreateCLIAuthCodeResponse
+ */
+export type CreateCLIAuthCodeResponse = Message<"elara.profile.v1.CreateCLIAuthCodeResponse"> & {
+  /**
+   * @generated from field: string code = 1;
+   */
+  code: string;
+};
+
+/**
+ * Describes the message elara.profile.v1.CreateCLIAuthCodeResponse.
+ * Use `create(CreateCLIAuthCodeResponseSchema)` to create a new message.
+ */
+export const CreateCLIAuthCodeResponseSchema: GenMessage<CreateCLIAuthCodeResponse> = /*@__PURE__*/
+  messageDesc(file_elara_profile_v1_profile_service, 7);
+
+/**
  * @generated from service elara.profile.v1.ProfileService
  */
 export const ProfileService: GenService<{
@@ -155,6 +200,18 @@ export const ProfileService: GenService<{
     methodKind: "unary";
     input: typeof LogoutRequestSchema;
     output: typeof LogoutResponseSchema;
+  },
+  /**
+   * Approves an `elara auth login` on this machine: mints a one-time code,
+   * valid for 60 s, that the CLI exchanges through
+   * AuthService.ExchangeCLIAuthCode for a CLI session of the calling user.
+   *
+   * @generated from rpc elara.profile.v1.ProfileService.CreateCLIAuthCode
+   */
+  createCLIAuthCode: {
+    methodKind: "unary";
+    input: typeof CreateCLIAuthCodeRequestSchema;
+    output: typeof CreateCLIAuthCodeResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_elara_profile_v1_profile_service, 0);

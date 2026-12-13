@@ -87,15 +87,27 @@ func initCoreHandlers(handlers *V2Handlers, s *Services) {
 }
 
 func initAuthHandlers(handlers *V2Handlers, s *Services, cfg config.Config) {
+	var (
+		authOpts    []authhandler.Option
+		profileOpts []profilehandler.Option
+	)
+
+	if s.CLILogin != nil {
+		authOpts = append(authOpts, authhandler.WithCLILogin(s.CLILogin))
+		profileOpts = append(profileOpts, profilehandler.WithCLILogin(s.CLILogin))
+	}
+
 	handlers.Auth = authhandler.NewHandler(
 		s.Auth,
 		cfg.UI.Auth.Type,
 		cfg.UI.Auth.Session.SecureCookie,
+		authOpts...,
 	)
 	handlers.Profile = profilehandler.New(
 		s.Profile,
 		cfg.UI.Auth.Type,
 		cfg.UI.Auth.Session.SecureCookie,
+		profileOpts...,
 	)
 
 	if cfg.Client.Auth.Enabled {

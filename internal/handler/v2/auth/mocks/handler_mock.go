@@ -15,6 +15,7 @@ import (
 
 	domain "github.com/sergeyslonimsky/elara/internal/domain"
 	auth "github.com/sergeyslonimsky/elara/internal/usecase/auth"
+	clilogin "github.com/sergeyslonimsky/elara/internal/usecase/clilogin"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -89,4 +90,44 @@ func (m *Mockusecase) Login(ctx context.Context) (string, string, string, error)
 func (mr *MockusecaseMockRecorder) Login(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Login", reflect.TypeOf((*Mockusecase)(nil).Login), ctx)
+}
+
+// MockcliLogin is a mock of cliLogin interface.
+type MockcliLogin struct {
+	ctrl     *gomock.Controller
+	recorder *MockcliLoginMockRecorder
+	isgomock struct{}
+}
+
+// MockcliLoginMockRecorder is the mock recorder for MockcliLogin.
+type MockcliLoginMockRecorder struct {
+	mock *MockcliLogin
+}
+
+// NewMockcliLogin creates a new mock instance.
+func NewMockcliLogin(ctrl *gomock.Controller) *MockcliLogin {
+	mock := &MockcliLogin{ctrl: ctrl}
+	mock.recorder = &MockcliLoginMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockcliLogin) EXPECT() *MockcliLoginMockRecorder {
+	return m.recorder
+}
+
+// Exchange mocks base method.
+func (m *MockcliLogin) Exchange(ctx context.Context, in clilogin.ExchangeInput) (*domain.User, *domain.Session, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Exchange", ctx, in)
+	ret0, _ := ret[0].(*domain.User)
+	ret1, _ := ret[1].(*domain.Session)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// Exchange indicates an expected call of Exchange.
+func (mr *MockcliLoginMockRecorder) Exchange(ctx, in any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Exchange", reflect.TypeOf((*MockcliLogin)(nil).Exchange), ctx, in)
 }

@@ -28,6 +28,8 @@ var (
 	ErrSessionNotFound        = errors.New("session not found")
 	ErrSessionExpired         = errors.New("session expired")
 	ErrSessionRevoked         = errors.New("session revoked")
+	// ErrTooManyRequests is a bounded in-memory resource that is full.
+	ErrTooManyRequests = errors.New("too many requests")
 	// ErrFutureRevision is a read at a revision the store has not reached.
 	ErrFutureRevision = errors.New("revision is in the future")
 	// ErrRevisionUnavailable is a read at a past revision the store cannot
