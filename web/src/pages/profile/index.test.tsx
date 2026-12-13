@@ -59,4 +59,20 @@ describe("ProfilePage", () => {
 		expect(screen.getByText("alice@example.com")).toBeInTheDocument();
 		expect(screen.queryByRole("heading", patsHeading)).not.toBeInTheDocument();
 	});
+
+	test("shows my sessions when users sign in", () => {
+		renderPage({ patsEnabled: false });
+
+		expect(
+			screen.getByRole("heading", { name: "Sessions" }),
+		).toBeInTheDocument();
+	});
+
+	test("hides sessions in passthrough mode, where nobody signs in", () => {
+		renderPage({ patsEnabled: false }, AuthType.NONE);
+
+		expect(
+			screen.queryByRole("heading", { name: "Sessions" }),
+		).not.toBeInTheDocument();
+	});
 });
