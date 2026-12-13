@@ -3,6 +3,7 @@ import { createConnectQueryKey, useMutation } from "@connectrpc/connect-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { LogIn } from "lucide-react";
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,10 +21,12 @@ import {
 	oIDCLogin,
 } from "@/gen/elara/auth/v1/auth_service-AuthService_connectquery";
 import { me } from "@/gen/elara/profile/v1/profile_service-ProfileService_connectquery";
+import { NEXT_PARAM, rememberReturnTo } from "@/lib/return-to";
 
 export function LoginPage() {
 	const { state } = useAuth();
 	const queryClient = useQueryClient();
+	const [searchParams] = useSearchParams();
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState<string | null>(null);
@@ -59,6 +62,9 @@ export function LoginPage() {
 	const onOIDCLogin = async () => {
 		try {
 			const response = await oidcLoginMutation.mutateAsync({});
+			// OIDC leaves the SPA; /auth/callback reads the path back. Basic
+			// login keeps ?next= in the URL and the auth guard follows it.
+			rememberReturnTo(searchParams.get(NEXT_PARAM));
 			window.location.href = response.redirectUrl;
 		} catch (err) {
 			const connectErr = ConnectError.from(err);
