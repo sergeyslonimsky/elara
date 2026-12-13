@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { render, screen } from "@testing-library/react";
-import { Route, Routes } from "react-router";
+import { Route, Routes, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { buildAbility } from "@/auth/ability";
 import type { AuthContextType } from "@/components/auth-provider";
@@ -24,14 +24,41 @@ const allCapabilitiesEnabled = create(GetCapabilitiesResponseSchema, {
 	userManagementEnabled: true,
 });
 
+function LocationProbe() {
+	const { pathname, search } = useLocation();
+	return <output aria-label="location">{pathname + search}</output>;
+}
+
 function TestApp() {
 	return (
 		<Routes>
 			<Route element={<AuthGuard />}>
-				<Route path="/login" element={<div>Login Page</div>} />
+				<Route
+					path="/login"
+					element={
+						<>
+							<div>Login Page</div>
+							<LocationProbe />
+						</>
+					}
+				/>
 				<Route
 					path="/change-password"
-					element={<div>Change Password Page</div>}
+					element={
+						<>
+							<div>Change Password Page</div>
+							<LocationProbe />
+						</>
+					}
+				/>
+				<Route
+					path="/auth/cli"
+					element={
+						<>
+							<div>CLI Page</div>
+							<LocationProbe />
+						</>
+					}
 				/>
 				<Route path="/auth/callback" element={<div>Callback Page</div>} />
 				<Route path="/" element={<div>Dashboard</div>} />
@@ -42,6 +69,30 @@ function TestApp() {
 				<Route path="*" element={<div>Not Found</div>} />
 			</Route>
 		</Routes>
+	);
+}
+
+function authed(passwordChangeRequired = false): AuthContextType {
+	return {
+		state: {
+			status: "authenticated",
+			authType: AuthType.BASIC,
+			user: create(MeResponseSchema, {
+				...authenticatedUser,
+				passwordChangeRequired,
+			}),
+			ability: buildAbility([]),
+			capabilities: allCapabilitiesEnabled,
+		},
+		logout: vi.fn(),
+	};
+}
+
+function renderAt(path: string, authContext: AuthContextType) {
+	render(
+		<TestProviders initialEntries={[path]} authContext={authContext}>
+			<TestApp />
+		</TestProviders>,
 	);
 }
 
@@ -378,5 +429,74 @@ describe("AuthGuard", () => {
 			</TestProviders>,
 		);
 		expect(screen.getByText("Users Page")).toBeInTheDocument();
+	});
+
+	describe("return-to", () => {
+		const cliPath =
+			"/auth/cli?challenge=abc&state=xyz&redirect_uri=http%3A%2F%2F127.0.0.1%3A5000%2Fcallback";
+
+		it("sends an anonymous user to /login with the full path as next", () => {
+			renderAt(cliPath, {
+				state: { status: "anonymous", authType: AuthType.BASIC },
+				logout: vi.fn(),
+			});
+			expect(screen.getByText("Login Page")).toBeInTheDocument();
+			const search = screen.getByRole("status", { name: "location" });
+			expect(
+				new URLSearchParams(search.textContent?.split("?")[1]).get("next"),
+			).toBe(cliPath);
+		});
+
+		it("does not add next for the root path", () => {
+			renderAt("/", {
+				state: { status: "anonymous", authType: AuthType.BASIC },
+				logout: vi.fn(),
+			});
+			expect(
+				screen.getByRole("status", { name: "location" }),
+			).toHaveTextContent(/^\/login$/);
+		});
+
+		it("returns a signed-in user from /login to a safe next path", () => {
+			renderAt(`/login?next=${encodeURIComponent(cliPath)}`, authed());
+			expect(screen.getByText("CLI Page")).toBeInTheDocument();
+			expect(
+				screen.getByRole("status", { name: "location" }),
+			).toHaveTextContent(cliPath);
+		});
+
+		it.each([["//evil.com"], ["/\\evil.com"], ["https://evil.com/"]])(
+			"ignores the unsafe next %s and lands on /",
+			(next) => {
+				renderAt(`/login?next=${encodeURIComponent(next)}`, authed());
+				expect(screen.getByText("Dashboard")).toBeInTheDocument();
+			},
+		);
+
+		it("carries next through the forced password change", () => {
+			renderAt(cliPath, authed(true));
+			expect(screen.getByText("Change Password Page")).toBeInTheDocument();
+			const location = screen.getByRole("status", { name: "location" });
+			expect(
+				new URLSearchParams(location.textContent?.split("?")[1]).get("next"),
+			).toBe(cliPath);
+		});
+
+		it("keeps next when /login forwards to the forced password change", () => {
+			renderAt(`/login?next=${encodeURIComponent(cliPath)}`, authed(true));
+			const location = screen.getByRole("status", { name: "location" });
+			expect(location.textContent?.startsWith("/change-password?")).toBe(true);
+			expect(
+				new URLSearchParams(location.textContent?.split("?")[1]).get("next"),
+			).toBe(cliPath);
+		});
+
+		it("returns to next once the password has been changed", () => {
+			renderAt(
+				`/change-password?next=${encodeURIComponent(cliPath)}`,
+				authed(),
+			);
+			expect(screen.getByText("CLI Page")).toBeInTheDocument();
+		});
 	});
 });

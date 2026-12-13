@@ -6,6 +6,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { ErrorCard } from "@/components/error-card";
 import { oIDCCallback } from "@/gen/elara/auth/v1/auth_service-AuthService_connectquery";
 import { me } from "@/gen/elara/profile/v1/profile_service-ProfileService_connectquery";
+import { consumeReturnTo } from "@/lib/return-to";
 
 export function CallbackPage() {
 	const [searchParams] = useSearchParams();
@@ -39,7 +40,7 @@ export function CallbackPage() {
 							cardinality: "finite",
 						}),
 					});
-					void navigate("/", { replace: true });
+					void navigate(consumeReturnTo(), { replace: true });
 				},
 			},
 		);
