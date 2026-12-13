@@ -18,6 +18,11 @@ import {
 	listMyPATs,
 	listUserPATs,
 } from "@/gen/elara/pat/v1/pat_service-PATService_connectquery";
+import {
+	listMySessions,
+	listSessionEvents,
+	listUserSessions,
+} from "@/gen/elara/session/v1/session_service-SessionService_connectquery";
 import { listTokens } from "@/gen/elara/token/v1/token_service-TokenService_connectquery";
 import {
 	getUser,
@@ -56,6 +61,15 @@ const queryKeys = {
 		createConnectQueryKey({ schema: listMyPATs, cardinality: undefined }),
 	userPats: () =>
 		createConnectQueryKey({ schema: listUserPATs, cardinality: undefined }),
+	mySessions: () =>
+		createConnectQueryKey({ schema: listMySessions, cardinality: undefined }),
+	userSessions: () =>
+		createConnectQueryKey({ schema: listUserSessions, cardinality: undefined }),
+	sessionEvents: () =>
+		createConnectQueryKey({
+			schema: listSessionEvents,
+			cardinality: undefined,
+		}),
 } as const;
 
 type QueryKey = keyof typeof queryKeys;
@@ -104,6 +118,17 @@ export function invalidateUserPATs(client: QueryClient, userId: string): void {
 export function invalidateAllPATs(client: QueryClient): void {
 	invalidate(client, "myPats");
 	invalidate(client, "userPats");
+}
+
+/**
+ * Invalidate every session list and the session audit log after a revoke or
+ * terminate: the admin page may list the caller's own sessions and vice
+ * versa, and every revoke appends an audit event.
+ */
+export function invalidateAllSessions(client: QueryClient): void {
+	invalidate(client, "mySessions");
+	invalidate(client, "userSessions");
+	invalidate(client, "sessionEvents");
 }
 
 /**

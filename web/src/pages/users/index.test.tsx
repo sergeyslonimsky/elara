@@ -3,8 +3,15 @@ import { useQuery } from "@connectrpc/connect-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
+import { buildAbility } from "@/auth/ability";
+import {
+	PermissionAction,
+	PermissionAssignmentSchema,
+	PermissionObject,
+} from "@/gen/elara/common/v1/permission_pb";
+import { listSessionEvents } from "@/gen/elara/session/v1/session_service-SessionService_connectquery";
 import { UserSchema } from "@/gen/elara/user/v1/user_pb";
-import { TestProviders } from "@/test/test-utils";
+import { authenticatedContext, TestProviders } from "@/test/test-utils";
 import { UsersPage } from "./index";
 
 vi.mock("@connectrpc/connect-query", async (importOriginal) => {
@@ -198,5 +205,65 @@ describe("UsersPage", () => {
 		);
 
 		expect(screen.getByText("Failed to fetch")).toBeInTheDocument();
+	});
+
+	describe("session audit tab", () => {
+		const userWrite = buildAbility([
+			create(PermissionAssignmentSchema, {
+				object: PermissionObject.USER,
+				action: PermissionAction.WRITE,
+				domain: "*",
+			}),
+		]);
+		const userRead = buildAbility([
+			create(PermissionAssignmentSchema, {
+				object: PermissionObject.USER,
+				action: PermissionAction.READ,
+				domain: "*",
+			}),
+		]);
+
+		beforeEach(() => {
+			vi.mocked(useQuery).mockReturnValue({
+				data: { users: [], events: [], pagination: { total: 0 } },
+				isLoading: false,
+				error: null,
+				refetch: vi.fn(),
+				isFetching: false,
+			} as unknown as ReturnType<typeof useQuery>);
+		});
+
+		test("is offered with global user-write rights and lists all users' events", async () => {
+			const ue = userEvent.setup();
+			render(
+				<TestProviders authContext={authenticatedContext(userWrite)}>
+					<UsersPage />
+				</TestProviders>,
+			);
+
+			await ue.click(screen.getByRole("tab", { name: "Session audit" }));
+
+			expect(vi.mocked(useQuery)).toHaveBeenCalledWith(
+				listSessionEvents,
+				expect.objectContaining({ userId: "" }),
+			);
+			expect(
+				screen.queryByPlaceholderText("Search users..."),
+			).not.toBeInTheDocument();
+		});
+
+		test("is hidden from read-only callers", () => {
+			render(
+				<TestProviders authContext={authenticatedContext(userRead)}>
+					<UsersPage />
+				</TestProviders>,
+			);
+
+			expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+			expect(vi.mocked(useQuery)).not.toHaveBeenCalledWith(
+				listSessionEvents,
+				expect.anything(),
+			);
+		});
 	});
 });
