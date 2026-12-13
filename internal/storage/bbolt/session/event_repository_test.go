@@ -297,3 +297,60 @@ func TestEventRepository_ListOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestEventRepository_ListAll(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+
+	type seed struct {
+		id, sessionID, userID string
+		offset                time.Duration
+	}
+
+	tests := []struct {
+		name    string
+		seeds   []seed
+		wantIDs []string
+	}{
+		{
+			name: "every user's events, oldest first, equal times by id",
+			seeds: []seed{
+				{id: "e4", sessionID: "sess-1", userID: "user-a", offset: 2 * time.Minute},
+				{id: "e1", sessionID: "sess-2", userID: "user-b", offset: 2 * time.Minute},
+				{id: "e2", sessionID: "sess-3", userID: "user-c", offset: time.Minute},
+				{id: "e3", sessionID: "sess-1", userID: "user-a", offset: 0},
+				{id: "e5", sessionID: "sess-2", userID: "user-b", offset: 3 * time.Minute},
+			},
+			wantIDs: []string{"e3", "e2", "e1", "e4", "e5"},
+		},
+		{
+			name:    "empty store returns no events",
+			wantIDs: []string{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo := newEventRepo(t)
+
+			for _, s := range tt.seeds {
+				ev := newEvent(t, s.id, s.sessionID, s.userID)
+				ev.Timestamp = base.Add(s.offset)
+				require.NoError(t, repo.Append(t.Context(), ev))
+			}
+
+			got, err := repo.ListAll(t.Context())
+			require.NoError(t, err)
+
+			ids := make([]string, 0, len(got))
+			for _, e := range got {
+				ids = append(ids, e.ID)
+			}
+
+			assert.Equal(t, tt.wantIDs, ids)
+		})
+	}
+}

@@ -25,6 +25,7 @@ type (
 		Append(ctx context.Context, e *domain.SessionEvent) error
 		ListBySession(ctx context.Context, sessionID string) ([]*domain.SessionEvent, error)
 		ListByUser(ctx context.Context, userID string, limit, offset int) ([]*domain.SessionEvent, error)
+		ListAll(ctx context.Context) ([]*domain.SessionEvent, error)
 	}
 
 	// Clock abstracts time.Now() for test injection.

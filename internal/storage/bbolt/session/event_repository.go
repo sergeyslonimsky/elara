@@ -81,9 +81,21 @@ func (r *EventRepository) ListByUser(
 	return sliceutil.Paginate(all, offset, limit), nil
 }
 
+// ListAll returns every session event, oldest first. It scans the whole
+// event bucket.
+func (r *EventRepository) ListAll(ctx context.Context) ([]*domain.SessionEvent, error) {
+	metas, err := bbolt.List[internal.SessionEventMeta](r.dbm.GetQuerier(ctx), bucketSessionEvents)
+	if err != nil {
+		return nil, fmt.Errorf("list all session events: %w", err)
+	}
+
+	events := sliceutil.Map(metas, internal.SessionEventMetaToDomain)
+	sortOldestFirst(events)
+
+	return events, nil
+}
+
 // listByOwner loads owner's events through idx and returns them oldest first.
-// Index keys end in a random event ID, so key order says nothing about time;
-// events with equal timestamps are ordered by ID to stay deterministic.
 func (r *EventRepository) listByOwner(
 	ctx context.Context,
 	idx ownerindex.Index,
@@ -95,7 +107,15 @@ func (r *EventRepository) listByOwner(
 	}
 
 	events := sliceutil.Map(metas, internal.SessionEventMetaToDomain)
+	sortOldestFirst(events)
 
+	return events, nil
+}
+
+// sortOldestFirst orders events by time. Keys end in a random event ID, so
+// key order says nothing about time; events with equal timestamps are ordered
+// by ID to stay deterministic.
+func sortOldestFirst(events []*domain.SessionEvent) {
 	slices.SortFunc(events, func(a, b *domain.SessionEvent) int {
 		if c := a.Timestamp.Compare(b.Timestamp); c != 0 {
 			return c
@@ -103,6 +123,4 @@ func (r *EventRepository) listByOwner(
 
 		return strings.Compare(a.ID, b.ID)
 	})
-
-	return events, nil
 }

@@ -56,6 +56,17 @@ stops authenticating; the expiration moment is observable directly from the
 row's `ExpiresAt`. The audit log records observed actions, not time-driven
 transitions.
 
+### Managing sessions
+
+Users see their active sessions in the API (`SessionService.ListMySessions`)
+and can revoke any one of them, or all except the current one. Admins who may
+manage a user — user write permission over them plus holding every permission
+the user has, the same rule as deactivating them — can list that user's
+sessions and terminate one with a reason, recorded as `revoked_by_admin`. The
+audit log above is readable through `SessionService.ListSessionEvents`. The
+session id never appears in these responses; sessions are addressed by a
+non-secret handle. See [ConnectRPC API](../reference/connectrpc-api.md#sessionservice).
+
 ### Enforcement on every request
 
 The auth interceptor, per request: extract session id (Bearer beats cookie) →

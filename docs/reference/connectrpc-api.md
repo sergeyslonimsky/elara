@@ -56,6 +56,7 @@ the routes do not exist at all and calls return HTTP 404, not `Unauthenticated`.
 | `ClientsService`, `DashboardService`, `FilterService` | Session required | always |
 | `TransferService`, `WebhookService` | Session required | always |
 | `UserService`, `GroupService` | Session required | `ui.auth.enabled=true` |
+| `SessionService` | Session required | `ui.auth.enabled=true` with a real login type (not passthrough) |
 | `TokenService` | Session required | `client.auth.enabled=true` |
 | `PATService` | Session required | `client.auth.enabled=true` and `ui.auth.enabled=true` with a real login type (not passthrough) |
 
@@ -227,6 +228,27 @@ session; a PAT itself is never accepted on this API.
 
 A PAT is immutable after issue: there is no update RPC — revoke it and issue a
 new one.
+
+## SessionService
+
+Login [sessions](../auth/sessions-tokens.md#sessions) of the web UI and the
+`elara` CLI. Mounted only when `ui.auth.enabled=true` with a real login type
+(basic or OIDC; passthrough has no users). Every RPC requires a session.
+
+A session's id is its bearer credential (the cookie value, the CLI's Bearer
+token), so this API never returns it. A session is shown and addressed by its
+`handle`: 16 URL-safe characters derived from the id by SHA-256, stable for the
+session's lifetime and useless for authenticating. Audit events carry the
+same handle in `session_handle`.
+
+| RPC | Description |
+|-----|-------------|
+| `ListMySessions` | The caller's active sessions (not revoked, not expired), newest first. The session making the request has `current = true`. |
+| `RevokeMySession` | Revokes one of the caller's sessions by `handle`, the current one included (which logs the caller out). Another user's handle answers `NotFound`. Recorded as `revoked_by_user`. |
+| `RevokeMyOtherSessions` | Revokes every active session of the caller except the current one; returns `revoked_count`. Recorded as `revoked_by_user`. |
+| `ListUserSessions` | All of a user's sessions, revoked and expired ones included, with `status`, newest first. Requires the rule for managing that user: user write permission over them plus holding every permission they have (`PermissionDenied` otherwise). Callers may always list their own. |
+| `TerminateSession` | Terminates a user's session by `user_id` + `handle`, under the same rule as `ListUserSessions`. Recorded as `revoked_by_admin` with the optional `reason` (default `terminated by admin`). |
+| `ListSessionEvents` | The session audit log, newest first, filtered by optional `user_id`, `type`, `from` (inclusive) and `to` (exclusive), paginated. With `user_id`: the same rule as `ListUserSessions` on that user. Without: user write permission on every user (global `user`/`write`). |
 
 ---
 
