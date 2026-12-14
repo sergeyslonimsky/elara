@@ -15,6 +15,7 @@ import (
 	time "time"
 
 	domain "github.com/sergeyslonimsky/elara/internal/domain"
+	lease "github.com/sergeyslonimsky/elara/internal/usecase/lease"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -58,18 +59,18 @@ func (mr *MockLeaseUsecaseMockRecorder) Grant(ctx, id, ttl any) *gomock.Call {
 }
 
 // KeepAlive mocks base method.
-func (m *MockLeaseUsecase) KeepAlive(ctx context.Context, id int64) (*domain.Lease, error) {
+func (m *MockLeaseUsecase) KeepAlive(ctx context.Context, id int64, authorize lease.KeysAuthorizer) (*domain.Lease, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "KeepAlive", ctx, id)
+	ret := m.ctrl.Call(m, "KeepAlive", ctx, id, authorize)
 	ret0, _ := ret[0].(*domain.Lease)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // KeepAlive indicates an expected call of KeepAlive.
-func (mr *MockLeaseUsecaseMockRecorder) KeepAlive(ctx, id any) *gomock.Call {
+func (mr *MockLeaseUsecaseMockRecorder) KeepAlive(ctx, id, authorize any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "KeepAlive", reflect.TypeOf((*MockLeaseUsecase)(nil).KeepAlive), ctx, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "KeepAlive", reflect.TypeOf((*MockLeaseUsecase)(nil).KeepAlive), ctx, id, authorize)
 }
 
 // List mocks base method.
@@ -88,17 +89,17 @@ func (mr *MockLeaseUsecaseMockRecorder) List(ctx any) *gomock.Call {
 }
 
 // Revoke mocks base method.
-func (m *MockLeaseUsecase) Revoke(ctx context.Context, id int64) error {
+func (m *MockLeaseUsecase) Revoke(ctx context.Context, id int64, authorize lease.KeysAuthorizer) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Revoke", ctx, id)
+	ret := m.ctrl.Call(m, "Revoke", ctx, id, authorize)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Revoke indicates an expected call of Revoke.
-func (mr *MockLeaseUsecaseMockRecorder) Revoke(ctx, id any) *gomock.Call {
+func (mr *MockLeaseUsecaseMockRecorder) Revoke(ctx, id, authorize any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Revoke", reflect.TypeOf((*MockLeaseUsecase)(nil).Revoke), ctx, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Revoke", reflect.TypeOf((*MockLeaseUsecase)(nil).Revoke), ctx, id, authorize)
 }
 
 // TimeToLive mocks base method.

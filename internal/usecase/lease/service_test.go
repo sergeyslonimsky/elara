@@ -44,6 +44,31 @@ func expectPassthroughTx(m mocks, times int) {
 	)
 }
 
+// expectPassthroughReadTx runs the read-transaction callback with the context
+// it was given.
+func expectPassthroughReadTx(m mocks) {
+	m.txm.EXPECT().WithReadTx(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, fn func(context.Context) error) error {
+			return fn(ctx)
+		},
+	)
+}
+
+// allowAll is a KeysAuthorizer that permits every key set.
+func allowAll(context.Context, []domain.KeyRef) error { return nil }
+
+// recordingAuthorizer returns a KeysAuthorizer that stores every key set it is
+// asked about and answers with err.
+func recordingAuthorizer(err error) (lease.KeysAuthorizer, *[][]domain.KeyRef) {
+	var seen [][]domain.KeyRef
+
+	return func(_ context.Context, refs []domain.KeyRef) error {
+		seen = append(seen, refs)
+
+		return err
+	}, &seen
+}
+
 func liveLease(id int64, ttl, remaining time.Duration) *domain.Lease {
 	now := time.Now()
 

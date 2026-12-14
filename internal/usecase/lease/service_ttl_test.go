@@ -1,6 +1,7 @@
 package lease_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -44,6 +45,7 @@ func TestService_TimeToLive(t *testing.T) {
 		refs := []domain.KeyRef{{Namespace: "prod", Path: "/lock/leader"}}
 
 		svc, m := setupService(t, lease.Config{})
+		expectPassthroughReadTx(m)
 		m.leases.EXPECT().Get(gomock.Any(), int64(1)).Return(liveLease(1, ttl, time.Second), nil)
 		m.leases.EXPECT().KeysOf(gomock.Any(), int64(1)).Return(refs, nil)
 
@@ -73,6 +75,29 @@ func TestService_TimeToLive(t *testing.T) {
 
 		_, _, err := svc.TimeToLive(t.Context(), 404, false)
 		require.ErrorIs(t, err, domain.ErrLeaseNotFound)
+	})
+
+	t.Run("with keys an unknown lease reports not-found without reading the index", func(t *testing.T) {
+		t.Parallel()
+
+		svc, m := setupService(t, lease.Config{})
+		expectPassthroughReadTx(m)
+		m.leases.EXPECT().Get(gomock.Any(), int64(404)).Return(nil, storage.ErrResourceNotFound)
+
+		_, _, err := svc.TimeToLive(t.Context(), 404, true)
+		require.ErrorIs(t, err, domain.ErrLeaseNotFound)
+	})
+
+	t.Run("with keys a failing index read is reported", func(t *testing.T) {
+		t.Parallel()
+
+		svc, m := setupService(t, lease.Config{})
+		expectPassthroughReadTx(m)
+		m.leases.EXPECT().Get(gomock.Any(), int64(1)).Return(liveLease(1, ttl, time.Second), nil)
+		m.leases.EXPECT().KeysOf(gomock.Any(), int64(1)).Return(nil, errors.New("disk on fire"))
+
+		_, _, err := svc.TimeToLive(t.Context(), 1, true)
+		require.EqualError(t, err, "read lease 1: lease keys: disk on fire")
 	})
 }
 

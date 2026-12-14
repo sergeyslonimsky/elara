@@ -21,8 +21,17 @@ import (
 // Renewing an already-expired lease is refused rather than quietly resurrecting
 // it: the expiry sweep may have deleted its keys already, and a lease whose keys
 // are gone is not the lease the client thinks it is holding.
-func (s *Service) KeepAlive(ctx context.Context, id int64) (*domain.Lease, error) {
-	l, err := s.load(ctx, id)
+//
+// authorize is asked about the keys the lease holds before it is renewed:
+// renewing keeps those keys alive, so it needs the right to write them. The
+// keys and the lease are read from one snapshot. A key attached after it is
+// checked on the next renewal, which arrives within a third of the TTL.
+func (s *Service) KeepAlive(ctx context.Context, id int64, authorize KeysAuthorizer) (*domain.Lease, error) {
+	if authorize == nil {
+		return nil, fmt.Errorf("keepalive lease %d: %w: no key authorizer", id, domain.ErrForbidden)
+	}
+
+	l, refs, err := s.loadWithKeys(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -30,6 +39,10 @@ func (s *Service) KeepAlive(ctx context.Context, id int64) (*domain.Lease, error
 	now := time.Now()
 	if err := l.EnsureLive(now); err != nil {
 		return nil, fmt.Errorf("keepalive lease %d: %w", id, err)
+	}
+
+	if err := authorize(ctx, refs); err != nil {
+		return nil, fmt.Errorf("keepalive lease %d: authorize lease keys: %w", id, err)
 	}
 
 	renewed := l.RenewedExpiry(now)

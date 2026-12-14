@@ -22,42 +22,124 @@ func TestService_Revoke(t *testing.T) {
 		{Namespace: "prod", Path: "/lock/worker"},
 	}
 
-	t.Run("deletes every key the lease held", func(t *testing.T) {
-		t.Parallel()
+	errDenied := errors.New("denied")
 
-		svc, m := setupService(t, lease.Config{})
-		expectPassthroughTx(m, 1)
-		m.leases.EXPECT().Revoke(gomock.Any(), int64(1)).Return(refs, nil)
-		m.keys.EXPECT().DeleteKeys(gomock.Any(), refs, false).Return(nil, int64(9), nil)
+	tests := []struct {
+		name string
+		id   int64
+		// noAuthorizer passes a nil KeysAuthorizer.
+		noAuthorizer bool
+		authorizeErr error
+		mockFunc     func(m mocks)
+		// wantSeen is every key set the authorizer was asked about.
+		wantSeen [][]domain.KeyRef
+		errIs    error
+		wantErr  string
+	}{
+		{
+			name: "deletes every key the lease held",
+			id:   1,
+			mockFunc: func(m mocks) {
+				expectPassthroughTx(m, 1)
+				m.leases.EXPECT().Revoke(gomock.Any(), int64(1)).Return(refs, nil)
+				m.keys.EXPECT().DeleteKeys(gomock.Any(), refs, false).Return(nil, int64(9), nil)
+			},
+			// Exactly what the lease record held — the set being deleted, not
+			// one read separately before the transaction.
+			wantSeen: [][]domain.KeyRef{refs},
+		},
+		{
+			// No DeleteKeys expectation: an empty set must not reach the write
+			// path, where it would otherwise be a no-op that still opens the door
+			// to a wasted revision. It is still authorized, though: the authorizer
+			// decides what an empty set means.
+			name: "a lease holding nothing deletes nothing but is still authorized",
+			id:   1,
+			mockFunc: func(m mocks) {
+				expectPassthroughTx(m, 1)
+				m.leases.EXPECT().Revoke(gomock.Any(), int64(1)).Return(nil, nil)
+			},
+			wantSeen: [][]domain.KeyRef{nil},
+		},
+		{
+			// No DeleteKeys expectation: the refusal must abort the transaction
+			// before any key is touched, so the lease drop rolls back with it.
+			name:         "a refused key set rolls the revoke back",
+			id:           1,
+			authorizeErr: errDenied,
+			mockFunc: func(m mocks) {
+				expectPassthroughTx(m, 1)
+				m.leases.EXPECT().Revoke(gomock.Any(), int64(1)).Return(refs, nil)
+			},
+			wantSeen: [][]domain.KeyRef{refs},
+			errIs:    errDenied,
+			wantErr:  "revoke lease 1: authorize lease keys: denied",
+		},
+		{
+			name: "an unknown lease reports not-found without asking",
+			id:   404,
+			mockFunc: func(m mocks) {
+				expectPassthroughTx(m, 1)
+				m.leases.EXPECT().
+					Revoke(gomock.Any(), int64(404)).
+					Return(nil, storage.ErrResourceNotFound)
+			},
+			errIs: domain.ErrLeaseNotFound,
+		},
+		{
+			name: "a failing key delete is reported",
+			id:   1,
+			mockFunc: func(m mocks) {
+				expectPassthroughTx(m, 1)
+				m.leases.EXPECT().Revoke(gomock.Any(), int64(1)).Return(refs, nil)
+				m.keys.EXPECT().DeleteKeys(gomock.Any(), refs, false).Return(nil, int64(0), errors.New("disk full"))
+			},
+			wantSeen: [][]domain.KeyRef{refs},
+			wantErr:  "revoke lease 1: delete lease keys: disk full",
+		},
+		{
+			// Fail closed, and before a transaction is opened: no WithTx
+			// expectation, so opening one fails the test.
+			name:         "a missing authorizer is refused",
+			id:           1,
+			noAuthorizer: true,
+			mockFunc:     func(mocks) {},
+			errIs:        domain.ErrForbidden,
+			wantErr:      "revoke lease 1: forbidden: no key authorizer",
+		},
+	}
 
-		require.NoError(t, svc.Revoke(t.Context(), 1))
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	t.Run("a lease holding nothing deletes nothing", func(t *testing.T) {
-		t.Parallel()
+			svc, m := setupService(t, lease.Config{})
+			tt.mockFunc(m)
 
-		svc, m := setupService(t, lease.Config{})
-		expectPassthroughTx(m, 1)
-		m.leases.EXPECT().Revoke(gomock.Any(), int64(1)).Return(nil, nil)
+			authorize, seen := recordingAuthorizer(tt.authorizeErr)
+			if tt.noAuthorizer {
+				authorize = nil
+			}
 
-		// No DeleteKeys expectation: an empty set must not reach the write path,
-		// where it would otherwise be a no-op that still opens the door to a
-		// wasted revision.
-		require.NoError(t, svc.Revoke(t.Context(), 1))
-	})
+			err := svc.Revoke(t.Context(), tt.id, authorize)
 
-	t.Run("an unknown lease reports not-found", func(t *testing.T) {
-		t.Parallel()
+			assert.Equal(t, tt.wantSeen, *seen)
 
-		svc, m := setupService(t, lease.Config{})
-		expectPassthroughTx(m, 1)
-		m.leases.EXPECT().
-			Revoke(gomock.Any(), int64(404)).
-			Return(nil, storage.ErrResourceNotFound)
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
+			}
 
-		err := svc.Revoke(t.Context(), 404)
-		require.ErrorIs(t, err, domain.ErrLeaseNotFound)
-	})
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			}
+
+			if tt.errIs != nil || tt.wantErr != "" {
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
 }
 
 func TestService_RevokeExpired(t *testing.T) {

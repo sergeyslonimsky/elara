@@ -13,15 +13,18 @@ import (
 
 	"github.com/sergeyslonimsky/elara/internal/authctx"
 	"github.com/sergeyslonimsky/elara/internal/domain"
+	leaseuc "github.com/sergeyslonimsky/elara/internal/usecase/lease"
 )
 
 //go:generate mockgen -destination=mocks/mock_lease.go -package=etcdv3_mock . LeaseUsecase
 
-// LeaseUsecase is the surface the Lease RPCs translate onto.
+// LeaseUsecase is the surface the Lease RPCs translate onto. KeepAlive and
+// Revoke ask authorize about the keys the lease holds, read inside the
+// operation itself, so what is authorized is what is acted on.
 type LeaseUsecase interface {
 	Grant(ctx context.Context, id int64, ttl time.Duration) (*domain.Lease, error)
-	KeepAlive(ctx context.Context, id int64) (*domain.Lease, error)
-	Revoke(ctx context.Context, id int64) error
+	KeepAlive(ctx context.Context, id int64, authorize leaseuc.KeysAuthorizer) (*domain.Lease, error)
+	Revoke(ctx context.Context, id int64, authorize leaseuc.KeysAuthorizer) error
 	TimeToLive(ctx context.Context, id int64, withKeys bool) (*domain.Lease, []domain.KeyRef, error)
 	List(ctx context.Context) ([]*domain.Lease, error)
 }
@@ -73,11 +76,8 @@ func (s *LeaseServer) LeaseRevoke(
 		return nil, err
 	}
 
-	if err := s.checkLeaseKeyAccess(ctx, req.GetID(), domain.ActionWrite); err != nil {
-		return nil, err
-	}
-
-	if err := s.usecase.Revoke(ctx, req.GetID()); err != nil {
+	err := s.usecase.Revoke(ctx, req.GetID(), s.leaseKeysAuthorizer(req.GetID(), domain.ActionWrite))
+	if err != nil {
 		return nil, toLeaseStatus(ctx, err, req.GetID())
 	}
 
@@ -94,6 +94,12 @@ func (s *LeaseServer) LeaseRevoke(
 // (client/v3/lease.go), and the keep-alive loop closes the channel on it, which
 // is how concurrency.Session learns its lease is gone. Failing the stream
 // instead would take down every lease multiplexed onto it.
+//
+// Every renewal is authorized on its own, not only the stream: the operation
+// again (a PAT owner's rights can shrink while the stream is open), and write
+// access to every namespace the lease holds keys in, since renewing keeps
+// those keys alive. A refusal ends the stream with etcd's permission error,
+// like any other refused RPC.
 func (s *LeaseServer) LeaseKeepAlive(stream etcdserverpb.Lease_LeaseKeepAliveServer) error {
 	ctx := stream.Context()
 
@@ -109,12 +115,16 @@ func (s *LeaseServer) LeaseKeepAlive(stream etcdserverpb.Lease_LeaseKeepAliveSer
 			return err //nolint:wrapcheck // stream errors are terminal, wrapping hides the status
 		}
 
+		if err := authorizeOperation(ctx, s.authz, domain.EtcdOpLeaseKeepAlive); err != nil {
+			return err
+		}
+
 		resp := &etcdserverpb.LeaseKeepAliveResponse{
 			Header: newHeader(s.currentRevision(ctx)),
 			ID:     req.GetID(),
 		}
 
-		l, err := s.usecase.KeepAlive(ctx, req.GetID())
+		l, err := s.usecase.KeepAlive(ctx, req.GetID(), s.leaseKeysAuthorizer(req.GetID(), domain.ActionWrite))
 		switch {
 		case err == nil:
 			resp.TTL = int64(l.TTL / time.Second)
@@ -138,13 +148,14 @@ func (s *LeaseServer) LeaseTimeToLive(
 		return nil, err
 	}
 
-	if req.GetKeys() {
-		if err := s.checkLeaseKeyAccess(ctx, req.GetID(), domain.ActionRead); err != nil {
-			return nil, err
-		}
+	// The keys are read and checked whether or not the client asked for them,
+	// as etcd does: a lease's remaining TTL says when keys will disappear, which
+	// is not for a caller who may not read them.
+	l, refs, err := s.usecase.TimeToLive(ctx, req.GetID(), true)
+	if err == nil {
+		err = s.leaseKeysAuthorizer(req.GetID(), domain.ActionRead)(ctx, refs)
 	}
 
-	l, refs, err := s.usecase.TimeToLive(ctx, req.GetID(), req.GetKeys())
 	if err != nil {
 		if errors.Is(err, domain.ErrLeaseNotFound) {
 			// -1 is how the wire protocol says "no such lease" for this RPC,
@@ -157,6 +168,10 @@ func (s *LeaseServer) LeaseTimeToLive(
 		}
 
 		return nil, toLeaseStatus(ctx, err, req.GetID())
+	}
+
+	if !req.GetKeys() {
+		refs = nil
 	}
 
 	return &etcdserverpb.LeaseTimeToLiveResponse{
@@ -198,8 +213,16 @@ func (s *LeaseServer) LeaseLeases(
 	}, nil
 }
 
-// checkLeaseKeyAccess gates an operation on a lease by the namespaces of the
-// keys it holds.
+// leaseKeysDeniedError carries the etcd status of a refusal out through the
+// lease usecase, which wraps it; toLeaseStatus unwraps it again.
+type leaseKeysDeniedError struct {
+	status error
+}
+
+func (e *leaseKeysDeniedError) Error() string { return e.status.Error() }
+
+// leaseKeysAuthorizer gates an operation on lease id by the keys it holds: the
+// caller in ctx needs action on every one of them.
 //
 // A lease is not itself scoped to a namespace, but its keys are, and revoking it
 // deletes them. Without this check a service token scoped to one namespace could
@@ -208,32 +231,28 @@ func (s *LeaseServer) LeaseLeases(
 // A lease holding no keys is allowed through on the operation check alone —
 // there is nothing to scope it by, and refusing would make a client unable to
 // revoke the lease it just created.
-func (s *LeaseServer) checkLeaseKeyAccess(ctx context.Context, id int64, action domain.Action) error {
-	principal, _ := authctx.PrincipalFromContext(ctx)
+//
+// The usecase calls it with the keys it read inside the operation, so the set
+// checked is the set acted on.
+func (s *LeaseServer) leaseKeysAuthorizer(id int64, action domain.Action) leaseuc.KeysAuthorizer {
+	return func(ctx context.Context, refs []domain.KeyRef) error {
+		principal, _ := authctx.PrincipalFromContext(ctx)
 
-	_, refs, err := s.usecase.TimeToLive(ctx, id, true)
-	if err != nil {
-		if errors.Is(err, domain.ErrLeaseNotFound) {
-			// Let the operation itself report the miss, so that "no such lease"
-			// does not arrive as a permission error.
-			return nil
+		for _, ref := range refs {
+			keys, err := domain.SingleKeyRange(ref)
+			if err == nil {
+				err = s.authz.AuthorizeRange(ctx, principal, keys, action)
+			}
+
+			if err != nil {
+				return &leaseKeysDeniedError{
+					status: denied(ctx, err, "lease_id", id, "namespace", ref.Namespace, "action", action),
+				}
+			}
 		}
 
-		return toLeaseStatus(ctx, err, id)
+		return nil
 	}
-
-	for _, ref := range refs {
-		keys, err := domain.SingleKeyRange(ref)
-		if err == nil {
-			err = s.authz.AuthorizeRange(ctx, principal, keys, action)
-		}
-
-		if err != nil {
-			return denied(ctx, err, "lease_id", id, "namespace", ref.Namespace, "action", action)
-		}
-	}
-
-	return nil
 }
 
 // currentRevision reads the revision for a response header. A failure here is
@@ -266,6 +285,10 @@ func keyRefsToWire(refs []domain.KeyRef) [][]byte {
 // A non-positive TTL has no etcd equivalent — etcd raises it to its minimum
 // instead of rejecting it — so that one stays an Elara-specific OutOfRange.
 func toLeaseStatus(ctx context.Context, err error, id int64) error {
+	if refusal, ok := errors.AsType[*leaseKeysDeniedError](err); ok {
+		return refusal.status
+	}
+
 	switch {
 	case errors.Is(err, domain.ErrLeaseNotFound), errors.Is(err, domain.ErrLeaseExpired):
 		slog.DebugContext(ctx, "etcd lease not found", "lease_id", id, "error", err)

@@ -94,6 +94,9 @@ can write to at least one namespace the PAT reaches. Lease and cluster queries
 PAT: its owner holds every permission (`*`, `*`, `*` — as members of
 `superadmin` do) and its scope does not narrow namespaces.
 
+A lease that holds keys is renewed, revoked or inspected only by a PAT that
+may write (renew, revoke) or read (`lease timetolive`) every one of them.
+
 A revoked PAT or a deactivated owner is refused on the next call or stream.
 A `watch` or lease keep-alive stream that is already open keeps running until
 it ends.
