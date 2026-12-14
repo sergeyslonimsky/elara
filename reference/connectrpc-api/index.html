@@ -2726,7 +2726,7 @@ same handle in <code>session_handle</code>.</p>
 </tr>
 <tr>
 <td><code>ListSessionEvents</code></td>
-<td>The session audit log, newest first, filtered by optional <code>user_id</code>, <code>type</code>, <code>from</code> (inclusive) and <code>to</code> (exclusive), paginated. With <code>user_id</code>: the same rule as <code>ListUserSessions</code> on that user. Without: user write permission on every user (global <code>user</code>/<code>write</code>).</td>
+<td>The session audit log, newest first, filtered by optional <code>user_id</code>, <code>type</code>, <code>from</code> (inclusive) and <code>to</code> (exclusive), paginated. With <code>user_id</code>: the same rule as <code>ListUserSessions</code> on that user. Without: user write permission on every user (global <code>user</code>/<code>write</code>), and the log holds only the caller's own events and those of users the caller may manage under that rule; <code>total</code> counts the same set. An admin without every permission of the superadmin does not see the superadmin's events.</td>
 </tr>
 </tbody>
 </table>
