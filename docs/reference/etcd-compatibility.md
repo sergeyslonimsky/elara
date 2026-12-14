@@ -201,6 +201,8 @@ namespace or lease ID are written to the server log, not sent to the client.
 | Namespace outside the token's scope, a range spanning namespaces with a scoped token, a write with a reader token; for a PAT, anything its owner's permissions or its scope do not allow | `PermissionDenied` | `etcdserver: permission denied` |
 | Empty key on `Range` / `Put` / `DeleteRange` (also inside `Txn`) | `InvalidArgument` | `etcdserver: key is not provided` |
 | Unknown or expired lease | `NotFound` | `etcdserver: requested lease not found` |
+| `Put` with a lease that does not exist or has expired (also inside `Txn`) | `NotFound` | `etcdserver: requested lease not found` |
+| `Put` with `ignore_value` or `ignore_lease` on a key that does not exist (also inside `Txn`) | `InvalidArgument` | `etcdserver: key not found` |
 | `LeaseGrant` with an ID already in use | `FailedPrecondition` | `etcdserver: lease already exists` |
 
 Elara-specific conditions have no etcd equivalent and keep their own messages:
@@ -212,6 +214,8 @@ would simply match nothing with (`InvalidArgument`, `invalid range_end
 encoding`), a locked config or namespace
 (`FailedPrecondition`), a value that fails the namespace's JSON Schema
 (`InvalidArgument`), and a non-positive lease TTL (`OutOfRange`; etcd would
-raise it to its minimum instead). See
+raise it to its minimum instead). A write (`Put`, `DeleteRange`, `Txn`) that
+fails for a reason on the server's side answers `Internal` with the operation
+only, such as `put: internal error`; the cause goes to the server log. See
 [Reference → Errors catalog](errors-catalog.md) for the full domain-error
 mapping.

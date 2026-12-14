@@ -43,7 +43,7 @@ func (s *KVServer) Txn(
 			s.recordRejectedWrite(ctx, "txn", ns, err)
 		}
 
-		return nil, toKVStatus(err, "txn", "")
+		return nil, toKVStatus(ctx, err, "txn", "")
 	}
 
 	return txnResponse(req, res)
