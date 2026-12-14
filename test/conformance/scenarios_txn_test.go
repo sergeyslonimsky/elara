@@ -68,7 +68,7 @@ func txnScenarios() []scenario {
 			e.mustPut("/conf/txn/k", "v2")                        // +2
 			e.mustPut("/conf/txn/l", "l", clientv3.WithLease(id)) // +3
 
-			k, l, none := "/conf/txn/k", "/conf/txn/l", "/conf/txn/none"
+			dir, k, l, none := "/conf/txn/", "/conf/txn/k", "/conf/txn/l", "/conf/txn/none"
 			get := []clientv3.Op{clientv3.OpGet(k)}
 			cases := []struct {
 				step string
@@ -91,6 +91,20 @@ func txnScenarios() []scenario {
 				{"missing_create_greater", clientv3.Compare(clientv3.CreateRevision(none), ">", 0)},
 				{"missing_lease_zero", clientv3.Compare(clientv3.LeaseValue(none), "=", clientv3.NoLease)},
 				{"missing_value_equal_empty", clientv3.Compare(clientv3.Value(none), "=", "")},
+				{"missing_value_not_equal", clientv3.Compare(clientv3.Value(none), "!=", "x")},
+				{"missing_lease_greater", clientv3.Compare(clientv3.LeaseValue(none), ">", clientv3.NoLease)},
+				{"range_version_greater", clientv3.Compare(clientv3.Version(dir), ">", 0).WithPrefix()},
+				{"range_create_less", clientv3.Compare(clientv3.CreateRevision(dir), "<", e.rev(3)).WithPrefix()},
+				{"range_mod_greater", clientv3.Compare(clientv3.ModRevision(dir), ">", e.rev(1)).WithPrefix()},
+				{"range_value_greater", clientv3.Compare(clientv3.Value(dir), ">", "a").WithPrefix()},
+				{"range_lease_zero", clientv3.Compare(clientv3.LeaseValue(dir), "=", clientv3.NoLease).WithPrefix()},
+				{"range_lease_not_equal", clientv3.Compare(clientv3.LeaseValue(dir), "!=", id).WithPrefix()},
+				{"range_missing_create_zero", clientv3.Compare(clientv3.CreateRevision(none), "=", 0).WithPrefix()},
+				{"range_missing_value_empty", clientv3.Compare(clientv3.Value(none), "=", "").WithPrefix()},
+				{
+					"range_missing_lease_zero",
+					clientv3.Compare(clientv3.LeaseValue(none), "=", clientv3.NoLease).WithPrefix(),
+				},
 			}
 
 			for _, c := range cases {

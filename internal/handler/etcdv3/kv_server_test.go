@@ -872,23 +872,21 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 			},
 		},
 		{
-			// LEASE is a target this server does not implement. It must not be
-			// rejected: the usecase treats target 0 as a condition that does not
-			// hold, so an odd compare selects the failure branch — the behaviour
-			// this path had before the orchestration moved.
-			name: "unsupported compare target maps to zero, not an error",
+			name: "lease compare carries the wanted lease",
 			req: &etcdserverpb.TxnRequest{
 				Compare: []*etcdserverpb.Compare{{
-					Key:    []byte("/ns/k"),
-					Target: etcdserverpb.Compare_LEASE,
-					Result: etcdserverpb.Compare_EQUAL,
+					Key:         []byte("/ns/k"),
+					Target:      etcdserverpb.Compare_LEASE,
+					Result:      etcdserverpb.Compare_EQUAL,
+					TargetUnion: &etcdserverpb.Compare_Lease{Lease: 7},
 				}},
 			},
 			want: configuc.KVTxnInput{
 				Compare: []configuc.KVCompare{{
-					Range:  nsKey,
-					Target: 0,
-					Result: configuc.KVCompareEqual,
+					Range:     nsKey,
+					Target:    configuc.KVCompareLease,
+					Result:    configuc.KVCompareEqual,
+					WantLease: 7,
 				}},
 				Success: []configuc.KVOp{},
 				Failure: []configuc.KVOp{},

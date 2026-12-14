@@ -146,6 +146,7 @@ func txnCompare(cmp *etcdserverpb.Compare) (configuc.KVCompare, error) {
 	case etcdserverpb.Compare_VALUE:
 		out.WantValue = cmp.GetValue()
 	case etcdserverpb.Compare_LEASE:
+		out.WantLease = cmp.GetLease()
 	}
 
 	return out, nil
@@ -167,7 +168,7 @@ func compareTarget(t etcdserverpb.Compare_CompareTarget) configuc.KVCompareTarge
 	case etcdserverpb.Compare_VALUE:
 		return configuc.KVCompareValue
 	case etcdserverpb.Compare_LEASE:
-		return 0
+		return configuc.KVCompareLease
 	default:
 		return 0
 	}

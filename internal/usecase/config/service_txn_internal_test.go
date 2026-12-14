@@ -181,6 +181,38 @@ func TestCompareKV(t *testing.T) {
 			expected: true,
 		},
 		{
+			name: "lease equal",
+			cmp: KVCompare{
+				Target: KVCompareLease, Result: KVCompareEqual, WantLease: 7,
+			},
+			kv:       &domain.KVPair{Lease: 7},
+			expected: true,
+		},
+		{
+			name: "unleased key has lease 0",
+			cmp: KVCompare{
+				Target: KVCompareLease, Result: KVCompareEqual, WantLease: 0,
+			},
+			kv:       &domain.KVPair{Version: 1},
+			expected: true,
+		},
+		{
+			name: "absent key has lease 0",
+			cmp: KVCompare{
+				Target: KVCompareLease, Result: KVCompareEqual, WantLease: 0,
+			},
+			kv:       nil,
+			expected: true,
+		},
+		{
+			name: "lease mismatch",
+			cmp: KVCompare{
+				Target: KVCompareLease, Result: KVCompareNotEqual, WantLease: 7,
+			},
+			kv:       &domain.KVPair{Lease: 7},
+			expected: false,
+		},
+		{
 			name:     "unknown target is false",
 			cmp:      KVCompare{Target: 0, Result: KVCompareEqual},
 			kv:       &domain.KVPair{},
