@@ -238,7 +238,7 @@ func (rs rangeStreamer) read(
 	limit, revision int64,
 	keysOnly bool,
 ) ([]*domain.KVPair, int64, bool, error) {
-	kvs, current, more, err := rs.server.usecase.RangeQuery(
+	res, err := rs.server.usecase.RangeQuery(
 		rs.stream.Context(),
 		kr,
 		configuc.KVRangeOpts{Limit: limit, Revision: revision, KeysOnly: keysOnly},
@@ -251,7 +251,7 @@ func (rs rangeStreamer) read(
 		return nil, 0, false, status.Errorf(codes.Internal, "range stream: %v", err)
 	}
 
-	return kvs, current, more, nil
+	return res.KVs, res.Revision, res.More, nil
 }
 
 func (rs rangeStreamer) send(resp *etcdserverpb.RangeResponse) error {

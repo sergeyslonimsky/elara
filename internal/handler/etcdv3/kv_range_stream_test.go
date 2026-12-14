@@ -101,6 +101,11 @@ func streamKeys(from, to int) []string {
 	return out
 }
 
+// rangeResult is what the usecase answers for a read that returned kvs.
+func rangeResult(kvs []*domain.KVPair, revision int64, more bool) configuc.KVRangeResult {
+	return configuc.KVRangeResult{KVs: kvs, Revision: revision, More: more, Count: int64(len(kvs))}
+}
+
 func mustKeyRange(start, end string) domain.KeyRange {
 	kr, err := domain.NewKeyRange([]byte(start), []byte(end))
 	if err != nil {
@@ -216,7 +221,7 @@ func TestKVServer_RangeStream(t *testing.T) {
 				uc := etcdv3_mock.NewMockKVUsecase(ctrl)
 				uc.EXPECT().
 					RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Limit: 10}).
-					Return(streamPairs(1, 3), int64(7), false, nil)
+					Return(rangeResult(streamPairs(1, 3), int64(7), false), nil)
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
 			},
@@ -236,7 +241,7 @@ func TestKVServer_RangeStream(t *testing.T) {
 				uc := etcdv3_mock.NewMockKVUsecase(ctrl)
 				uc.EXPECT().
 					RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Limit: 10}).
-					Return(streamPairs(1, 2), int64(7), false, nil)
+					Return(rangeResult(streamPairs(1, 2), int64(7), false), nil)
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
 			},
@@ -251,7 +256,7 @@ func TestKVServer_RangeStream(t *testing.T) {
 				uc := etcdv3_mock.NewMockKVUsecase(ctrl)
 				uc.EXPECT().
 					RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Limit: 10, KeysOnly: true}).
-					Return(streamPairs(1, 1), int64(7), false, nil)
+					Return(rangeResult(streamPairs(1, 1), int64(7), false), nil)
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
 			},
@@ -267,14 +272,14 @@ func TestKVServer_RangeStream(t *testing.T) {
 				gomock.InOrder(
 					uc.EXPECT().
 						RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Limit: 10}).
-						Return(streamPairs(1, 10), int64(7), true, nil),
+						Return(rangeResult(streamPairs(1, 10), int64(7), true), nil),
 					uc.EXPECT().
 						RangeQuery(
 							ctx,
 							mustKeyRange("/ns/k10\x00", rangeEnd),
 							configuc.KVRangeOpts{Limit: 20, Revision: 7},
 						).
-						Return(streamPairs(11, 12), int64(9), false, nil),
+						Return(rangeResult(streamPairs(11, 12), int64(9), false), nil),
 				)
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
@@ -292,14 +297,14 @@ func TestKVServer_RangeStream(t *testing.T) {
 				gomock.InOrder(
 					uc.EXPECT().
 						RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Limit: 10, Revision: 5}).
-						Return(streamPairs(1, 10), int64(7), true, nil),
+						Return(rangeResult(streamPairs(1, 10), int64(7), true), nil),
 					uc.EXPECT().
 						RangeQuery(
 							ctx,
 							mustKeyRange("/ns/k10\x00", rangeEnd),
 							configuc.KVRangeOpts{Limit: 20, Revision: 5},
 						).
-						Return(streamPairs(11, 11), int64(7), false, nil),
+						Return(rangeResult(streamPairs(11, 11), int64(7), false), nil),
 				)
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
@@ -317,14 +322,14 @@ func TestKVServer_RangeStream(t *testing.T) {
 				gomock.InOrder(
 					uc.EXPECT().
 						RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Limit: 3}).
-						Return(streamPairs(1, 3), int64(7), true, nil),
+						Return(rangeResult(streamPairs(1, 3), int64(7), true), nil),
 					uc.EXPECT().
 						RangeQuery(
 							ctx,
 							mustKeyRange("/ns/k03\x00", rangeEnd),
 							configuc.KVRangeOpts{Revision: 7, KeysOnly: true},
 						).
-						Return(streamPairs(4, 7), int64(7), false, nil),
+						Return(rangeResult(streamPairs(4, 7), int64(7), false), nil),
 				)
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
@@ -341,21 +346,21 @@ func TestKVServer_RangeStream(t *testing.T) {
 				gomock.InOrder(
 					uc.EXPECT().
 						RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Limit: 10}).
-						Return(streamPairs(1, 10), int64(7), true, nil),
+						Return(rangeResult(streamPairs(1, 10), int64(7), true), nil),
 					uc.EXPECT().
 						RangeQuery(
 							ctx,
 							mustKeyRange("/ns/k10\x00", rangeEnd),
 							configuc.KVRangeOpts{Limit: 5, Revision: 7},
 						).
-						Return(streamPairs(11, 15), int64(7), true, nil),
+						Return(rangeResult(streamPairs(11, 15), int64(7), true), nil),
 					uc.EXPECT().
 						RangeQuery(
 							ctx,
 							mustKeyRange("/ns/k15\x00", rangeEnd),
 							configuc.KVRangeOpts{Revision: 7, KeysOnly: true},
 						).
-						Return(streamPairs(16, 17), int64(7), false, nil),
+						Return(rangeResult(streamPairs(16, 17), int64(7), false), nil),
 				)
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
@@ -372,7 +377,7 @@ func TestKVServer_RangeStream(t *testing.T) {
 				uc := etcdv3_mock.NewMockKVUsecase(ctrl)
 				uc.EXPECT().
 					RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{KeysOnly: true}).
-					Return(streamPairs(1, 4), int64(7), false, nil)
+					Return(rangeResult(streamPairs(1, 4), int64(7), false), nil)
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
 			},
@@ -392,7 +397,7 @@ func TestKVServer_RangeStream(t *testing.T) {
 				uc := etcdv3_mock.NewMockKVUsecase(ctrl)
 				uc.EXPECT().
 					RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Revision: 5, KeysOnly: true}).
-					Return(streamPairs(1, 2), int64(7), false, nil)
+					Return(rangeResult(streamPairs(1, 2), int64(7), false), nil)
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
 			},
@@ -407,7 +412,7 @@ func TestKVServer_RangeStream(t *testing.T) {
 				uc := etcdv3_mock.NewMockKVUsecase(ctrl)
 				uc.EXPECT().
 					RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{KeysOnly: true}).
-					Return(nil, int64(0), false, errors.New("boom"))
+					Return(configuc.KVRangeResult{}, errors.New("boom"))
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
 			},
@@ -420,7 +425,7 @@ func TestKVServer_RangeStream(t *testing.T) {
 				uc := etcdv3_mock.NewMockKVUsecase(ctrl)
 				uc.EXPECT().
 					RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Limit: 10, Revision: 10}).
-					Return(nil, int64(0), false, fmt.Errorf("range: revision 10, current 5: %w", domain.ErrFutureRevision))
+					Return(configuc.KVRangeResult{}, fmt.Errorf("range: revision 10, current 5: %w", domain.ErrFutureRevision))
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
 			},
@@ -434,14 +439,14 @@ func TestKVServer_RangeStream(t *testing.T) {
 				gomock.InOrder(
 					uc.EXPECT().
 						RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Limit: 10}).
-						Return(streamPairs(1, 10), int64(7), true, nil),
+						Return(rangeResult(streamPairs(1, 10), int64(7), true), nil),
 					uc.EXPECT().
 						RangeQuery(
 							ctx,
 							mustKeyRange("/ns/k10\x00", rangeEnd),
 							configuc.KVRangeOpts{Limit: 20, Revision: 7},
 						).
-						Return(nil, int64(0), false,
+						Return(configuc.KVRangeResult{},
 							fmt.Errorf("range: revision 7, compacted 8: %w", domain.ErrRevisionUnavailable)),
 				)
 
@@ -456,7 +461,7 @@ func TestKVServer_RangeStream(t *testing.T) {
 				uc := etcdv3_mock.NewMockKVUsecase(ctrl)
 				uc.EXPECT().
 					RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Limit: 10}).
-					Return(nil, int64(0), false, errors.New("boom"))
+					Return(configuc.KVRangeResult{}, errors.New("boom"))
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
 			},
@@ -470,14 +475,14 @@ func TestKVServer_RangeStream(t *testing.T) {
 				gomock.InOrder(
 					uc.EXPECT().
 						RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Limit: 3}).
-						Return(streamPairs(1, 3), int64(7), true, nil),
+						Return(rangeResult(streamPairs(1, 3), int64(7), true), nil),
 					uc.EXPECT().
 						RangeQuery(
 							ctx,
 							mustKeyRange("/ns/k03\x00", rangeEnd),
 							configuc.KVRangeOpts{Revision: 7, KeysOnly: true},
 						).
-						Return(nil, int64(0), false, errors.New("boom")),
+						Return(configuc.KVRangeResult{}, errors.New("boom")),
 				)
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
@@ -492,7 +497,7 @@ func TestKVServer_RangeStream(t *testing.T) {
 				uc := etcdv3_mock.NewMockKVUsecase(ctrl)
 				uc.EXPECT().
 					RangeQuery(ctx, mustKeyRange(key, rangeEnd), configuc.KVRangeOpts{Limit: 10}).
-					Return(streamPairs(1, 10), int64(7), true, nil)
+					Return(rangeResult(streamPairs(1, 10), int64(7), true), nil)
 
 				return etcdv3.NewKVServer(uc, testAuthz()), ctx
 			},

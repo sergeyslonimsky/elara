@@ -15,19 +15,13 @@ import (
 func TestService_RangeQuery(t *testing.T) {
 	t.Parallel()
 
-	type want struct {
-		kvs  []*domain.KVPair
-		rev  int64
-		more bool
-	}
-
 	tests := []struct {
 		name     string
 		opts     config.KVRangeOpts
 		mockFunc func(m mocks)
 		errIs    error
 		wantErr  string
-		want     want
+		want     config.KVRangeResult
 	}{
 		{
 			name: "revision 0 reads the current state",
@@ -41,11 +35,67 @@ func TestService_RangeQuery(t *testing.T) {
 					RangeQuery(gomock.Any(), prodKey("/a.json"), int64(1), int64(0), false).
 					Return([]*domain.KVPair{{Namespace: "prod", Path: "/a.json"}}, true, nil)
 			},
-			want: want{
-				kvs:  []*domain.KVPair{{Namespace: "prod", Path: "/a.json"}},
-				rev:  9,
-				more: true,
+			want: config.KVRangeResult{
+				KVs:      []*domain.KVPair{{Namespace: "prod", Path: "/a.json"}},
+				Revision: 9,
+				More:     true,
+				Count:    1,
 			},
+		},
+		{
+			name: "total count counts the whole range when the limit cut it short",
+			opts: config.KVRangeOpts{Limit: 1, Revision: 7, TotalCount: true},
+			mockFunc: func(m mocks) {
+				expectReadTx(m, nil)
+				m.kv.EXPECT().
+					RevisionBounds(gomock.Any()).
+					Return(domain.RevisionBounds{Current: 9, Compacted: 4}, nil)
+				m.kv.EXPECT().
+					RangeQuery(gomock.Any(), prodKey("/a.json"), int64(1), int64(7), false).
+					Return([]*domain.KVPair{{Namespace: "prod", Path: "/a.json"}}, true, nil)
+				m.kv.EXPECT().CountRange(gomock.Any(), prodKey("/a.json"), int64(7)).Return(int64(3), nil)
+			},
+			want: config.KVRangeResult{
+				KVs:      []*domain.KVPair{{Namespace: "prod", Path: "/a.json"}},
+				Revision: 9,
+				More:     true,
+				Count:    3,
+			},
+		},
+		{
+			name: "total count does not count again when nothing was cut off",
+			opts: config.KVRangeOpts{Limit: 5, TotalCount: true},
+			mockFunc: func(m mocks) {
+				expectReadTx(m, nil)
+				m.kv.EXPECT().
+					RevisionBounds(gomock.Any()).
+					Return(domain.RevisionBounds{Current: 9}, nil)
+				m.kv.EXPECT().
+					RangeQuery(gomock.Any(), prodKey("/a.json"), int64(5), int64(0), false).
+					Return([]*domain.KVPair{{Namespace: "prod", Path: "/a.json"}}, false, nil)
+			},
+			want: config.KVRangeResult{
+				KVs:      []*domain.KVPair{{Namespace: "prod", Path: "/a.json"}},
+				Revision: 9,
+				Count:    1,
+			},
+		},
+		{
+			name: "a count error is returned",
+			opts: config.KVRangeOpts{Limit: 1, TotalCount: true},
+			mockFunc: func(m mocks) {
+				expectReadTx(m, nil)
+				m.kv.EXPECT().
+					RevisionBounds(gomock.Any()).
+					Return(domain.RevisionBounds{Current: 9}, nil)
+				m.kv.EXPECT().
+					RangeQuery(gomock.Any(), prodKey("/a.json"), int64(1), int64(0), false).
+					Return([]*domain.KVPair{{Namespace: "prod", Path: "/a.json"}}, true, nil)
+				m.kv.EXPECT().
+					CountRange(gomock.Any(), prodKey("/a.json"), int64(0)).
+					Return(int64(0), errors.New("db error"))
+			},
+			wantErr: "range: count range: db error",
 		},
 		{
 			name: "the current revision is readable",
@@ -59,9 +109,10 @@ func TestService_RangeQuery(t *testing.T) {
 					RangeQuery(gomock.Any(), prodKey("/a.json"), int64(0), int64(9), false).
 					Return([]*domain.KVPair{{Namespace: "prod", Path: "/a.json", ModRevision: 9}}, false, nil)
 			},
-			want: want{
-				kvs: []*domain.KVPair{{Namespace: "prod", Path: "/a.json", ModRevision: 9}},
-				rev: 9,
+			want: config.KVRangeResult{
+				KVs:      []*domain.KVPair{{Namespace: "prod", Path: "/a.json", ModRevision: 9}},
+				Revision: 9,
+				Count:    1,
 			},
 		},
 		{
@@ -76,9 +127,10 @@ func TestService_RangeQuery(t *testing.T) {
 					RangeQuery(gomock.Any(), prodKey("/a.json"), int64(0), int64(4), true).
 					Return([]*domain.KVPair{{Namespace: "prod", Path: "/a.json", ModRevision: 3}}, false, nil)
 			},
-			want: want{
-				kvs: []*domain.KVPair{{Namespace: "prod", Path: "/a.json", ModRevision: 3}},
-				rev: 9,
+			want: config.KVRangeResult{
+				KVs:      []*domain.KVPair{{Namespace: "prod", Path: "/a.json", ModRevision: 3}},
+				Revision: 9,
+				Count:    1,
 			},
 		},
 		{
@@ -139,7 +191,7 @@ func TestService_RangeQuery(t *testing.T) {
 			svc, m, _ := setupService(t)
 			tt.mockFunc(m)
 
-			kvs, rev, more, err := svc.RangeQuery(t.Context(), prodKey("/a.json"), tt.opts)
+			got, err := svc.RangeQuery(t.Context(), prodKey("/a.json"), tt.opts)
 
 			if tt.errIs != nil {
 				require.ErrorIs(t, err, tt.errIs)
@@ -150,7 +202,7 @@ func TestService_RangeQuery(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, want{kvs: kvs, rev: rev, more: more})
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

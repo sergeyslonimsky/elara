@@ -54,6 +54,42 @@ func (r *Repository) RangeQuery(
 	return out.kvs, out.more, nil
 }
 
+// CountRange returns how many keys kr holds, at revision when it is > 0 and
+// currently otherwise — the count RangeQuery would collect without a limit,
+// without reading a single value. Like RangeQuery it does not check revision
+// against the store's bounds.
+func (r *Repository) CountRange(ctx context.Context, kr domain.KeyRange, revision int64) (int64, error) {
+	if !kr.IsValid() {
+		return 0, fmt.Errorf("count range: %w", domain.ErrInvalidKeyRange)
+	}
+
+	var count int64
+
+	err := r.dbm.WithReadTx(ctx, func(ctx context.Context) error {
+		q := r.dbm.GetQuerier(ctx)
+		if revision > 0 {
+			return walkRangeAtRevision(q, kr, revision, true, func(*domain.KVPair) bool {
+				count++
+
+				return false
+			})
+		}
+
+		// Every meta entry is a live key, so the current count needs neither
+		// the meta value nor the content.
+		return walkRange(q.Bucket(bucketMeta).Cursor(), kr, func(_, _ []byte, _ domain.KeyRef) (bool, error) {
+			count++
+
+			return false, nil
+		})
+	})
+	if err != nil {
+		return 0, fmt.Errorf("count range: %w", err)
+	}
+
+	return count, nil
+}
+
 // WalkKVs calls visit with every key-value pair of the current revision, in
 // etcd key order — the pairs RangeQuery answers for the whole key space —
 // without collecting them, so the key space is never held in memory at once.

@@ -65,6 +65,7 @@ type (
 			limit, revision int64,
 			keysOnly bool,
 		) ([]*domain.KVPair, bool, error)
+		CountRange(ctx context.Context, kr domain.KeyRange, revision int64) (int64, error)
 		WalkKVs(ctx context.Context, visit func(kv *domain.KVPair) error) error
 		PutKey(
 			ctx context.Context,

@@ -15,6 +15,11 @@ type KVRangeOpts struct {
 	Limit    int64
 	Revision int64 // > 0 reads the key space as it was at that revision.
 	KeysOnly bool
+	// TotalCount asks RangeQuery for the number of keys in the whole range
+	// even when the limit cut it short, which is what etcd's Range answers as
+	// count. It costs a second walk of the range, so a caller that only pages
+	// through it leaves it unset.
+	TotalCount bool
 }
 
 // CurrentRevisionValue returns the current global etcd-compatible-API
@@ -65,16 +70,17 @@ func (s *Service) RangeKVs(
 // transaction, so a write or a compaction can never land between the check and
 // the read; inside a Txn that transaction is the Txn's, so a failing range
 // fails the whole Txn.
+//
+// The result's Count is the number of keys in the range before the limit when
+// opts.TotalCount is set or the limit cut nothing off; otherwise it is the
+// number of keys returned. It is counted in the same transaction as the keys
+// were read, so it always describes the same state.
 func (s *Service) RangeQuery(
 	ctx context.Context,
 	kr domain.KeyRange,
 	opts KVRangeOpts,
-) ([]*domain.KVPair, int64, bool, error) {
-	var (
-		kvs     []*domain.KVPair
-		current int64
-		more    bool
-	)
+) (KVRangeResult, error) {
+	var res KVRangeResult
 
 	err := s.txm.WithReadTx(ctx, func(ctx context.Context) error {
 		bounds, err := s.kv.RevisionBounds(ctx)
@@ -86,16 +92,28 @@ func (s *Service) RangeQuery(
 			return err
 		}
 
-		kvs, more, err = s.RangeKVs(ctx, kr, opts)
-		current = bounds.Current
+		res.KVs, res.More, err = s.RangeKVs(ctx, kr, opts)
+		if err != nil {
+			return err
+		}
 
-		return err
+		res.Revision = bounds.Current
+		res.Count = int64(len(res.KVs))
+
+		if res.More && opts.TotalCount {
+			res.Count, err = s.kv.CountRange(ctx, kr, opts.Revision)
+			if err != nil {
+				return fmt.Errorf("count range: %w", err)
+			}
+		}
+
+		return nil
 	})
 	if err != nil {
-		return nil, 0, false, fmt.Errorf("range: %w", err)
+		return KVRangeResult{}, fmt.Errorf("range: %w", err)
 	}
 
-	return kvs, current, more, nil
+	return res, nil
 }
 
 // PutKey validates op.Value against the namespace's attached JSON Schema (if

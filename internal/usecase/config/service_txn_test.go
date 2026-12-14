@@ -369,6 +369,7 @@ func TestService_Txn(t *testing.T) {
 						KVs:      []*domain.KVPair{{Namespace: "prod", Path: "/a.json"}},
 						Revision: 8,
 						More:     true,
+						Count:    1,
 					},
 				}},
 			},
@@ -624,6 +625,7 @@ func TestService_Txn_RangeAtRevisionChecksTheReadView(t *testing.T) {
 						Range: &config.KVRangeResult{
 							KVs:      []*domain.KVPair{{Namespace: "prod", Path: "/b.json", Value: []byte("old")}},
 							Revision: 6,
+							Count:    1,
 						},
 					},
 				},

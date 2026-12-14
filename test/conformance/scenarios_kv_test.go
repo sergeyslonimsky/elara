@@ -67,6 +67,20 @@ func kvScenarios() []scenario {
 			e.get("max_mod_rev", "/conf/kv/", clientv3.WithPrefix(), clientv3.WithMaxModRev(e.rev(2)))
 			e.get("min_create_rev", "/conf/kv/", clientv3.WithPrefix(), clientv3.WithMinCreateRev(e.rev(2)))
 			e.get("max_create_rev", "/conf/kv/", clientv3.WithPrefix(), clientv3.WithMaxCreateRev(e.rev(1)))
+			// more is relative to the keys the filter leaves, count to the range.
+			e.get("min_mod_rev_limit", "/conf/kv/", clientv3.WithPrefix(),
+				clientv3.WithMinModRev(e.rev(2)), clientv3.WithLimit(1))
+			e.get("max_create_rev_limit_covers", "/conf/kv/", clientv3.WithPrefix(),
+				clientv3.WithMaxCreateRev(e.rev(2)), clientv3.WithLimit(2))
+			e.get("min_create_rev_sort_limit", "/conf/kv/", clientv3.WithPrefix(),
+				clientv3.WithMinCreateRev(e.rev(2)), clientv3.WithLimit(1),
+				clientv3.WithSort(clientv3.SortByCreateRevision, clientv3.SortDescend))
+			e.get("max_mod_rev_count_only_limit", "/conf/kv/", clientv3.WithPrefix(),
+				clientv3.WithMaxModRev(e.rev(2)), clientv3.WithLimit(1), clientv3.WithCountOnly())
+			e.get("sort_value_limit", "/conf/kv/", clientv3.WithPrefix(), clientv3.WithLimit(2),
+				clientv3.WithSort(clientv3.SortByValue, clientv3.SortDescend))
+			e.get("limit_at_rev", "/conf/kv/", clientv3.WithPrefix(), clientv3.WithLimit(1),
+				clientv3.WithRev(e.rev(3)))
 		}},
 		{name: "kv_history", run: func(e *env) {
 			seedABC(e)

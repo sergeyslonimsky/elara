@@ -112,6 +112,87 @@ func TestRepository_RangeQuery_EtcdOrderAcrossNamespaces(t *testing.T) {
 	}
 }
 
+func TestRepository_CountRange(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		keys domain.KeyRange
+		// atBefore counts at the revision before the later writes.
+		atBefore bool
+		want     int64
+	}{
+		{
+			name: "full keyspace",
+			keys: domaintest.FullKeyRange(),
+			want: 13,
+		},
+		{
+			name: "bare namespace start counts the dashed sibling too",
+			keys: domaintest.KeyRange([]byte("/ns"), []byte("/ns/z")),
+			want: 4,
+		},
+		{
+			name: "namespace prefix range",
+			keys: domaintest.NamespaceKeyRange("ns"),
+			want: 3,
+		},
+		{
+			name: "single missing key",
+			keys: domaintest.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/none"}),
+			want: 0,
+		},
+		{
+			name:     "at a revision leaves out keys created since and keeps keys deleted since",
+			keys:     domaintest.NamespaceKeyRange("ns"),
+			atBefore: true,
+			want:     3,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo := seedSiblings(t)
+			ctx := t.Context()
+
+			before, err := repo.CurrentRevisionValue(ctx)
+			require.NoError(t, err)
+
+			_, _, err = repo.PutKey(ctx, "ns", "/later", []byte("new"), domain.LeaseAssignment{})
+			require.NoError(t, err)
+
+			_, _, err = repo.DeleteRangeKeys(
+				ctx, domaintest.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/a"}), false,
+			)
+			require.NoError(t, err)
+
+			var revision int64
+			if tt.atBefore {
+				revision = before
+			}
+
+			got, err := repo.CountRange(ctx, tt.keys, revision)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+
+			all, _, err := repo.RangeQuery(ctx, tt.keys, 0, revision, true)
+			require.NoError(t, err)
+			assert.Len(t, all, int(tt.want), "the count is what an unlimited range returns")
+		})
+	}
+}
+
+func TestRepository_CountRange_InvalidRange(t *testing.T) {
+	t.Parallel()
+
+	repo := seedSiblings(t)
+
+	_, err := repo.CountRange(t.Context(), domain.KeyRange{}, 0)
+	require.ErrorIs(t, err, domain.ErrInvalidKeyRange)
+}
+
 func TestRepository_DeleteRangeKeys_ExactlyTheEtcdRange(t *testing.T) {
 	t.Parallel()
 
