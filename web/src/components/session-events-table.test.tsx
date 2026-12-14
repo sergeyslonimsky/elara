@@ -1,8 +1,9 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { useQuery } from "@connectrpc/connect-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { format } from "date-fns";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import {
 	SessionEventSchema,
@@ -48,6 +49,11 @@ function lastEventsRequest(): Record<string, unknown> {
 		.mocked(useQuery)
 		.mock.calls.filter(([method]) => method === listSessionEvents);
 	return calls[calls.length - 1][1] as Record<string, unknown>;
+}
+
+/** The calendar's button for a day, found by its accessible date label. */
+function dayButton(day: Date) {
+	return screen.findByRole("button", { name: new RegExp(format(day, "PPPP")) });
 }
 
 describe("buildSessionEventsRequest", () => {
@@ -137,12 +143,29 @@ describe("SessionEventsTable", () => {
 			</TestProviders>,
 		);
 
-		await ue.type(screen.getByLabelText("From"), "2026-12-01");
-		await ue.type(screen.getByLabelText("To"), "2026-12-02");
+		// The pickers open on the current month; use its first two days.
+		const now = new Date();
+		const first = new Date(now.getFullYear(), now.getMonth(), 1);
+		const second = new Date(now.getFullYear(), now.getMonth(), 2);
 
-		const req = lastEventsRequest();
-		expect(req.from).toEqual(timestampFromDate(new Date(2026, 11, 1)));
-		expect(req.to).toEqual(timestampFromDate(new Date(2026, 11, 3)));
+		await ue.click(screen.getByLabelText("From"));
+		await ue.click(await dayButton(first));
+		await waitFor(() =>
+			expect(screen.queryByRole("grid")).not.toBeInTheDocument(),
+		);
+		await ue.click(screen.getByLabelText("To"));
+		await ue.click(await dayButton(second));
+
+		let req = lastEventsRequest();
+		expect(req.from).toEqual(timestampFromDate(first));
+		expect(req.to).toEqual(
+			timestampFromDate(new Date(now.getFullYear(), now.getMonth(), 3)),
+		);
+
+		await ue.click(screen.getByRole("button", { name: "Clear from date" }));
+		req = lastEventsRequest();
+		expect(req.from).toBeUndefined();
+		expect(req.to).toBeDefined();
 	});
 
 	test("event type filter maps to the request's type", async () => {

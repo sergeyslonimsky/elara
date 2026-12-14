@@ -6,6 +6,7 @@ import { ScrollText } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { DataTable } from "@/components/data-table";
+import { DatePicker } from "@/components/date-picker";
 import { ErrorCard } from "@/components/error-card";
 import { UserFilter } from "@/components/filters";
 import { PaginationControls } from "@/components/pagination-controls";
@@ -18,7 +19,6 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from "@/components/ui/empty";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
 	Select,
@@ -271,24 +271,28 @@ export function SessionEventsTable({
 				</div>
 				<div className="flex flex-col gap-1.5">
 					<Label htmlFor={ids.from}>From</Label>
-					<Input
+					<DatePicker
 						id={ids.from}
-						type="date"
-						className="w-40"
+						className="w-44"
 						value={fromDay}
 						max={toDay || undefined}
-						onChange={(e) => withReset(setFromDay)(e.target.value)}
+						placeholder="Any day"
+						clearable
+						clearLabel="Clear from date"
+						onChange={withReset(setFromDay)}
 					/>
 				</div>
 				<div className="flex flex-col gap-1.5">
 					<Label htmlFor={ids.to}>To</Label>
-					<Input
+					<DatePicker
 						id={ids.to}
-						type="date"
-						className="w-40"
+						className="w-44"
 						value={toDay}
 						min={fromDay || undefined}
-						onChange={(e) => withReset(setToDay)(e.target.value)}
+						placeholder="Any day"
+						clearable
+						clearLabel="Clear to date"
+						onChange={withReset(setToDay)}
 					/>
 				</div>
 			</fieldset>

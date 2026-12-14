@@ -4,6 +4,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { endOfDay, format } from "date-fns";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { NamespaceSchema } from "@/gen/elara/namespace/v1/namespace_pb";
 import {
@@ -235,7 +236,7 @@ describe("IssuePATDialog", () => {
 		).not.toBeInTheDocument();
 	});
 
-	test("a custom expiry needs a future date within the maximum", async () => {
+	test("a custom expiry needs a picked date and expires at its end", async () => {
 		const ue = userEvent.setup();
 		renderDialog();
 
@@ -243,26 +244,46 @@ describe("IssuePATDialog", () => {
 		await ue.click(screen.getByRole("radio", { name: "Custom date" }));
 		expect(screen.getByRole("button", { name: "Generate" })).toBeDisabled();
 
-		const dateInput = screen.getByLabelText("Expiry date");
-		expect(dateInput).toHaveAttribute("max");
+		const trigger = screen.getByRole("button", { name: "Expiry date" });
+		expect(trigger).toHaveTextContent("Pick a date");
+		// Required when shown: there is nothing to clear.
+		expect(
+			screen.queryByRole("button", { name: "Clear date" }),
+		).not.toBeInTheDocument();
 
-		await ue.type(dateInput, "2000-01-01");
-		expect(await screen.findByRole("alert")).toHaveTextContent(
-			/date in the future/i,
+		await ue.click(trigger);
+		const today = new Date();
+		await ue.click(
+			screen.getByRole("button", { name: new RegExp(format(today, "PPPP")) }),
 		);
+		expect(trigger).toHaveTextContent(format(today, "PP"));
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Generate" })).toBeEnabled(),
+		);
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-		await ue.clear(dateInput);
-		await ue.type(dateInput, "2999-01-01");
-		expect(await screen.findByRole("alert")).toHaveTextContent(
-			/no later than/i,
-		);
+		await ue.click(screen.getByRole("button", { name: "Generate" }));
+		const { expiresAt } = issuedRequest();
+		if (!expiresAt) throw new Error("expiresAt not sent");
+		expect(timestampDate(expiresAt).getTime()).toBe(endOfDay(today).getTime());
+	});
+
+	test("switching away from a custom date drops its validation error", async () => {
+		const ue = userEvent.setup();
+		renderDialog();
+
+		await openAndName(ue);
+		await ue.click(screen.getByRole("radio", { name: "Custom date" }));
 		expect(screen.getByRole("button", { name: "Generate" })).toBeDisabled();
 
 		await ue.click(screen.getByRole("radio", { name: "7 days" }));
+		expect(
+			screen.queryByRole("button", { name: "Expiry date" }),
+		).not.toBeInTheDocument();
 		await waitFor(() =>
-			expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
+			expect(screen.getByRole("button", { name: "Generate" })).toBeEnabled(),
 		);
-		expect(screen.getByRole("button", { name: "Generate" })).toBeEnabled();
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 	});
 
 	test("shows the server's rejection in the form", async () => {

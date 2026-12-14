@@ -5,9 +5,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { DatePicker, formatDay } from "@/components/date-picker";
 import { NamespaceMultiSelect } from "@/components/namespace-multi-select";
 import { Button } from "@/components/ui/button";
 import {
@@ -71,6 +72,56 @@ function toTimestamp(value: string | undefined) {
 	const seconds = BigInt(Math.floor(ms / 1000));
 	const nanos = (ms % 1000) * 1_000_000;
 	return create(TimestampSchema, { seconds, nanos });
+}
+
+/**
+ * Time applied when a day is picked before a time: the token stays valid
+ * through the whole picked day, and picking today never yields an instant
+ * that has already passed.
+ */
+export const DEFAULT_EXPIRY_TIME = "23:59";
+
+interface ExpiresAtPickerProps {
+	readonly id: string;
+	/** Local date-time as `yyyy-MM-ddTHH:mm`; "" for no expiry. */
+	readonly value: string;
+	readonly onChange: (value: string) => void;
+}
+
+/**
+ * A day picker plus a time input, combined into the `yyyy-MM-ddTHH:mm`
+ * string toTimestamp reads as local time. Clearing the day clears both.
+ */
+function ExpiresAtPicker({ id, value, onChange }: ExpiresAtPickerProps) {
+	const [day = "", time = ""] = value ? value.split("T") : [];
+	const [today] = useState(() => formatDay(new Date()));
+
+	return (
+		<div className="flex gap-2">
+			<DatePicker
+				id={id}
+				className="flex-1"
+				value={day}
+				min={today}
+				placeholder="Never"
+				clearable
+				clearLabel="Clear expiry"
+				onChange={(nextDay) =>
+					onChange(nextDay ? `${nextDay}T${time || DEFAULT_EXPIRY_TIME}` : "")
+				}
+			/>
+			<Input
+				type="time"
+				aria-label="Expiry time"
+				className="w-32"
+				disabled={!day}
+				value={time}
+				onChange={(e) =>
+					onChange(`${day}T${e.target.value || DEFAULT_EXPIRY_TIME}`)
+				}
+			/>
+		</div>
+	);
 }
 
 interface CreatedToken {
@@ -231,11 +282,20 @@ export function CreateTokenDialog() {
 								<FieldLabel htmlFor="ct-expires">
 									Expires at (optional)
 								</FieldLabel>
-								<Input
-									id="ct-expires"
-									type="datetime-local"
-									{...form.register("expiresAt")}
+								<Controller
+									control={form.control}
+									name="expiresAt"
+									render={({ field }) => (
+										<ExpiresAtPicker
+											id="ct-expires"
+											value={field.value ?? ""}
+											onChange={field.onChange}
+										/>
+									)}
 								/>
+								<FieldDescription className="text-xs">
+									Leave empty for a token that never expires.
+								</FieldDescription>
 							</Field>
 						</div>
 						<DialogFooter>

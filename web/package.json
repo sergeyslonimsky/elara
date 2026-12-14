@@ -38,6 +38,7 @@
 		"date-fns": "^4.4.0",
 		"lucide-react": "^1.88.0",
 		"react": "^19.3.1",
+		"react-day-picker": "^10.0.3",
 		"react-dom": "^19.3.1",
 		"react-error-boundary": "^6.1.6",
 		"react-hook-form": "^7.93.0",
