@@ -46,7 +46,9 @@ export const terminateSession = SessionService.method.terminateSession;
 
 /**
  * Reads the session audit log, newest first. With user_id: same permission
- * as ListUserSessions on that user. Without: user write on every user.
+ * as ListUserSessions on that user. Without: user write on every user, and
+ * only the caller's events and those of users the caller may manage (the
+ * ListUserSessions rule) are returned.
  *
  * @generated from rpc elara.session.v1.SessionService.ListSessionEvents
  */

@@ -10,7 +10,9 @@
 //   - Own sessions need only an authenticated session.
 //   - Another user's sessions and events: authz.Scope.RequireManageUser
 //     (User:Write scope + anti-escalation), the rule for deactivating them.
-//   - The audit log of every user: User:Write on the global domain.
+//   - The audit log of every user: User:Write on the global domain, and it
+//     shows only the caller's events and those of users the caller may
+//     manage.
 package session
 
 //go:generate mockgen -destination=mocks/service_mock.go -package=session_mock -source=service.go

@@ -27,16 +27,25 @@ type CreateParams struct {
 // every type, a zero From or To an open end. From is inclusive, To exclusive.
 // Limit and Offset window the filtered result, newest first; Limit ≤ 0 means
 // everything from Offset on.
+//
+// Visible, when set, drops the events of users it rejects before windowing,
+// so the total and the pages count only what the caller may see. It is asked
+// once per event; callers memoize when the answer is costly.
 type EventFilter struct {
-	UserID string
-	Type   domain.SessionEventType
-	From   time.Time
-	To     time.Time
-	Limit  int
-	Offset int
+	UserID  string
+	Type    domain.SessionEventType
+	From    time.Time
+	To      time.Time
+	Limit   int
+	Offset  int
+	Visible func(userID string) bool
 }
 
 func (f EventFilter) matches(e *domain.SessionEvent) bool {
+	if f.Visible != nil && !f.Visible(e.UserID) {
+		return false
+	}
+
 	if f.Type != "" && e.Type != f.Type {
 		return false
 	}

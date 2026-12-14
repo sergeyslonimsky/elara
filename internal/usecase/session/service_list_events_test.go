@@ -1,7 +1,9 @@
 package session_test
 
 import (
+	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -41,20 +43,63 @@ func TestService_ListEvents(t *testing.T) {
 			mockFunc: func(m mocks) {
 				m.passReadTx(1)
 				m.pdp.EXPECT().HasGlobal(adminID, domain.ObjectUser, domain.ActionWrite).Return(true)
-				m.sessions.EXPECT().ListEvents(gomock.Any(), sessions.EventFilter{
+				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).Return(nil)
+				m.sessions.EXPECT().ListEvents(gomock.Any(), narrowed(sessions.EventFilter{
 					Type:   domain.SessionEventRevokedByAdmin,
 					From:   from,
 					To:     to,
 					Limit:  domain.DefaultPageLimit,
 					Offset: 5,
-				}).Return([]*domain.SessionEvent{{ID: "e1"}}, 42, nil)
+				})).DoAndReturn(visibleOf(42, ev("e1", ownerID)))
 			},
 			want: &domain.Page[*domain.SessionEvent]{
-				Items:  []*domain.SessionEvent{{ID: "e1"}},
+				Items:  []*domain.SessionEvent{ev("e1", ownerID)},
 				Total:  42,
 				Limit:  domain.DefaultPageLimit,
 				Offset: 5,
 			},
+		},
+		{
+			name:  "global log hides users above the caller and asks once per user",
+			actor: admin,
+			in:    session.ListEventsInput{},
+			mockFunc: func(m mocks) {
+				m.passReadTx(1)
+				m.pdp.EXPECT().HasGlobal(adminID, domain.ObjectUser, domain.ActionWrite).Return(true)
+				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, superID).
+					Return(domain.ErrPermissionEscalation)
+				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).Return(nil)
+				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, outsiderID).Return(domain.ErrForbidden)
+				m.sessions.EXPECT().ListEvents(gomock.Any(), narrowed(sessions.EventFilter{
+					Limit: domain.DefaultPageLimit,
+				})).DoAndReturn(visibleOf(0,
+					ev("e1", superID),
+					ev("e2", adminID),
+					ev("e3", ownerID),
+					ev("e4", superID),
+					ev("e5", outsiderID),
+					ev("e6", ownerID),
+				))
+			},
+			want: &domain.Page[*domain.SessionEvent]{
+				Items: []*domain.SessionEvent{ev("e2", adminID), ev("e3", ownerID), ev("e6", ownerID)},
+				Total: 3,
+				Limit: domain.DefaultPageLimit,
+			},
+		},
+		{
+			name:  "global log fails when a user's rights cannot be resolved",
+			actor: admin,
+			in:    session.ListEventsInput{},
+			mockFunc: func(m mocks) {
+				m.passReadTx(1)
+				m.pdp.EXPECT().HasGlobal(adminID, domain.ObjectUser, domain.ActionWrite).Return(true)
+				m.scope.EXPECT().RequireManageUser(gomock.Any(), adminID, ownerID).Return(errors.New("casbin down"))
+				m.sessions.EXPECT().ListEvents(gomock.Any(), narrowed(sessions.EventFilter{
+					Limit: domain.DefaultPageLimit,
+				})).DoAndReturn(visibleOf(0, ev("e1", ownerID)))
+			},
+			wantErr: "list session events: resolve audit visibility of user " + ownerID + ": casbin down",
 		},
 		{
 			name:  "user log for an admin with manage-user rights",
@@ -203,5 +248,47 @@ func TestService_ListEvents(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
+	}
+}
+
+const (
+	superID    = "00000000-0000-0000-0000-00000000000c"
+	outsiderID = "00000000-0000-0000-0000-00000000000d"
+)
+
+func ev(id, userID string) *domain.SessionEvent {
+	return &domain.SessionEvent{ID: id, UserID: userID}
+}
+
+// narrowed matches a filter equal to want apart from Visible, which must be
+// set: the global log is always narrowed to the users the caller may manage.
+func narrowed(want sessions.EventFilter) gomock.Matcher {
+	return gomock.Cond(func(got sessions.EventFilter) bool {
+		visible := got.Visible
+		got.Visible = nil
+
+		return visible != nil && reflect.DeepEqual(want, got)
+	})
+}
+
+// visibleOf stands in for the store: it keeps the events the filter's Visible
+// accepts, in order, and reports their count, or total when it is non-zero.
+func visibleOf(
+	total int,
+	events ...*domain.SessionEvent,
+) func(context.Context, sessions.EventFilter) ([]*domain.SessionEvent, int, error) {
+	return func(_ context.Context, f sessions.EventFilter) ([]*domain.SessionEvent, int, error) {
+		kept := make([]*domain.SessionEvent, 0, len(events))
+		for _, e := range events {
+			if f.Visible(e.UserID) {
+				kept = append(kept, e)
+			}
+		}
+
+		if total == 0 {
+			total = len(kept)
+		}
+
+		return kept, total, nil
 	}
 }
