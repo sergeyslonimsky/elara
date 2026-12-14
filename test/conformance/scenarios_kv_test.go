@@ -177,6 +177,9 @@ func kvScenarios() []scenario {
 		}},
 		{name: "kv_ignore_lease", run: func(e *env) {
 			e.put("missing_key", "/conf/kv/none", "v", clientv3.WithIgnoreLease())
+			e.txn("txn_missing_key", nil, []clientv3.Op{
+				clientv3.OpPut("/conf/kv/none", "v", clientv3.WithIgnoreLease()),
+			}, nil)
 			e.mustPut("/conf/kv/k", "v1")
 			e.put("existing_key", "/conf/kv/k", "v2", clientv3.WithIgnoreLease())
 			e.get("after", "/conf/kv/k")

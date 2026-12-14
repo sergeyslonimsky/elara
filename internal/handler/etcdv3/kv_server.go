@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"sort"
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
@@ -171,7 +172,7 @@ func (s *KVServer) Put(
 	if err != nil {
 		s.recordRejectedWrite(ctx, "put", ref.Namespace, err)
 
-		return nil, toKVStatus(err, "put", ref.Path)
+		return nil, toKVStatus(ctx, err, "put", ref.Path)
 	}
 
 	resp := &etcdserverpb.PutResponse{
@@ -203,7 +204,7 @@ func (s *KVServer) DeleteRange(
 		start := kr.Start()
 		s.recordRejectedWrite(ctx, "delete", start.Namespace, err)
 
-		return nil, toKVStatus(err, "delete range", start.Path)
+		return nil, toKVStatus(ctx, err, "delete range", start.Path)
 	}
 
 	if newRev == 0 {
@@ -446,7 +447,11 @@ func newHeader(rev int64) *etcdserverpb.ResponseHeader {
 // the two kinds PutKey/DeleteRangeKeys can actually produce today. A future
 // domain error introduced on this path needs its own case here; the two
 // classifiers are not unified.
-func toKVStatus(err error, op, path string) error {
+//
+// Anything it does not recognise is a server fault: the client gets Internal
+// with the operation only, and the cause, which can carry storage details,
+// goes to the server log.
+func toKVStatus(ctx context.Context, err error, op, path string) error {
 	// A Txn fails as a whole when one of its ranges asks for a revision the
 	// store cannot answer.
 	if revErr := revisionError(err); revErr != nil {
@@ -478,7 +483,9 @@ func toKVStatus(err error, op, path string) error {
 		return status.Errorf(codes.InvalidArgument, "%s: %v", op, err)
 	}
 
-	return status.Errorf(codes.Internal, "%s: %v", op, err)
+	slog.ErrorContext(ctx, "etcd kv request failed", "op", op, "error", err)
+
+	return status.Errorf(codes.Internal, "%s: internal error", op)
 }
 
 func (s *KVServer) checkAccess(ctx context.Context, ref domain.KeyRef, action domain.Action) error {

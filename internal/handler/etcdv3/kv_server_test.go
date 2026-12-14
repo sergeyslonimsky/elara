@@ -2077,7 +2077,8 @@ func TestKVServer_Txn_UsecaseError(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Equal(t, codes.Internal, status.Code(err))
-	assert.Contains(t, status.Convert(err).Message(), "boom")
+	assert.Equal(t, "txn: internal error", status.Convert(err).Message(),
+		"the cause goes to the log, not to the client")
 }
 
 func TestKVServer_Txn_LockedKeyIsFailedPrecondition(t *testing.T) {
