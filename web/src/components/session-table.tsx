@@ -67,7 +67,7 @@ function ClientCell({ session }: Readonly<{ session: Session }>) {
 				</div>
 				{session.userAgent && (
 					<span
-						className="truncate text-muted-foreground text-xs"
+						className="max-w-xs truncate text-muted-foreground text-xs"
 						title={session.userAgent}
 					>
 						{session.userAgent}
