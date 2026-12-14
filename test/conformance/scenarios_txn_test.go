@@ -141,6 +141,53 @@ func txnScenarios() []scenario {
 				nil,
 				[]clientv3.Op{clientv3.OpPut("/conf/txn/d", "1"), clientv3.OpDelete("/conf/txn/d")},
 				nil)
+			e.txn("put_and_delete_prefix",
+				nil,
+				[]clientv3.Op{
+					clientv3.OpPut("/conf/txn/d", "1"),
+					clientv3.OpDelete("/conf/txn/", clientv3.WithPrefix()),
+				},
+				nil)
+			e.txn("put_and_delete_from_key",
+				nil,
+				[]clientv3.Op{
+					clientv3.OpPut("/conf/txn/e", "1"),
+					clientv3.OpDelete("/conf/txn/e", clientv3.WithFromKey()),
+				},
+				nil)
+			e.txn("duplicate_put_in_failure_branch",
+				[]clientv3.Cmp{clientv3.Compare(clientv3.Version("/conf/txn/none"), "=", 0)},
+				nil,
+				[]clientv3.Op{clientv3.OpPut("/conf/txn/f", "1"), clientv3.OpPut("/conf/txn/f", "2")})
+			e.txn("nested_put_duplicates_outer_put",
+				nil,
+				[]clientv3.Op{
+					clientv3.OpPut("/conf/txn/g", "1"),
+					clientv3.OpTxn(nil, []clientv3.Op{clientv3.OpPut("/conf/txn/g", "2")}, nil),
+				},
+				nil)
+			e.txn("nested_put_under_outer_delete",
+				nil,
+				[]clientv3.Op{
+					clientv3.OpDelete("/conf/txn/h"),
+					clientv3.OpTxn(nil, nil, []clientv3.Op{clientv3.OpPut("/conf/txn/h", "2")}),
+				},
+				nil)
+			e.txn("nested_then_and_else_put_same_key",
+				nil,
+				[]clientv3.Op{clientv3.OpTxn(
+					[]clientv3.Cmp{clientv3.Compare(clientv3.Version("/conf/txn/none"), "=", 0)},
+					[]clientv3.Op{clientv3.OpPut("/conf/txn/i", "then")},
+					[]clientv3.Op{clientv3.OpPut("/conf/txn/i", "else")},
+				)},
+				nil)
+			e.txn("two_nested_put_same_key",
+				nil,
+				[]clientv3.Op{
+					clientv3.OpTxn(nil, []clientv3.Op{clientv3.OpPut("/conf/txn/j", "1")}, nil),
+					clientv3.OpTxn(nil, []clientv3.Op{clientv3.OpPut("/conf/txn/j", "2")}, nil),
+				},
+				nil)
 			e.txn("empty_key_put",
 				nil,
 				[]clientv3.Op{clientv3.OpPut("", "1")},

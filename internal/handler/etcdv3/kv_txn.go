@@ -1,9 +1,11 @@
 package etcdv3
 
 import (
+	"bytes"
 	"context"
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
+	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -30,6 +32,10 @@ func (s *KVServer) Txn(
 ) (*etcdserverpb.TxnResponse, error) {
 	in, err := txnInput(req)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := checkTxnDuplicates(req); err != nil {
 		return nil, err
 	}
 
@@ -266,6 +272,138 @@ func txnDeleteRangeOp(req *etcdserverpb.DeleteRangeRequest) (configuc.KVOp, erro
 			ReturnPrev: req.GetPrevKv(),
 		},
 	}, nil
+}
+
+// checkTxnDuplicates refuses a Txn that writes one key twice in the same branch,
+// as etcd refuses it with ErrGRPCDuplicateKey before evaluating anything: both
+// branches are checked, whichever the compares would select, and nothing is
+// applied. Run after txnInput, so every key in req is known to decode.
+func checkTxnDuplicates(req *etcdserverpb.TxnRequest) error {
+	if _, _, err := branchWrites(req.GetSuccess()); err != nil {
+		return err
+	}
+
+	_, _, err := branchWrites(req.GetFailure())
+
+	return err
+}
+
+// branchWrites mirrors etcd's checkIntervals (server/etcdserver/api/v3rpc):
+// it returns the keys the branch puts and the ranges it deletes, nested
+// transactions included, and fails when a key is put twice or put and deleted.
+// A nested transaction runs one of its branches, so a key put in both of them
+// counts once.
+func branchWrites(ops []*etcdserverpb.RequestOp) (map[string]struct{}, []domain.KeyRange, error) {
+	dels := deleteRanges(ops)
+	puts := make(map[string]struct{})
+
+	for _, op := range ops {
+		nested := op.GetRequestTxn()
+		if nested == nil {
+			continue
+		}
+
+		nestedDels, err := mergeNestedWrites(puts, dels, nested)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		dels = append(dels, nestedDels...)
+	}
+
+	for _, op := range ops {
+		put := op.GetRequestPut()
+		if put == nil {
+			continue
+		}
+
+		key := string(put.GetKey())
+		if _, dup := puts[key]; dup || deletedBy(dels, key) {
+			return nil, nil, rpctypes.ErrGRPCDuplicateKey
+		}
+
+		puts[key] = struct{}{}
+	}
+
+	return puts, dels, nil
+}
+
+// mergeNestedWrites adds the puts of a nested transaction to puts, failing on
+// any that an earlier operation of the enclosing branch already writes, and
+// returns the ranges the nested transaction deletes.
+func mergeNestedWrites(
+	puts map[string]struct{},
+	dels []domain.KeyRange,
+	nested *etcdserverpb.TxnRequest,
+) ([]domain.KeyRange, error) {
+	putsThen, delsThen, err := branchWrites(nested.GetSuccess())
+	if err != nil {
+		return nil, err
+	}
+
+	putsElse, delsElse, err := branchWrites(nested.GetFailure())
+	if err != nil {
+		return nil, err
+	}
+
+	for key := range putsThen {
+		if _, dup := puts[key]; dup || deletedBy(dels, key) {
+			return nil, rpctypes.ErrGRPCDuplicateKey
+		}
+
+		puts[key] = struct{}{}
+	}
+
+	for key := range putsElse {
+		_, dup := puts[key]
+		_, sameTxn := putsThen[key]
+
+		if (dup && !sameTxn) || deletedBy(dels, key) {
+			return nil, rpctypes.ErrGRPCDuplicateKey
+		}
+
+		puts[key] = struct{}{}
+	}
+
+	return append(delsThen, delsElse...), nil
+}
+
+// deleteRanges returns the ranges the DeleteRange operations of ops cover.
+//
+// A from-key delete (range_end "\x00") is left out on purpose, as etcd leaves
+// it out: its interval tree reads that bound literally, as an end below every
+// key, so such a delete never conflicts with a put.
+func deleteRanges(ops []*etcdserverpb.RequestOp) []domain.KeyRange {
+	var out []domain.KeyRange
+
+	for _, op := range ops {
+		del := op.GetRequestDeleteRange()
+		if del == nil || bytes.Equal(del.GetRangeEnd(), []byte{0}) {
+			continue
+		}
+
+		if kr, ok := parseKeyRange(del.GetKey(), del.GetRangeEnd()); ok {
+			out = append(out, kr)
+		}
+	}
+
+	return out
+}
+
+// deletedBy reports whether one of dels covers the encoded key.
+func deletedBy(dels []domain.KeyRange, key string) bool {
+	ref, ok := domain.DecodeStorableKey([]byte(key))
+	if !ok {
+		return false
+	}
+
+	for i := range dels {
+		if dels[i].Contains(ref) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // txnResponse zips the executed branch's requests with the usecase's results.
