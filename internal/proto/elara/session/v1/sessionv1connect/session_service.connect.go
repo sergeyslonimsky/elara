@@ -71,7 +71,9 @@ type SessionServiceClient interface {
 	// Same permission as ListUserSessions.
 	TerminateSession(context.Context, *connect.Request[v1.TerminateSessionRequest]) (*connect.Response[v1.TerminateSessionResponse], error)
 	// Reads the session audit log, newest first. With user_id: same permission
-	// as ListUserSessions on that user. Without: user write on every user.
+	// as ListUserSessions on that user. Without: user write on every user, and
+	// only the caller's events and those of users the caller may manage (the
+	// ListUserSessions rule) are returned.
 	ListSessionEvents(context.Context, *connect.Request[v1.ListSessionEventsRequest]) (*connect.Response[v1.ListSessionEventsResponse], error)
 }
 
@@ -183,7 +185,9 @@ type SessionServiceHandler interface {
 	// Same permission as ListUserSessions.
 	TerminateSession(context.Context, *connect.Request[v1.TerminateSessionRequest]) (*connect.Response[v1.TerminateSessionResponse], error)
 	// Reads the session audit log, newest first. With user_id: same permission
-	// as ListUserSessions on that user. Without: user write on every user.
+	// as ListUserSessions on that user. Without: user write on every user, and
+	// only the caller's events and those of users the caller may manage (the
+	// ListUserSessions rule) are returned.
 	ListSessionEvents(context.Context, *connect.Request[v1.ListSessionEventsRequest]) (*connect.Response[v1.ListSessionEventsResponse], error)
 }
 

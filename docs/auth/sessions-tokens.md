@@ -109,8 +109,10 @@ and can revoke any one of them, or all except the current one. Admins who may
 manage a user — user write permission over them plus holding every permission
 the user has, the same rule as deactivating them — can list that user's
 sessions and terminate one with a reason, recorded as `revoked_by_admin`. The
-audit log above is readable through `SessionService.ListSessionEvents`. The
-session id never appears in these responses; sessions are addressed by a
+audit log above is readable through `SessionService.ListSessionEvents`; the
+log of every user, open to global user write, holds only the events of users
+the caller may manage by that same rule, so an admin below the superadmin
+never sees the superadmin's IP addresses and user agents. The session id never appears in these responses; sessions are addressed by a
 non-secret handle. See [ConnectRPC API](../reference/connectrpc-api.md#sessionservice).
 
 ### Enforcement on every request

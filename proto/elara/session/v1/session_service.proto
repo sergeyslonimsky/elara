@@ -27,7 +27,9 @@ service SessionService {
   // Same permission as ListUserSessions.
   rpc TerminateSession(TerminateSessionRequest) returns (TerminateSessionResponse);
   // Reads the session audit log, newest first. With user_id: same permission
-  // as ListUserSessions on that user. Without: user write on every user.
+  // as ListUserSessions on that user. Without: user write on every user, and
+  // only the caller's events and those of users the caller may manage (the
+  // ListUserSessions rule) are returned.
   rpc ListSessionEvents(ListSessionEventsRequest) returns (ListSessionEventsResponse);
 }
 

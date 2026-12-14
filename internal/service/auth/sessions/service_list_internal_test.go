@@ -276,6 +276,17 @@ func TestService_ListEvents(t *testing.T) {
 			wantTotal: 4,
 		},
 		{
+			name: "visible drops hidden users before windowing, total counts only what is visible",
+			filter: EventFilter{
+				Limit:   1,
+				Offset:  1,
+				Visible: func(id string) bool { return id != "other" },
+			},
+			mockFunc:  allUsers,
+			want:      []*domain.SessionEvent{ev(2)},
+			wantTotal: 3,
+		},
+		{
 			name:      "offset past the end yields an empty page with the total",
 			filter:    EventFilter{Limit: 2, Offset: 10},
 			mockFunc:  allUsers,

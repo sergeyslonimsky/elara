@@ -250,7 +250,7 @@ same handle in `session_handle`.
 | `RevokeMyOtherSessions` | Revokes every active session of the caller except the current one; returns `revoked_count`. Recorded as `revoked_by_user`. |
 | `ListUserSessions` | All of a user's sessions, revoked and expired ones included, with `status`, newest first. Requires the rule for managing that user: user write permission over them plus holding every permission they have (`PermissionDenied` otherwise). Callers may always list their own. |
 | `TerminateSession` | Terminates a user's session by `user_id` + `handle`, under the same rule as `ListUserSessions`. Recorded as `revoked_by_admin` with the optional `reason` (default `terminated by admin`). |
-| `ListSessionEvents` | The session audit log, newest first, filtered by optional `user_id`, `type`, `from` (inclusive) and `to` (exclusive), paginated. With `user_id`: the same rule as `ListUserSessions` on that user. Without: user write permission on every user (global `user`/`write`). |
+| `ListSessionEvents` | The session audit log, newest first, filtered by optional `user_id`, `type`, `from` (inclusive) and `to` (exclusive), paginated. With `user_id`: the same rule as `ListUserSessions` on that user. Without: user write permission on every user (global `user`/`write`), and the log holds only the caller's own events and those of users the caller may manage under that rule; `total` counts the same set. An admin without every permission of the superadmin does not see the superadmin's events. |
 
 ---
 
