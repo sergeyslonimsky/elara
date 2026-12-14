@@ -72,6 +72,18 @@ generate:
 proto-breaking:
 	@buf breaking --against '.git#branch=master'
 
+# Prepend the CHANGELOG.md entry for a final release, before tagging it:
+#   make changelog VERSION=v0.10.0
+# The entry runs from the previous final release and folds in the commits of
+# its release candidates. cliff.toml's tag_pattern also matches rc tags (the
+# release workflow needs that for rc notes), so the pattern is narrowed here;
+# without it the entry would start at the last rc and come out nearly empty.
+.PHONY: changelog
+changelog:
+	@echo "$(VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$$' || \
+		{ echo "usage: make changelog VERSION=vX.Y.Z (final releases only; rc tags get no entry)"; exit 1; }
+	@git-cliff --tag-pattern '^v[0-9]+\.[0-9]+\.[0-9]+$$' --unreleased --tag $(VERSION) --prepend CHANGELOG.md
+
 # Local smoke test of the release image: builds the final Docker image with
 # DEMO_MODE (sample namespaces/configs/schemas and simulated etcd clients are
 # seeded on start) and runs it on :8080 (UI/API) and :2379 (etcd gRPC).

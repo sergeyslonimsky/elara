@@ -113,6 +113,12 @@ commit_parsers = [
 # The Helm chart is released by chart-releaser under its own `elara-X.Y.Z` tags
 # on the same repository. Without this pattern git-cliff would interleave chart
 # tags with service releases and attribute service commits to chart versions.
+#
+# The pattern is anchored only at the start, so it also matches release
+# candidates (v1.2.3-rc.1). That is deliberate: the release workflow builds an
+# rc's notes with --latest and needs the previous rc as the boundary. For a
+# final release both the workflow and `make changelog` narrow the pattern to
+# final tags, so the entry runs from the previous final release.
 tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+"
 
 topo_order = false
