@@ -69,10 +69,6 @@ const (
 		"filters (with count_only and a limit Elara also sets more=true)"
 	gapKeysOnlySort = "keys_only with sort by value sorts as if every value were empty " +
 		"(key order) instead of by the stored values"
-	gapLeaseCompare = "a Txn compare on LeaseValue never succeeds: '= <lease>' on a " +
-		"leased key and '= 0' on an unleased or missing key are false"
-	gapMissingValueCompare = "a Txn compare Value(missing key) = \"\" succeeds; etcd treats " +
-		"a value compare on a missing key as false"
 	gapTxnDuplicateKey = "a Txn writing the same key twice (put+put or put+delete) is " +
 		"applied instead of rejected with ErrDuplicateKey"
 	gapWatchIDs = "watch IDs on a stream start at 1; etcd starts at 0 (harmless for " +
@@ -129,15 +125,6 @@ var allowlist = func() map[string]expectedDiff {
 			"kv_top_options/keys_only_limit_sort",
 			"kv_top_options/keys_only_limit_sort.revs",
 		),
-		entries(gap, gapLeaseCompare,
-			"txn_compares/lease_equal", "txn_compares/lease_equal.count", "txn_compares/lease_equal.revs",
-			"txn_compares/lease_zero_unleased_key", "txn_compares/lease_zero_unleased_key.count",
-			"txn_compares/lease_zero_unleased_key.revs",
-			"txn_compares/missing_lease_zero", "txn_compares/missing_lease_zero.count",
-			"txn_compares/missing_lease_zero.revs"),
-		entries(gap, gapMissingValueCompare,
-			"txn_compares/missing_value_equal_empty", "txn_compares/missing_value_equal_empty.count",
-			"txn_compares/missing_value_equal_empty.revs"),
 		entries(gap, gapTxnDuplicateKey,
 			"txn_errors/duplicate_put", "txn_errors/duplicate_put.revs",
 			"txn_errors/put_and_delete_same_key", "txn_errors/put_and_delete_same_key.revs"),

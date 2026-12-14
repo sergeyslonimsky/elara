@@ -17,6 +17,7 @@ const (
 	KVCompareCreateRevision
 	KVCompareModRevision
 	KVCompareValue
+	KVCompareLease
 )
 
 // KVCompareResult names the relation asserted between the stored field and the
@@ -48,6 +49,7 @@ type KVCompare struct {
 	Result       KVCompareResult
 	WantRevision int64  // Version, CreateRevision and ModRevision targets.
 	WantValue    []byte // Value target.
+	WantLease    int64  // Lease target; 0 is "no lease".
 }
 
 // KVOp is one operation in a transaction branch. Exactly one pointer is set,
@@ -324,9 +326,15 @@ func (s *Service) evalCompare(ctx context.Context, cmp KVCompare) (bool, error) 
 		return false, fmt.Errorf("compare range: %w", err)
 	}
 
-	// Nothing matched: every revision target compares against 0 and the value
-	// target against nil, which is what makes "create if absent" expressible.
+	// Nothing matched: every revision and lease target compares against 0,
+	// which is what makes "create if absent" expressible. A value compare
+	// never holds on absence, as in etcd: the wire cannot tell a missing
+	// value from an empty one, so `= ""` must not read as "absent".
 	if len(kvs) == 0 {
+		if cmp.Target == KVCompareValue {
+			return false, nil
+		}
+
 		return compareKV(cmp, nil), nil
 	}
 
@@ -452,8 +460,8 @@ func (s *Service) runNestedTxnOp(
 // matching what the handler did before this moved.
 func compareKV(cmp KVCompare, kv *domain.KVPair) bool {
 	var (
-		version, createRev, modRev int64
-		value                      []byte
+		version, createRev, modRev, lease int64
+		value                             []byte
 	)
 
 	if kv != nil {
@@ -461,6 +469,7 @@ func compareKV(cmp KVCompare, kv *domain.KVPair) bool {
 		createRev = kv.CreateRevision
 		modRev = kv.ModRevision
 		value = kv.Value
+		lease = kv.Lease
 	}
 
 	switch cmp.Target {
@@ -472,6 +481,8 @@ func compareKV(cmp KVCompare, kv *domain.KVPair) bool {
 		return compareInt64(cmp.Result, modRev, cmp.WantRevision)
 	case KVCompareValue:
 		return compareBytes(cmp.Result, value, cmp.WantValue)
+	case KVCompareLease:
+		return compareInt64(cmp.Result, lease, cmp.WantLease)
 	default:
 		return false
 	}

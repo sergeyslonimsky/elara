@@ -273,6 +273,70 @@ func TestService_Txn(t *testing.T) {
 			},
 		},
 		{
+			// etcd: a value compare on a key that does not exist never holds,
+			// even against the empty value.
+			name: "value compare on an absent key selects the failure branch",
+			input: config.KVTxnInput{
+				Compare: []config.KVCompare{{
+					Range:     prodKey("/lock.json"),
+					Target:    config.KVCompareValue,
+					Result:    config.KVCompareEqual,
+					WantValue: []byte(""),
+				}},
+				Success: []config.KVOp{putOp("prod", "/win.json", "yes")},
+				Failure: []config.KVOp{putOp("prod", "/lose.json", "no")},
+			},
+			mockFunc: func(m mocks) {
+				expectPassthroughTx(m, 2)
+				m.kv.EXPECT().
+					RangeQuery(
+						gomock.Any(), prodKey("/lock.json"),
+						int64(0), int64(0), false,
+					).
+					Return(nil, false, nil)
+				expectPut(m, "prod", "/lose.json", "no", 4)
+			},
+			want: config.KVTxnResult{
+				Succeeded: false,
+				Revision:  4,
+				Responses: []config.KVOpResult{{
+					Kind: config.KVOpPut,
+					Put:  &config.KVPutResult{Revision: 4},
+				}},
+			},
+		},
+		{
+			name: "lease compare holds for every key of a range attached to the lease",
+			input: config.KVTxnInput{
+				Compare: []config.KVCompare{{
+					Range:     prodKey("/lock.json"),
+					Target:    config.KVCompareLease,
+					Result:    config.KVCompareEqual,
+					WantLease: 7,
+				}},
+				Success: []config.KVOp{putOp("prod", "/win.json", "yes")},
+				Failure: []config.KVOp{putOp("prod", "/lose.json", "no")},
+			},
+			mockFunc: func(m mocks) {
+				expectPassthroughTx(m, 2)
+				m.kv.EXPECT().
+					RangeQuery(
+						gomock.Any(), prodKey("/lock.json"),
+						int64(0), int64(0), false,
+					).
+					Return([]*domain.KVPair{{Lease: 7}, {Lease: 7}}, false, nil)
+				expectPut(m, "prod", "/win.json", "yes", 5)
+			},
+			want: config.KVTxnResult{
+				Succeeded: true,
+				Revision:  5,
+				Responses: []config.KVOpResult{{
+					Kind: config.KVOpPut,
+					Put:  &config.KVPutResult{Revision: 5},
+				}},
+			},
+		},
+		{
 			name: "a range op does not advance the revision so the current one is fetched",
 			input: config.KVTxnInput{
 				Success: []config.KVOp{{
