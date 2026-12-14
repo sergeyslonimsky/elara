@@ -185,6 +185,7 @@ ignored and the default applies.
 | Env Var | Config Key | Default | Description |
 |---|---|---|---|
 | `WATCH_PROGRESSNOTIFY_INTERVAL` | `watch.progressNotify.interval` | `10m` | How often a watch created with `progress_notify` is sent the current revision when no event reached it during the last interval — etcd's `--experimental-watch-progress-notify-interval`, same default. Values `<= 0` fall back to the default. |
+| `WATCH_FRAGMENT_BYTES` | `watch.fragment.bytes` | `2097152` | Size in bytes at which a response to a watch created with `fragment` is split into fragment responses. etcd fragments at its `--max-request-bytes` plus 512 KiB of gRPC overhead allowance; the default matches etcd's default (1.5 MiB + 512 KiB). Set it to that sum if your clients were tuned against an etcd with a different `--max-request-bytes`. Values `<= 0` fall back to the default. |
 
 ## Demo mode
 

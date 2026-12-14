@@ -24,7 +24,8 @@ not any single namespace.
 Elara implements the etcd v3 `Watch` RPC (`internal/handler/etcdv3/watch_server.go`)
 as a bidirectional gRPC stream: a client opens one stream and multiplexes any
 number of watches over it by sending `WatchCreateRequest`/`WatchCancelRequest`
-messages, each identified by a client-chosen `WatchId`.
+messages, each identified by a `WatchId` — the stream's next free ID (from 0)
+unless the create request names one, as in etcd.
 
 - **Live watches** — omit `StartRevision` (or set it to `0`) and the watch
   fires only for writes that happen from the moment it's created onward.

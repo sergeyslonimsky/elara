@@ -95,7 +95,8 @@ func NewEtcdHandlers(adapters *Adapters, services *Services, settings EtcdSettin
 	// ID is stashed by the gRPC stats.Handler at TagConn time.
 	watchServer := etcdv3.NewWatchServer(adapters.ConfigRepo, adapters.Watch, authz).
 		WithTracker(adapters.ClientRegistry, grpctransport.ConnIDFromContext).
-		WithProgressNotifyInterval(settings.Watch.ProgressNotifyInterval)
+		WithProgressNotifyInterval(settings.Watch.ProgressNotifyInterval).
+		WithFragmentBytes(settings.Watch.FragmentBytes)
 
 	return &EtcdHandlers{
 		Auth:  etcdv3.NewAuthServer(services.Token, adapters.ConfigRepo, authz, auth.Enabled, authOpts...),

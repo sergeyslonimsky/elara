@@ -31,6 +31,10 @@ const progressNotifyInterval = 300 * time.Millisecond
 // 1.5 MiB so the fragment scenario stays small.
 const maxRequestBytes = 1 << 20
 
+// grpcOverheadBytes is what etcd adds to maxRequestBytes to get the size at
+// which it fragments a watch response; Elara is configured with the sum.
+const grpcOverheadBytes = 512 << 10
+
 // Credentials of the wildcard writer token the auth-enabled Elara variant
 // logs in with (etcdctl-style --user/--password).
 const (
@@ -103,6 +107,7 @@ func newElara(t *testing.T) *itest.Suite {
 
 	s := itest.New(t)
 	s.Config.Watch.ProgressNotifyInterval = progressNotifyInterval
+	s.Config.Watch.FragmentBytes = maxRequestBytes + grpcOverheadBytes
 	require.NoError(t, s.Adapters.NamespaceRepo.Create(t.Context(), &domain.Namespace{Name: confNamespace}))
 	s.StartLeaseExpirer(t)
 
