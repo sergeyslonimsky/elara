@@ -312,12 +312,7 @@ func txnOpResponse(
 ) (*etcdserverpb.ResponseOp, error) {
 	switch r := op.GetRequest().(type) {
 	case *etcdserverpb.RequestOp_RequestRange:
-		resp := buildRangeResponse(
-			r.RequestRange,
-			result.Range.KVs,
-			result.Range.Revision,
-			result.Range.More,
-		)
+		resp := buildRangeResponse(r.RequestRange, *result.Range)
 
 		return &etcdserverpb.ResponseOp{
 			Response: &etcdserverpb.ResponseOp_ResponseRange{ResponseRange: resp},

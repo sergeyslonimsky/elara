@@ -64,9 +64,6 @@ const (
 
 // Known product gaps.
 const (
-	gapCountLimit = "Range count is the number of keys returned after limit/filters; " +
-		"etcd's count is the total in the range, before limit and min/max revision " +
-		"filters (with count_only and a limit Elara also sets more=true)"
 	gapKeysOnlySort = "keys_only with sort by value sorts as if every value were empty " +
 		"(key order) instead of by the stored values"
 	gapTxnDuplicateKey = "a Txn writing the same key twice (put+put or put+delete) is " +
@@ -114,11 +111,6 @@ var allowlist = func() map[string]expectedDiff {
 		entries(deliberate, reasonMinTTL, "lease_errors/grant_below_min_ttl"),
 
 		// --- Known product gaps ----------------------------------------------
-		entries(gap, gapCountLimit,
-			"kv_sort_limit/limit.count", "kv_count_keys_only/count_only_limit.count",
-			"kv_revision_filters/min_mod_rev.count", "kv_revision_filters/max_mod_rev.count",
-			"kv_revision_filters/min_create_rev.count", "kv_revision_filters/max_create_rev.count",
-			"kv_top_options/first_key.count", "kv_history_deleted/prefix_at_rev_limit.count"),
 		entries(
 			gap,
 			gapKeysOnlySort,

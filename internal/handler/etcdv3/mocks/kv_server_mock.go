@@ -121,14 +121,12 @@ func (mr *MockKVUsecaseMockRecorder) RangeKVs(ctx, kr, opts any) *gomock.Call {
 }
 
 // RangeQuery mocks base method.
-func (m *MockKVUsecase) RangeQuery(ctx context.Context, kr domain.KeyRange, opts config.KVRangeOpts) ([]*domain.KVPair, int64, bool, error) {
+func (m *MockKVUsecase) RangeQuery(ctx context.Context, kr domain.KeyRange, opts config.KVRangeOpts) (config.KVRangeResult, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "RangeQuery", ctx, kr, opts)
-	ret0, _ := ret[0].([]*domain.KVPair)
-	ret1, _ := ret[1].(int64)
-	ret2, _ := ret[2].(bool)
-	ret3, _ := ret[3].(error)
-	return ret0, ret1, ret2, ret3
+	ret0, _ := ret[0].(config.KVRangeResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // RangeQuery indicates an expected call of RangeQuery.

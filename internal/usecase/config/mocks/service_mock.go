@@ -264,6 +264,21 @@ func (m *MockkvRepo) EXPECT() *MockkvRepoMockRecorder {
 	return m.recorder
 }
 
+// CountRange mocks base method.
+func (m *MockkvRepo) CountRange(ctx context.Context, kr domain.KeyRange, revision int64) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountRange", ctx, kr, revision)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountRange indicates an expected call of CountRange.
+func (mr *MockkvRepoMockRecorder) CountRange(ctx, kr, revision any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountRange", reflect.TypeOf((*MockkvRepo)(nil).CountRange), ctx, kr, revision)
+}
+
 // CurrentRevisionValue mocks base method.
 func (m *MockkvRepo) CurrentRevisionValue(ctx context.Context) (int64, error) {
 	m.ctrl.T.Helper()

@@ -27,7 +27,7 @@ type KVUsecase interface {
 		ctx context.Context,
 		kr domain.KeyRange,
 		opts configuc.KVRangeOpts,
-	) ([]*domain.KVPair, int64, bool, error)
+	) (configuc.KVRangeResult, error)
 	// RangeKVs is RangeQuery without the current-revision fetch — for
 	// compare-only callers (evalCompare) that discard it anyway.
 	RangeKVs(
@@ -82,7 +82,7 @@ func (s *KVServer) Range(
 		return nil, err
 	}
 
-	kvs, currentRev, more, err := s.usecase.RangeQuery(ctx, kr, rangeOpts(req))
+	res, err := s.usecase.RangeQuery(ctx, kr, rangeOpts(req))
 	if err != nil {
 		if revErr := revisionError(err); revErr != nil {
 			return nil, revErr
@@ -91,24 +91,28 @@ func (s *KVServer) Range(
 		return nil, status.Errorf(codes.Internal, "range query: %v", err)
 	}
 
-	return buildRangeResponse(req, kvs, currentRev, more), nil
+	return buildRangeResponse(req, res), nil
 }
 
 // buildRangeResponse shapes matched pairs into a Range response. Shared with the
 // Txn path so a range nested in a transaction comes back byte-identical to the
 // same range issued on its own — sort order, count-only and the header all being
 // properties of the request rather than of the stored data.
+//
+// count is etcd's: every key in the range, before the limit and before the
+// revision filters, as the store counted it. more is relative to what the
+// filters leave: it reports keys past the limit among those.
 func buildRangeResponse(
 	req *etcdserverpb.RangeRequest,
-	kvs []*domain.KVPair,
-	revision int64,
-	more bool,
+	res configuc.KVRangeResult,
 ) *etcdserverpb.RangeResponse {
-	protoKVs := filterByRevisionBounds(req, kvsToProto(kvs))
+	protoKVs := filterByRevisionBounds(req, kvsToProto(res.KVs))
 
 	sortKVs(protoKVs, req.GetSortOrder(), req.GetSortTarget())
 
-	count := int64(len(protoKVs))
+	// The store cut the range itself only when the limit was pushed down to it
+	// (see rangeOpts), which happens without a sort or filters to apply here.
+	more := res.More
 
 	// Applying the limit here, after the sort, is what makes a sorted range mean
 	// what etcd means by it. The store walks keys in key order, so it can only
@@ -123,15 +127,17 @@ func buildRangeResponse(
 		more = true
 	}
 
+	// etcd answers count_only without reading a key, so it never reports more.
 	if req.GetCountOnly() {
 		protoKVs = nil
+		more = false
 	}
 
 	return &etcdserverpb.RangeResponse{
-		Header: newHeader(revision),
+		Header: newHeader(res.Revision),
 		Kvs:    protoKVs,
 		More:   more,
-		Count:  count,
+		Count:  res.Count,
 	}
 }
 
@@ -328,9 +334,10 @@ func withinBound(v, low, high int64) bool {
 // unsorted case keeps pushing the limit down, where it still saves the scan.
 func rangeOpts(req *etcdserverpb.RangeRequest) configuc.KVRangeOpts {
 	opts := configuc.KVRangeOpts{
-		Limit:    req.GetLimit(),
-		Revision: req.GetRevision(),
-		KeysOnly: req.GetKeysOnly(),
+		Limit:      req.GetLimit(),
+		Revision:   req.GetRevision(),
+		KeysOnly:   req.GetKeysOnly(),
+		TotalCount: true,
 	}
 
 	// Revision bounds disqualify a pushed-down limit for the same reason a sort

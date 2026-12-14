@@ -101,10 +101,13 @@ type KVOpResult struct {
 	Txn         *KVTxnResult
 }
 
+// KVRangeResult is what a range read answers. More reports that the limit cut
+// the range short; Count is described at Service.RangeQuery.
 type KVRangeResult struct {
 	KVs      []*domain.KVPair
 	Revision int64
 	More     bool
+	Count    int64
 }
 
 type KVPutResult struct {
@@ -397,17 +400,14 @@ func (s *Service) runRangeOp(
 		}
 	}
 
-	kvs, rev, more, err := s.RangeQuery(ctx, op.Range, op.Opts)
+	res, err := s.RangeQuery(ctx, op.Range, op.Opts)
 	if err != nil {
 		return KVOpResult{}, 0, fmt.Errorf("txn range: %w", err)
 	}
 
 	// A range does not advance the revision, so it does not contribute to the
-	// response header — hence 0 rather than rev.
-	return KVOpResult{
-		Kind:  KVOpRange,
-		Range: &KVRangeResult{KVs: kvs, Revision: rev, More: more},
-	}, 0, nil
+	// response header — hence 0 rather than its revision.
+	return KVOpResult{Kind: KVOpRange, Range: &res}, 0, nil
 }
 
 func (s *Service) runPutOp(ctx context.Context, op *KVPutOp) (KVOpResult, int64, error) {

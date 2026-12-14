@@ -121,20 +121,25 @@ func (f *fakeKVUsecase) RangeQuery(
 	ctx context.Context,
 	kr domain.KeyRange,
 	opts configuc.KVRangeOpts,
-) ([]*domain.KVPair, int64, bool, error) {
+) (configuc.KVRangeResult, error) {
 	results, more, err := f.RangeKVs(ctx, kr, opts)
 	if err != nil {
-		return nil, 0, false, err
+		return configuc.KVRangeResult{}, err
 	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	if f.currentErr != nil {
-		return nil, 0, false, f.currentErr
+		return configuc.KVRangeResult{}, f.currentErr
 	}
 
-	return results, f.rev, more, nil
+	count := int64(len(results))
+	if more && opts.TotalCount {
+		count = int64(len(f.matchKeys(kr)))
+	}
+
+	return configuc.KVRangeResult{KVs: results, Revision: f.rev, More: more, Count: count}, nil
 }
 
 func (f *fakeKVUsecase) PutKey(_ context.Context, op configuc.KVPutOp) (*domain.KVPair, int64, error) {
@@ -512,6 +517,93 @@ func TestKVServer_Range_Limit_ReportsMore(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, resp.GetKvs(), 2)
 	assert.True(t, resp.GetMore(), "More should be true when results truncated")
+}
+
+// TestKVServer_Range_CountAndMore pins etcd's count and more: count is every
+// key of the range before the limit and the revision filters, more is whether
+// the keys the filters leave go past the limit. The keys are /ns/a (rev 1),
+// /ns/b (rev 2) and /ns/c (rev 3).
+func TestKVServer_Range_CountAndMore(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		req       *etcdserverpb.RangeRequest
+		wantKeys  []string
+		wantCount int64
+		wantMore  bool
+	}{
+		{
+			name:      "limit counts the whole range",
+			req:       &etcdserverpb.RangeRequest{Limit: 2},
+			wantKeys:  []string{"/ns/a", "/ns/b"},
+			wantCount: 3,
+			wantMore:  true,
+		},
+		{
+			name:      "count only with a limit counts the range and never reports more",
+			req:       &etcdserverpb.RangeRequest{Limit: 1, CountOnly: true},
+			wantCount: 3,
+		},
+		{
+			name:      "a revision filter does not lower the count",
+			req:       &etcdserverpb.RangeRequest{MinModRevision: 2},
+			wantKeys:  []string{"/ns/b", "/ns/c"},
+			wantCount: 3,
+		},
+		{
+			name:      "more is relative to the keys the filter leaves",
+			req:       &etcdserverpb.RangeRequest{MaxCreateRevision: 2, Limit: 2},
+			wantKeys:  []string{"/ns/a", "/ns/b"},
+			wantCount: 3,
+		},
+		{
+			name:      "a filter and a limit that cuts what it leaves",
+			req:       &etcdserverpb.RangeRequest{MinCreateRevision: 2, Limit: 1},
+			wantKeys:  []string{"/ns/b"},
+			wantCount: 3,
+			wantMore:  true,
+		},
+		{
+			name: "sorted and limited counts the whole range",
+			req: &etcdserverpb.RangeRequest{
+				Limit:      1,
+				SortOrder:  etcdserverpb.RangeRequest_DESCEND,
+				SortTarget: etcdserverpb.RangeRequest_CREATE,
+			},
+			wantKeys:  []string{"/ns/c"},
+			wantCount: 3,
+			wantMore:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
+			ctx := t.Context()
+
+			for _, k := range []string{"/ns/a", "/ns/b", "/ns/c"} {
+				_, err := s.Put(ctx, &etcdserverpb.PutRequest{Key: []byte(k), Value: []byte("v")})
+				require.NoError(t, err)
+			}
+
+			tt.req.Key, tt.req.RangeEnd = []byte("/ns/"), []byte("/ns0")
+
+			resp, err := s.Range(ctx, tt.req)
+			require.NoError(t, err)
+
+			var keys []string
+			for _, kv := range resp.GetKvs() {
+				keys = append(keys, string(kv.GetKey()))
+			}
+
+			assert.Equal(t, tt.wantKeys, keys)
+			assert.Equal(t, tt.wantCount, resp.GetCount())
+			assert.Equal(t, tt.wantMore, resp.GetMore())
+		})
+	}
 }
 
 func TestKVServer_Range_CountOnly(t *testing.T) {
@@ -957,9 +1049,10 @@ func TestKVServer_Txn_ConvertsRequest(t *testing.T) {
 					Range: &configuc.KVRangeOp{
 						Range: domaintest.SingleKeyRange(domain.KeyRef{Namespace: "ns", Path: "/a"}),
 						Opts: configuc.KVRangeOpts{
-							Limit:    5,
-							Revision: 9,
-							KeysOnly: true,
+							Limit:      5,
+							Revision:   9,
+							KeysOnly:   true,
+							TotalCount: true,
 						},
 					},
 				}},
@@ -1508,7 +1601,10 @@ func TestKVServer_Txn_NamespacePrefixRangeOpAllowed(t *testing.T) {
 
 	assert.Equal(
 		t,
-		&configuc.KVRangeOp{Range: domaintest.NamespaceKeyRange("allowed")},
+		&configuc.KVRangeOp{
+			Range: domaintest.NamespaceKeyRange("allowed"),
+			Opts:  configuc.KVRangeOpts{TotalCount: true},
+		},
 		uc.lastTxnInput(t).Success[0].Range,
 	)
 }
@@ -1695,7 +1791,7 @@ func TestKVServer_Txn_ConvertsResult(t *testing.T) {
 				Revision:  2,
 				Responses: []configuc.KVOpResult{{
 					Kind:  configuc.KVOpRange,
-					Range: &configuc.KVRangeResult{KVs: []*domain.KVPair{kv}, Revision: 2},
+					Range: &configuc.KVRangeResult{KVs: []*domain.KVPair{kv}, Revision: 2, Count: 1},
 				}},
 			},
 			assert: func(t *testing.T, resp *etcdserverpb.TxnResponse) {
