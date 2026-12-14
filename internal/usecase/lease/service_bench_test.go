@@ -61,7 +61,7 @@ func benchKeepAlive(b *testing.B, threshold float64, noSync bool) {
 	b.ResetTimer()
 
 	for range b.N {
-		if _, err := svc.KeepAlive(ctx, l.ID); err != nil {
+		if _, err := svc.KeepAlive(ctx, l.ID, allowAll); err != nil {
 			b.Fatalf("keepalive: %v", err)
 		}
 	}

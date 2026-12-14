@@ -226,7 +226,10 @@ func TestAuthorizerSeam_Lease(t *testing.T) {
 			want: []authzCall{operationCall(domain.EtcdOpLeaseGrant)},
 		},
 		{
-			name: "LeaseKeepAlive asks about the operation once per stream",
+			// The operation once when the stream opens, then on every message
+			// the operation again (a PAT's rights can shrink mid-stream) and
+			// every held key's namespace for write, since renewing keeps them.
+			name: "LeaseKeepAlive asks about the operation per stream and per message, then the keys for write",
 			call: func(ctx context.Context, s *etcdv3.LeaseServer) error {
 				err := s.LeaseKeepAlive(&fakeKeepAliveStream{ //nolint:contextcheck // the stream carries ctx
 					ctx:  ctx,
@@ -238,7 +241,15 @@ func TestAuthorizerSeam_Lease(t *testing.T) {
 
 				return nil
 			},
-			want: []authzCall{operationCall(domain.EtcdOpLeaseKeepAlive)},
+			want: []authzCall{
+				operationCall(domain.EtcdOpLeaseKeepAlive),
+				operationCall(domain.EtcdOpLeaseKeepAlive),
+				keyCall("a", "/k", domain.ActionWrite),
+				keyCall("b", "/k", domain.ActionWrite),
+				operationCall(domain.EtcdOpLeaseKeepAlive),
+				keyCall("a", "/k", domain.ActionWrite),
+				keyCall("b", "/k", domain.ActionWrite),
+			},
 		},
 		{
 			name: "LeaseRevoke asks about the operation, then every held key's namespace for write",
@@ -267,13 +278,19 @@ func TestAuthorizerSeam_Lease(t *testing.T) {
 			},
 		},
 		{
-			name: "LeaseTimeToLive without keys asks about the operation only",
+			// As etcd: the keys are checked even when not returned, because the
+			// remaining TTL says when they will disappear.
+			name: "LeaseTimeToLive without keys still asks about every key's namespace for read",
 			call: func(ctx context.Context, s *etcdv3.LeaseServer) error {
 				_, err := s.LeaseTimeToLive(ctx, &etcdserverpb.LeaseTimeToLiveRequest{ID: 7})
 
 				return err
 			},
-			want: []authzCall{operationCall(domain.EtcdOpLeaseTimeToLive)},
+			want: []authzCall{
+				operationCall(domain.EtcdOpLeaseTimeToLive),
+				keyCall("a", "/k", domain.ActionRead),
+				keyCall("b", "/k", domain.ActionRead),
+			},
 		},
 		{
 			name: "LeaseLeases asks about the operation",

@@ -20,21 +20,16 @@ func (s *Service) TimeToLive(
 	id int64,
 	withKeys bool,
 ) (*domain.Lease, []domain.KeyRef, error) {
-	l, err := s.load(ctx, id)
-	if err != nil {
-		return nil, nil, err
-	}
-
 	if !withKeys {
+		l, err := s.load(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+
 		return l, nil, nil
 	}
 
-	refs, err := s.leases.KeysOf(ctx, id)
-	if err != nil {
-		return nil, nil, fmt.Errorf("lease keys: %w", err)
-	}
-
-	return l, refs, nil
+	return s.loadWithKeys(ctx, id)
 }
 
 // List returns every lease the store holds.
@@ -60,4 +55,34 @@ func (s *Service) load(ctx context.Context, id int64) (*domain.Lease, error) {
 	}
 
 	return l, nil
+}
+
+// loadWithKeys fetches a lease and the keys attached to it from one snapshot,
+// so the key set is the one the lease held at the moment it was read.
+func (s *Service) loadWithKeys(ctx context.Context, id int64) (*domain.Lease, []domain.KeyRef, error) {
+	var (
+		l    *domain.Lease
+		refs []domain.KeyRef
+	)
+
+	err := s.txm.WithReadTx(ctx, func(ctx context.Context) error {
+		var err error
+
+		l, err = s.load(ctx, id)
+		if err != nil {
+			return err
+		}
+
+		refs, err = s.leases.KeysOf(ctx, id)
+		if err != nil {
+			return fmt.Errorf("lease keys: %w", err)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("read lease %d: %w", id, err)
+	}
+
+	return l, refs, nil
 }

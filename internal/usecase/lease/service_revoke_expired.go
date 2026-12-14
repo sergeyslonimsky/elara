@@ -58,7 +58,7 @@ func (s *Service) RevokeExpired(ctx context.Context, now time.Time, limit int) (
 
 func (s *Service) revokeOne(ctx context.Context, id int64) error {
 	if err := s.events.WithTx(ctx, func(ctx context.Context) error {
-		return s.revokeTx(ctx, id)
+		return s.revokeTx(ctx, id, nil)
 	}); err != nil {
 		return fmt.Errorf("revoke lease tx: %w", err)
 	}

@@ -2,6 +2,7 @@ package etcdv3_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/sergeyslonimsky/elara/internal/domain"
 	"github.com/sergeyslonimsky/elara/internal/handler/etcdv3"
 	"github.com/sergeyslonimsky/elara/internal/storage"
+	leaseuc "github.com/sergeyslonimsky/elara/internal/usecase/lease"
 )
 
 // fakeLeaseUsecase is a hand-written stub, matching how the rest of this package
@@ -34,6 +36,9 @@ type fakeLeaseUsecase struct {
 	revoked   []int64
 	grantedID int64
 	grantTTL  time.Duration
+	// authorizeErrs records what each authorize callback answered, in call
+	// order, so a test can see the refusal the usecase was handed.
+	authorizeErrs []error
 }
 
 func (f *fakeLeaseUsecase) Grant(_ context.Context, id int64, ttl time.Duration) (*domain.Lease, error) {
@@ -47,17 +52,29 @@ func (f *fakeLeaseUsecase) Grant(_ context.Context, id int64, ttl time.Duration)
 	return f.lease, nil
 }
 
-func (f *fakeLeaseUsecase) KeepAlive(_ context.Context, _ int64) (*domain.Lease, error) {
+func (f *fakeLeaseUsecase) KeepAlive(
+	ctx context.Context,
+	_ int64,
+	authorize leaseuc.KeysAuthorizer,
+) (*domain.Lease, error) {
 	if f.keepAliveErr != nil {
 		return nil, f.keepAliveErr
+	}
+
+	if err := f.authorize(ctx, authorize); err != nil {
+		return nil, fmt.Errorf("keepalive lease: authorize lease keys: %w", err)
 	}
 
 	return f.lease, nil
 }
 
-func (f *fakeLeaseUsecase) Revoke(_ context.Context, id int64) error {
+func (f *fakeLeaseUsecase) Revoke(ctx context.Context, id int64, authorize leaseuc.KeysAuthorizer) error {
 	if f.revokeErr != nil {
 		return f.revokeErr
+	}
+
+	if err := f.authorize(ctx, authorize); err != nil {
+		return fmt.Errorf("revoke lease: authorize lease keys: %w", err)
 	}
 
 	f.revoked = append(f.revoked, id)
@@ -87,6 +104,19 @@ func (f *fakeLeaseUsecase) List(_ context.Context) ([]*domain.Lease, error) {
 	}
 
 	return []*domain.Lease{f.lease}, nil
+}
+
+// authorize runs the handler's key authorizer over the configured keys, as the
+// real usecase does with the keys it reads inside the operation.
+func (f *fakeLeaseUsecase) authorize(ctx context.Context, authorize leaseuc.KeysAuthorizer) error {
+	if authorize == nil {
+		return domain.ErrForbidden
+	}
+
+	err := authorize(ctx, f.keys)
+	f.authorizeErrs = append(f.authorizeErrs, err)
+
+	return err
 }
 
 // fakeRevisionRepo satisfies the revision source a response header needs.
@@ -261,6 +291,85 @@ func TestLeaseServer_LeaseKeepAlive(t *testing.T) {
 	})
 }
 
+func TestLeaseServer_LeaseKeepAlive_Scope(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		principal *domain.Principal
+		keys      []domain.KeyRef
+		// errIs is the error ending the stream; io.EOF is the client
+		// half-closing after every renewal was answered.
+		errIs    error
+		wantSent int
+		// wantAuthorized is how many renewals reached the key authorizer.
+		wantAuthorized int
+	}{
+		{
+			// Renewing keeps the key alive, which needs the right to write it.
+			name:           "a lease holding another namespace's key is refused and ends the stream",
+			principal:      scoped([]string{"allowed"}, domain.RoleWriter),
+			keys:           []domain.KeyRef{{Namespace: "other", Path: "/lock"}},
+			errIs:          rpctypes.ErrGRPCPermissionDenied,
+			wantSent:       0,
+			wantAuthorized: 1,
+		},
+		{
+			name:      "one unwritable key among writable ones is enough to refuse",
+			principal: scoped([]string{"allowed"}, domain.RoleWriter),
+			keys: []domain.KeyRef{
+				{Namespace: "allowed", Path: "/lock"},
+				{Namespace: "other", Path: "/lock"},
+			},
+			errIs:          rpctypes.ErrGRPCPermissionDenied,
+			wantSent:       0,
+			wantAuthorized: 1,
+		},
+		{
+			name:           "a lease holding only the caller's keys is renewed on every message",
+			principal:      scoped([]string{"allowed"}, domain.RoleWriter),
+			keys:           []domain.KeyRef{{Namespace: "allowed", Path: "/lock"}},
+			errIs:          io.EOF,
+			wantSent:       2,
+			wantAuthorized: 2,
+		},
+		{
+			name:           "a lease holding no keys is renewed for a writer",
+			principal:      scoped([]string{"allowed"}, domain.RoleWriter),
+			errIs:          io.EOF,
+			wantSent:       2,
+			wantAuthorized: 2,
+		},
+		{
+			// Nothing to scope an empty lease by, so the operation rule alone
+			// decides — and a reader may not keep a lease alive.
+			name:           "a lease holding no keys is refused to a reader by the operation rule",
+			principal:      scoped([]string{"allowed"}, domain.RoleReader),
+			errIs:          rpctypes.ErrGRPCPermissionDenied,
+			wantSent:       0,
+			wantAuthorized: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			uc := &fakeLeaseUsecase{lease: liveLease(7, 30*time.Second, 30*time.Second), keys: tt.keys}
+			srv := newLeaseServer(uc)
+			stream := &fakeKeepAliveStream{
+				ctx:  authctx.WithPrincipal(t.Context(), tt.principal),
+				reqs: []*etcdserverpb.LeaseKeepAliveRequest{{ID: 7}, {ID: 7}},
+			}
+
+			err := srv.LeaseKeepAlive(stream)
+			require.ErrorIs(t, err, tt.errIs)
+			assert.Len(t, stream.sent, tt.wantSent)
+			assert.Len(t, uc.authorizeErrs, tt.wantAuthorized)
+		})
+	}
+}
+
 func TestLeaseServer_LeaseRevoke(t *testing.T) {
 	t.Parallel()
 
@@ -301,7 +410,29 @@ func TestLeaseServer_LeaseRevoke(t *testing.T) {
 
 		_, err := srv.LeaseRevoke(ctx, &etcdserverpb.LeaseRevokeRequest{ID: 7})
 		require.ErrorIs(t, err, rpctypes.ErrGRPCPermissionDenied)
-		assert.Empty(t, uc.revoked, "the revoke must not reach the usecase")
+		assert.Empty(t, uc.revoked, "the refusal must abort the revoke inside the usecase")
+		require.Len(t, uc.authorizeErrs, 1, "the usecase is handed the refusal")
+		require.Error(t, uc.authorizeErrs[0])
+	})
+
+	t.Run("a lease holding no keys follows the operation rule", func(t *testing.T) {
+		t.Parallel()
+
+		uc := &fakeLeaseUsecase{lease: liveLease(7, time.Minute, time.Minute)}
+		srv := newLeaseServer(uc)
+
+		// A writer may revoke the empty lease it just created...
+		writer := authctx.WithPrincipal(t.Context(), scoped([]string{"allowed"}, domain.RoleWriter))
+		_, err := srv.LeaseRevoke(writer, &etcdserverpb.LeaseRevokeRequest{ID: 7})
+		require.NoError(t, err)
+
+		// ...a reader is refused before the usecase is reached.
+		reader := authctx.WithPrincipal(t.Context(), scoped([]string{"allowed"}, domain.RoleReader))
+		_, err = srv.LeaseRevoke(reader, &etcdserverpb.LeaseRevokeRequest{ID: 7})
+		require.ErrorIs(t, err, rpctypes.ErrGRPCPermissionDenied)
+
+		assert.Equal(t, []int64{7}, uc.revoked)
+		assert.Len(t, uc.authorizeErrs, 1, "the refused operation never reaches the usecase")
 	})
 
 	t.Run("a token may revoke a lease holding only its own keys", func(t *testing.T) {
@@ -365,6 +496,73 @@ func TestLeaseServer_LeaseTimeToLive(t *testing.T) {
 		assert.Equal(t, int64(-1), resp.GetTTL())
 		assert.Equal(t, int64(404), resp.GetID())
 	})
+}
+
+func TestLeaseServer_LeaseTimeToLive_Scope(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		keys     []domain.KeyRef
+		withKeys bool
+		errIs    error
+		wantKeys []string
+	}{
+		{
+			// etcd refuses the TTL itself, not only the key list: the remaining
+			// TTL says when keys will disappear.
+			name:  "a held key the caller cannot read refuses the ttl without Keys",
+			keys:  []domain.KeyRef{{Namespace: "other", Path: "/lock"}},
+			errIs: rpctypes.ErrGRPCPermissionDenied,
+		},
+		{
+			name:     "a held key the caller cannot read refuses the ttl with Keys",
+			keys:     []domain.KeyRef{{Namespace: "other", Path: "/lock"}},
+			withKeys: true,
+			errIs:    rpctypes.ErrGRPCPermissionDenied,
+		},
+		{
+			name: "readable keys answer without listing them when Keys is unset",
+			keys: []domain.KeyRef{{Namespace: "allowed", Path: "/lock"}},
+		},
+		{
+			name:     "readable keys are listed when Keys is set",
+			keys:     []domain.KeyRef{{Namespace: "allowed", Path: "/lock"}},
+			withKeys: true,
+			wantKeys: []string{"/allowed/lock"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newLeaseServer(&fakeLeaseUsecase{lease: liveLease(7, time.Minute, time.Minute), keys: tt.keys})
+			ctx := authctx.WithPrincipal(t.Context(), scoped([]string{"allowed"}, domain.RoleReader))
+
+			resp, err := srv.LeaseTimeToLive(ctx, &etcdserverpb.LeaseTimeToLiveRequest{ID: 7, Keys: tt.withKeys})
+
+			if tt.errIs != nil {
+				require.ErrorIs(t, err, tt.errIs)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, int64(60), resp.GetGrantedTTL())
+
+			got := make([]string, 0, len(resp.GetKeys()))
+			for _, k := range resp.GetKeys() {
+				got = append(got, string(k))
+			}
+
+			if tt.wantKeys == nil {
+				assert.Empty(t, got)
+			} else {
+				assert.Equal(t, tt.wantKeys, got)
+			}
+		})
+	}
 }
 
 func TestLeaseServer_LeaseLeases(t *testing.T) {

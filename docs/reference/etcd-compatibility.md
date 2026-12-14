@@ -102,9 +102,9 @@ path) rather than the bare namespace.
 | RPC | Support | Notes |
 |---|---|---|
 | `LeaseGrant` | ✅ Supported | A requested TTL is clamped to the configured bounds and the granted TTL is returned, as in etcd. Asking for an ID that is taken fails with `FailedPrecondition`. |
-| `LeaseKeepAlive` | ✅ Supported | A lease that will not be renewed — unknown or already expired — is answered with `TTL 0` rather than a stream error, which is the contract `clientv3` relies on to close its keep-alive channel. |
-| `LeaseRevoke` | ✅ Supported | Deletes every key the lease held in a single revision, and publishes one watch batch for them. |
-| `LeaseTimeToLive` | ✅ Supported | Reports remaining and granted TTL; `-1` means there is no such lease. With `keys`, the attached keys are returned, gated by the token's namespace scope. |
+| `LeaseKeepAlive` | ✅ Supported | A lease that will not be renewed — unknown or already expired — is answered with `TTL 0` rather than a stream error, which is the contract `clientv3` relies on to close its keep-alive channel. Every renewal is authorized on its own: the caller needs write access to every namespace the lease holds keys in (a lease with no keys follows the lease-operation rule alone). A refused renewal ends the stream with `etcdserver: permission denied`. |
+| `LeaseRevoke` | ✅ Supported | Deletes every key the lease held in a single revision, and publishes one watch batch for them. The caller needs write access to every key it deletes; the keys are read and checked in the same transaction that deletes them, so a key attached to the lease in the meantime cannot be deleted on behalf of a caller who may not write it. A refusal deletes nothing and fails with `etcdserver: permission denied`. |
+| `LeaseTimeToLive` | ✅ Supported | Reports remaining and granted TTL; `-1` means there is no such lease. As in etcd, the caller needs read access to every key the lease holds, whether or not it asks for them with `keys`; otherwise `etcdserver: permission denied`. |
 | `LeaseLeases` | ✅ Supported | Lease IDs are not filtered by namespace: an ID carries no key material, and every operation that can act on one checks the scope of the keys it holds. |
 
 Keys attached to a lease are deleted by a background sweep when the lease
