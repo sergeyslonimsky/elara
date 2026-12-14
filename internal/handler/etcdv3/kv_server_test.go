@@ -642,6 +642,67 @@ func TestKVServer_Range_KeysOnly(t *testing.T) {
 	assert.Empty(t, resp.GetKvs()[0].GetValue(), "KeysOnly must strip Value")
 }
 
+// TestKVServer_Range_KeysOnlySortByValue: a keys-only range sorted by value is
+// sorted by the stored values, which the response then leaves out, as in etcd.
+func TestKVServer_Range_KeysOnlySortByValue(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		order    etcdserverpb.RangeRequest_SortOrder
+		limit    int64
+		wantKeys []string
+		wantMore bool
+	}{
+		{
+			name:     "descending with a limit",
+			order:    etcdserverpb.RangeRequest_DESCEND,
+			limit:    2,
+			wantKeys: []string{"/ns/a", "/ns/c"},
+			wantMore: true,
+		},
+		{
+			name:     "ascending without a limit",
+			order:    etcdserverpb.RangeRequest_ASCEND,
+			wantKeys: []string{"/ns/b", "/ns/c", "/ns/a"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := etcdv3.NewKVServer(newFakeKVUsecase(), testAuthz())
+			ctx := t.Context()
+
+			for k, v := range map[string]string{"/ns/a": "3", "/ns/b": "1", "/ns/c": "2"} {
+				_, err := s.Put(ctx, &etcdserverpb.PutRequest{Key: []byte(k), Value: []byte(v)})
+				require.NoError(t, err)
+			}
+
+			resp, err := s.Range(ctx, &etcdserverpb.RangeRequest{
+				Key:        []byte("/ns/"),
+				RangeEnd:   []byte("/ns0"),
+				KeysOnly:   true,
+				Limit:      tt.limit,
+				SortOrder:  tt.order,
+				SortTarget: etcdserverpb.RangeRequest_VALUE,
+			})
+			require.NoError(t, err)
+
+			var keys []string
+			for _, kv := range resp.GetKvs() {
+				keys = append(keys, string(kv.GetKey()))
+				assert.Empty(t, kv.GetValue(), "keys_only must strip the value after sorting")
+			}
+
+			assert.Equal(t, tt.wantKeys, keys)
+			assert.Equal(t, tt.wantMore, resp.GetMore())
+			assert.Equal(t, int64(3), resp.GetCount())
+		})
+	}
+}
+
 func TestKVServer_Range_Sort_Descend(t *testing.T) {
 	t.Parallel()
 

@@ -31,6 +31,14 @@ func kvOptionScenarios() []scenario {
 				clientv3.WithKeysOnly(), clientv3.WithCountOnly())
 			e.get("keys_only_limit_sort", "/conf/kv/", clientv3.WithPrefix(), clientv3.WithKeysOnly(),
 				clientv3.WithSort(clientv3.SortByValue, clientv3.SortDescend), clientv3.WithLimit(2))
+			e.get("keys_only_sort_value", "/conf/kv/", clientv3.WithPrefix(), clientv3.WithKeysOnly(),
+				clientv3.WithSort(clientv3.SortByValue, clientv3.SortDescend))
+			e.get("keys_only_sort_value_at_rev", "/conf/kv/", clientv3.WithPrefix(), clientv3.WithKeysOnly(),
+				clientv3.WithRev(e.rev(3)), clientv3.WithSort(clientv3.SortByValue, clientv3.SortAscend))
+			e.txn("txn_keys_only_sort_value", nil, []clientv3.Op{
+				clientv3.OpGet("/conf/kv/", clientv3.WithPrefix(), clientv3.WithKeysOnly(),
+					clientv3.WithSort(clientv3.SortByValue, clientv3.SortDescend), clientv3.WithLimit(1)),
+			}, nil)
 		}},
 	}
 }
