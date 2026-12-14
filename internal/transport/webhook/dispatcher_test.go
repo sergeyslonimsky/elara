@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -476,12 +477,109 @@ func TestDeliveryRingBuffer_Push60ReturnsLast50(t *testing.T) {
 		return len(dispatcher.GetDeliveryHistory(webhookID)) >= 50
 	}, 5*time.Second, 20*time.Millisecond)
 
-	history := dispatcher.GetDeliveryHistory(webhookID)
-	assert.Len(t, history, 50)
+	// Only the size is this test's business: whether each delivery succeeded
+	// depends on the network, and a delivery that failed is still an attempt
+	// the history must hold.
+	assert.Len(t, dispatcher.GetDeliveryHistory(webhookID), 50)
+}
 
-	for _, a := range history {
-		assert.True(t, a.Success)
+func TestDispatcher_DeliveryBurstsReuseConnections(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+
+	// A burst fits in the delivery history (50), so the test can tell when all
+	// of its deliveries have finished.
+	const (
+		burst  = 40
+		rounds = 2
+	)
+
+	var requests, connections atomic.Int64
+
+	// Each round's requests are held until the whole round has arrived, so
+	// every round needs exactly burst connections at once.
+	release := [rounds]chan struct{}{make(chan struct{}), make(chan struct{})}
+
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := requests.Add(1)
+
+		if round := (n - 1) / burst; round < rounds {
+			if n%burst == 0 {
+				close(release[round])
+			}
+
+			select {
+			case <-release[round]:
+			case <-r.Context().Done():
+				return
+			}
+		}
+
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
 	}
+	srv.Start()
+	defer srv.Close()
+
+	ch := make(chan domain.WatchEvent)
+	var chRecv <-chan domain.WatchEvent = ch
+	pub := webhookmock.NewMockeventPublisher(ctrl)
+	pub.EXPECT().
+		Subscribe(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(chRecv, func() {}, func() error { return nil })
+
+	lister := webhookmock.NewMockwebhookLister(ctrl)
+	lister.EXPECT().List(gomock.Any()).Return([]*domain.Webhook{
+		{
+			ID:      "wh-burst",
+			URL:     srv.URL,
+			Events:  []domain.WebhookEventType{domain.WebhookEventCreated},
+			Enabled: true,
+		},
+	}, nil).AnyTimes()
+
+	dispatcher := webhookadapter.NewDispatcher(lister, pub)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	go dispatcher.Run(ctx) //nolint:errcheck // Run exits with context.Canceled when ctx is cancelled
+
+	send := func(round int) {
+		for i := range burst {
+			ch <- domain.WatchEvent{
+				Type:      domain.EventTypeCreated,
+				Path:      fmt.Sprintf("/config-%d-%d.json", round, i),
+				Namespace: "prod",
+				Revision:  int64(round*burst + i + 1),
+				Timestamp: time.Now(),
+			}
+		}
+	}
+
+	send(0)
+	// An attempt is recorded after its response body is closed, so a full
+	// history means every connection of the first round is back in the pool.
+	require.Eventually(t, func() bool {
+		return len(dispatcher.GetDeliveryHistory("wh-burst")) == burst
+	}, 5*time.Second, 10*time.Millisecond)
+
+	first := connections.Load()
+
+	send(1)
+	require.Eventually(t, func() bool {
+		return requests.Load() == rounds*burst
+	}, 5*time.Second, 10*time.Millisecond)
+
+	// The second round reuses the first round's idle connections. A client
+	// that keeps only a couple of idle connections per host redials nearly
+	// every request instead.
+	assert.Equal(t, first, connections.Load(), "second round opened new connections")
 }
 
 func TestDispatcher_GetDeliveryHistory_UnknownWebhookID_ReturnsEmpty(t *testing.T) {

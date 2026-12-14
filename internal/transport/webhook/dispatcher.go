@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/big"
 	"net/http"
@@ -27,6 +28,7 @@ const (
 	successStatusMin        = 200
 	successStatusMax        = 300
 	maxConcurrentDeliveries = 100
+	maxDrainedResponseBytes = 64 << 10
 	jitterRange             = 5 // base = 4/5 of delay, window = 2/5 → ±20%
 	jitterWindowFactor      = 2 // window = delay/jitterRange * jitterWindowFactor
 )
@@ -71,7 +73,7 @@ func NewDispatcher(repo webhookLister, publisher eventPublisher) *Dispatcher {
 	return &Dispatcher{ //nolint:exhaustruct // stopOnce/inflight have valid zero values
 		repo:        repo,
 		publisher:   publisher,
-		client:      &http.Client{Timeout: httpRequestTimeout},
+		client:      newDeliveryClient(),
 		history:     make(map[string]*deliveryRingBuffer),
 		deliverySem: make(chan struct{}, maxConcurrentDeliveries),
 		stopCh:      make(chan struct{}),
@@ -354,7 +356,10 @@ func (d *Dispatcher) sendRequest(
 		}
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	success := resp.StatusCode >= successStatusMin && resp.StatusCode < successStatusMax
 
@@ -408,4 +413,26 @@ func cryptoJitter(delay time.Duration) time.Duration {
 	}
 
 	return time.Duration(int64(delay)*4/jitterRange + n.Int64())
+}
+
+// newDeliveryClient returns an HTTP client whose idle pool can hold one
+// connection per concurrent delivery. The default transport keeps only two
+// idle connections per host, so a burst of deliveries to one webhook opened a
+// connection per request and closed all but two afterwards; every burst left
+// its sockets in TIME_WAIT and, under load, ran out of local ports.
+func newDeliveryClient() *http.Client {
+	transport := &http.Transport{} //nolint:exhaustruct // fallback when DefaultTransport was replaced
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	}
+
+	transport.MaxIdleConnsPerHost = maxConcurrentDeliveries
+
+	return &http.Client{Transport: transport, Timeout: httpRequestTimeout} //nolint:exhaustruct // defaults suffice
+}
+
+// drain reads what is left of a response body, up to a limit, so closing it
+// returns the connection to the idle pool instead of tearing it down.
+func drain(body io.Reader) {
+	_, _ = io.Copy(io.Discard, io.LimitReader(body, maxDrainedResponseBytes))
 }
