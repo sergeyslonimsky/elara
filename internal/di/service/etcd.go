@@ -1,6 +1,8 @@
 package service
 
 import (
+	"time"
+
 	coregrpc "github.com/eidon-go/core/contrib/grpc"
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"google.golang.org/grpc"
@@ -23,15 +25,19 @@ type EtcdAuth struct {
 	SkipPermissions bool
 	// PATs admits users' personal access tokens next to service tokens.
 	PATs bool
+	// StreamRecheckInterval is how often an open stream authenticates its
+	// credential again (client.auth.stream_recheck_interval).
+	StreamRecheckInterval time.Duration
 }
 
 // EtcdAuthFromConfig derives EtcdAuth from the configuration. Personal access
 // tokens are admitted exactly when users can issue them (patsEnabled).
 func EtcdAuthFromConfig(cfg config.Config) EtcdAuth {
 	return EtcdAuth{
-		Enabled:         cfg.Client.Auth.Enabled,
-		SkipPermissions: cfg.DangerouslySkipPermissions,
-		PATs:            patsEnabled(cfg),
+		Enabled:               cfg.Client.Auth.Enabled,
+		SkipPermissions:       cfg.DangerouslySkipPermissions,
+		PATs:                  patsEnabled(cfg),
+		StreamRecheckInterval: cfg.Client.Auth.StreamRecheckInterval,
 	}
 }
 
@@ -132,6 +138,7 @@ func EtcdAuthOptions(services *Services, auth EtcdAuth) []coregrpc.Option {
 
 	opts := []etcdinterceptor.TokenInterceptorOption{
 		etcdinterceptor.WithTokenSkipPermissions(auth.SkipPermissions),
+		etcdinterceptor.WithStreamRecheckInterval(auth.StreamRecheckInterval),
 	}
 	if auth.PATs {
 		opts = append(opts, etcdinterceptor.WithPATs(services.PAT))

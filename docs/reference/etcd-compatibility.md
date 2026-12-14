@@ -183,9 +183,19 @@ namespaces — see
 [Sessions & Tokens → Tokens](../auth/sessions-tokens.md#tokens-service-credentials-for-etcd-clients).
 A personal access token acts with its owner's current group permissions,
 narrowed by its scope, and is re-checked on every call and stream start — see
-[Personal Access Tokens](../auth/personal-access-tokens.md). A stream already
-open keeps running after the PAT is revoked or its owner deactivated; the next
-call or stream is refused.
+[Personal Access Tokens](../auth/personal-access-tokens.md).
+
+An open stream (`Watch`, `LeaseKeepAlive`, `Snapshot`) authenticates its token
+or PAT again every `client.auth.stream_recheck_interval` (default 5 seconds).
+Once the token is revoked or expires — or the PAT is revoked or expires, or
+its owner is deactivated — the stream ends within that interval with
+`Unauthenticated` / `etcdserver: invalid auth token`
+(`rpctypes.ErrGRPCInvalidAuthToken`), the error a new call with that
+credential gets. etcd itself does not re-check an open stream. What the
+credential may do is re-checked more often: a watch asks for every event
+whether the caller may read its key, and a keep-alive asks for every renewal,
+so a PAT owner who loses a group stops receiving that group's events and
+renewing leases on its keys at once.
 Every error that has an etcd equivalent is returned as etcd's own canonical
 value (`go.etcd.io/etcd/api/v3/v3rpc/rpctypes`), byte for byte. `clientv3`
 recognises server errors by their exact message, so this is what makes

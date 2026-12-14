@@ -22,6 +22,7 @@ data:
   CLIENT_ETCD_PORT: {{ .Values.config.client.etcd.port | quote }}
   CLIENT_ETCD_ADVERTISE_URLS: {{ .Values.config.client.etcd.advertiseUrls | default (printf "http://%s.%s.svc:%v" (include "elara.fullname" .) .Release.Namespace .Values.service.ports.grpc) | quote }}
   CLIENT_AUTH_ENABLED: {{ .Values.config.client.auth.enabled | quote }}
+  CLIENT_AUTH_STREAM_RECHECK_INTERVAL: {{ .Values.config.client.auth.streamRecheckInterval | quote }}
 
   # Service identity (used as Prometheus / OTel resource labels)
   SERVICE_NAME: {{ include "elara.serviceName" . | quote }}

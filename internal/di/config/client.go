@@ -32,11 +32,17 @@ type ClientRecentEvents struct {
 type ClientAuth struct {
 	Enabled bool
 	PAT     PATConfig
+	// StreamRecheckInterval is how often an open Watch, LeaseKeepAlive or
+	// Snapshot stream authenticates its credential again, which bounds how
+	// long it outlives a revoked or expired one.
+	StreamRecheckInterval time.Duration
 }
 
 const (
 	defaultPATTTL    = 30 * 24 * time.Hour  // one month
 	defaultPATMaxTTL = 365 * 24 * time.Hour // one year
+
+	defaultStreamRecheckInterval = 5 * time.Second
 )
 
 // PATConfig bounds the lifetime of users' personal access tokens. Expiry is
@@ -80,6 +86,10 @@ func newClientConfig(cfg *coreconfig.Config) Client {
 					defaultPATMaxTTL,
 				),
 			},
+			StreamRecheckInterval: durOrDefault(
+				coreconfig.Get[time.Duration](cfg, "client.auth.stream_recheck_interval"),
+				defaultStreamRecheckInterval,
+			),
 		},
 		History: ClientHistory{
 			MaxRecords: intOrDefault(

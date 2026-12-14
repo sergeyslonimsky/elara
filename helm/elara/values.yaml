@@ -168,6 +168,11 @@ config:
       # everyone with network reachability — fine for fully internal clusters,
       # required for multi-tenant. Independent of `ui.auth.enabled`.
       enabled: false
+      # -- How often an open Watch, LeaseKeepAlive or Snapshot stream
+      # authenticates its token or PAT again (Go duration). A stream whose
+      # credential was revoked or expired, or whose PAT owner was deactivated,
+      # ends within this interval.
+      streamRecheckInterval: "5s"
     history:
       # -- Max historical client events retained in memory.
       maxRecords: 1000

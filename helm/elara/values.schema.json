@@ -114,7 +114,8 @@
             "auth": {
               "type": "object",
               "properties": {
-                "enabled": { "type": "boolean" }
+                "enabled": { "type": "boolean" },
+                "streamRecheckInterval": { "type": "string", "pattern": "^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$" }
               }
             },
             "history": {

@@ -9,8 +9,8 @@
 // is the dispatcher's job (see etcdauthz).
 //
 // Whether the PAT is still usable and its owner still active is checked when
-// the request (or stream) is admitted, not here: Casbin does not know user
-// status, and a principal is fixed for the life of a stream.
+// the request (or stream) is admitted, and for an open stream again at the
+// interceptor's recheck interval — not here: Casbin does not know user status.
 package patscope
 
 import (
