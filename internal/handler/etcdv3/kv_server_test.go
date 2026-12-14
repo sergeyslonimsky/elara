@@ -2061,6 +2061,122 @@ func TestKVServer_Txn_ConvertsResult(t *testing.T) {
 	}
 }
 
+func TestKVServer_Txn_DuplicateKey(t *testing.T) {
+	t.Parallel()
+
+	put := func(key string) *etcdserverpb.RequestOp {
+		return &etcdserverpb.RequestOp{Request: &etcdserverpb.RequestOp_RequestPut{
+			RequestPut: &etcdserverpb.PutRequest{Key: []byte(key), Value: []byte("v")},
+		}}
+	}
+	del := func(key, rangeEnd string) *etcdserverpb.RequestOp {
+		return &etcdserverpb.RequestOp{Request: &etcdserverpb.RequestOp_RequestDeleteRange{
+			RequestDeleteRange: &etcdserverpb.DeleteRangeRequest{Key: []byte(key), RangeEnd: []byte(rangeEnd)},
+		}}
+	}
+	nested := func(then, els []*etcdserverpb.RequestOp) *etcdserverpb.RequestOp {
+		return &etcdserverpb.RequestOp{Request: &etcdserverpb.RequestOp_RequestTxn{
+			RequestTxn: &etcdserverpb.TxnRequest{Success: then, Failure: els},
+		}}
+	}
+
+	tests := []struct {
+		name    string
+		req     *etcdserverpb.TxnRequest
+		wantDup bool
+	}{
+		{
+			name:    "two puts of one key",
+			req:     &etcdserverpb.TxnRequest{Success: []*etcdserverpb.RequestOp{put("/ns/a"), put("/ns/a")}},
+			wantDup: true,
+		},
+		{
+			name:    "a put and a delete of the same key",
+			req:     &etcdserverpb.TxnRequest{Success: []*etcdserverpb.RequestOp{put("/ns/a"), del("/ns/a", "")}},
+			wantDup: true,
+		},
+		{
+			name:    "a put inside a deleted range",
+			req:     &etcdserverpb.TxnRequest{Success: []*etcdserverpb.RequestOp{del("/ns/", "/ns0"), put("/ns/a")}},
+			wantDup: true,
+		},
+		{
+			name:    "the failure branch is checked too",
+			req:     &etcdserverpb.TxnRequest{Failure: []*etcdserverpb.RequestOp{put("/ns/a"), put("/ns/a")}},
+			wantDup: true,
+		},
+		{
+			name: "a nested put of a key the outer branch puts",
+			req: &etcdserverpb.TxnRequest{Success: []*etcdserverpb.RequestOp{
+				put("/ns/a"), nested([]*etcdserverpb.RequestOp{put("/ns/a")}, nil),
+			}},
+			wantDup: true,
+		},
+		{
+			name: "a nested put under an outer delete",
+			req: &etcdserverpb.TxnRequest{Success: []*etcdserverpb.RequestOp{
+				del("/ns/a", ""), nested(nil, []*etcdserverpb.RequestOp{put("/ns/a")}),
+			}},
+			wantDup: true,
+		},
+		{
+			name: "two nested transactions putting one key",
+			req: &etcdserverpb.TxnRequest{Success: []*etcdserverpb.RequestOp{
+				nested([]*etcdserverpb.RequestOp{put("/ns/a")}, nil),
+				nested([]*etcdserverpb.RequestOp{put("/ns/a")}, nil),
+			}},
+			wantDup: true,
+		},
+		{
+			name: "one key in both branches of a nested transaction",
+			req: &etcdserverpb.TxnRequest{Success: []*etcdserverpb.RequestOp{
+				nested([]*etcdserverpb.RequestOp{put("/ns/a")}, []*etcdserverpb.RequestOp{put("/ns/a")}),
+			}},
+		},
+		{
+			name: "one key in the success and the failure branch",
+			req: &etcdserverpb.TxnRequest{
+				Success: []*etcdserverpb.RequestOp{put("/ns/a")},
+				Failure: []*etcdserverpb.RequestOp{put("/ns/a")},
+			},
+		},
+		{
+			name: "a put outside the deleted range",
+			req:  &etcdserverpb.TxnRequest{Success: []*etcdserverpb.RequestOp{del("/ns/a", "/ns/b"), put("/ns/b")}},
+		},
+		{
+			// etcd's interval tree reads the "\x00" bound literally, so a
+			// from-key delete never conflicts.
+			name: "a from-key delete does not conflict, as in etcd",
+			req:  &etcdserverpb.TxnRequest{Success: []*etcdserverpb.RequestOp{put("/ns/a"), del("/ns/a", "\x00")}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			uc := newFakeKVUsecase()
+			uc.txnResult = configuc.KVTxnResult{Succeeded: true, Responses: txnResultsFor(tt.req.GetSuccess())}
+			s := etcdv3.NewKVServer(uc, testAuthz())
+
+			_, err := s.Txn(t.Context(), tt.req)
+
+			if tt.wantDup {
+				require.ErrorIs(t, err, rpctypes.ErrGRPCDuplicateKey)
+				assert.Equal(t, 0, uc.txnCallCount(), "nothing may be applied")
+
+				return
+			}
+
+			// The fake's canned result need not fit the request: only reaching
+			// the usecase matters here.
+			require.NotErrorIs(t, err, rpctypes.ErrGRPCDuplicateKey)
+			assert.Equal(t, 1, uc.txnCallCount())
+		})
+	}
+}
+
 func TestKVServer_Txn_UsecaseError(t *testing.T) {
 	t.Parallel()
 

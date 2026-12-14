@@ -64,8 +64,6 @@ const (
 
 // Known product gaps.
 const (
-	gapTxnDuplicateKey = "a Txn writing the same key twice (put+put or put+delete) is " +
-		"applied instead of rejected with ErrDuplicateKey"
 	gapWatchIDs = "watch IDs on a stream start at 1; etcd starts at 0 (harmless for " +
 		"clientv3, visible to raw clients)"
 	gapCancelUnknown = "canceling an unknown watch ID gets a canceled response; etcd " +
@@ -109,9 +107,6 @@ var allowlist = func() map[string]expectedDiff {
 		entries(deliberate, reasonMinTTL, "lease_errors/grant_below_min_ttl"),
 
 		// --- Known product gaps ----------------------------------------------
-		entries(gap, gapTxnDuplicateKey,
-			"txn_errors/duplicate_put", "txn_errors/duplicate_put.revs",
-			"txn_errors/put_and_delete_same_key", "txn_errors/put_and_delete_same_key.revs"),
 		entries(gap, gapWatchIDs,
 			"watch_raw_cancel/create_a.ids", "watch_raw_cancel/create_b.ids", "watch_raw_cancel/cancel_a.ids",
 			"watch_raw_cancel/after_cancel.ids", "watch_raw_fragment/create.ids", "watch_raw_fragment/events.ids"),
