@@ -7,9 +7,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Plus } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { DatePicker } from "@/components/date-picker";
 import { NamespaceMultiSelect } from "@/components/namespace-multi-select";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -273,15 +274,20 @@ export function IssuePATDialog({
 									))}
 								</RadioGroup>
 								{expiry === "custom" && (
-									<Input
-										type="date"
-										aria-label="Expiry date"
-										min={dateBounds.min}
-										max={dateBounds.max}
-										aria-invalid={Boolean(errors.customDate)}
-										{...form.register("customDate", {
-											deps: ["expiry"],
-										})}
+									<Controller
+										control={form.control}
+										name="customDate"
+										rules={{ deps: ["expiry"] }}
+										render={({ field }) => (
+											<DatePicker
+												aria-label="Expiry date"
+												value={field.value}
+												onChange={field.onChange}
+												min={dateBounds.min}
+												max={dateBounds.max}
+												aria-invalid={Boolean(errors.customDate)}
+											/>
+										)}
 									/>
 								)}
 								{errors.customDate && (

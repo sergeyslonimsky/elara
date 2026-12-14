@@ -1,7 +1,9 @@
 import { create } from "@bufbuild/protobuf";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { format } from "date-fns";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { NamespaceSchema } from "@/gen/elara/namespace/v1/namespace_pb";
 import { TokenSchema } from "@/gen/elara/token/v1/token_pb";
@@ -10,7 +12,7 @@ import {
 	CreateTokenResponseSchema,
 } from "@/gen/elara/token/v1/token_service_pb";
 import { TestProviders } from "@/test/test-utils";
-import { CreateTokenDialog } from "./create-token-dialog";
+import { CreateTokenDialog, DEFAULT_EXPIRY_TIME } from "./create-token-dialog";
 
 vi.mock("@connectrpc/connect-query", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
@@ -37,7 +39,7 @@ type MutationOptions = {
 	) => void;
 };
 
-const mutate = vi.fn();
+const mutate = vi.fn<(vars: Partial<CreateTokenRequest>) => void>();
 
 function renderDialog() {
 	render(
@@ -46,6 +48,29 @@ function renderDialog() {
 		</TestProviders>,
 	);
 }
+
+async function fillRequired(ue: ReturnType<typeof userEvent.setup>) {
+	await ue.click(screen.getByRole("button", { name: /new token/i }));
+	await ue.type(screen.getByLabelText("Name prefix"), "billing-ci");
+	await ue.click(screen.getByRole("button", { name: /namespaces/i }));
+	await ue.click(screen.getByRole("button", { name: "production" }));
+	await ue.keyboard("{Escape}");
+}
+
+/** The expiry the CreateToken request carried, as a Date. */
+function sentExpiry(): Date | undefined {
+	const call = mutate.mock.calls[0];
+	if (!call) throw new Error("CreateToken was not called");
+	const { expiresAt } = call[0];
+	return expiresAt ? timestampDate(expiresAt) : undefined;
+}
+
+const today = () => new Date();
+
+const todayButton = () =>
+	screen.findByRole("button", {
+		name: new RegExp(format(today(), "PPPP")),
+	});
 
 describe("CreateTokenDialog", () => {
 	beforeEach(() => {
@@ -147,5 +172,79 @@ describe("CreateTokenDialog", () => {
 		expect(
 			within(dialog).getByRole("button", { name: "Copy token" }),
 		).toBeInTheDocument();
+	});
+
+	describe("expiry", () => {
+		test("is empty by default and sends no expiry", async () => {
+			const ue = userEvent.setup();
+			renderDialog();
+			await fillRequired(ue);
+
+			expect(screen.getByLabelText("Expires at (optional)")).toHaveTextContent(
+				"Never",
+			);
+			expect(screen.getByLabelText("Expiry time")).toBeDisabled();
+
+			await ue.click(screen.getByRole("button", { name: "Create" }));
+			expect(sentExpiry()).toBeUndefined();
+		});
+
+		test(`picking a day defaults the time to ${DEFAULT_EXPIRY_TIME}`, async () => {
+			const ue = userEvent.setup();
+			renderDialog();
+			await fillRequired(ue);
+
+			await ue.click(screen.getByLabelText("Expires at (optional)"));
+			await ue.click(await todayButton());
+
+			expect(screen.getByLabelText("Expiry time")).toHaveValue(
+				DEFAULT_EXPIRY_TIME,
+			);
+			await ue.click(screen.getByRole("button", { name: "Create" }));
+
+			const now = today();
+			expect(sentExpiry()).toEqual(
+				new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59),
+			);
+		});
+
+		test("combines the picked day with the entered time", async () => {
+			const ue = userEvent.setup();
+			renderDialog();
+			await fillRequired(ue);
+
+			await ue.click(screen.getByLabelText("Expires at (optional)"));
+			await ue.click(await todayButton());
+			const time = screen.getByLabelText("Expiry time");
+			await ue.type(time, "18:30", {
+				initialSelectionStart: 0,
+				initialSelectionEnd: DEFAULT_EXPIRY_TIME.length,
+			});
+			await ue.click(screen.getByRole("button", { name: "Create" }));
+
+			const now = today();
+			expect(sentExpiry()).toEqual(
+				new Date(now.getFullYear(), now.getMonth(), now.getDate(), 18, 30),
+			);
+		});
+
+		test("can be cleared after a day was picked", async () => {
+			const ue = userEvent.setup();
+			renderDialog();
+			await fillRequired(ue);
+
+			await ue.click(screen.getByLabelText("Expires at (optional)"));
+			await ue.click(await todayButton());
+			await ue.click(screen.getByRole("button", { name: "Clear expiry" }));
+
+			expect(screen.getByLabelText("Expires at (optional)")).toHaveTextContent(
+				"Never",
+			);
+			expect(screen.getByLabelText("Expiry time")).toHaveValue("");
+			expect(screen.getByLabelText("Expiry time")).toBeDisabled();
+
+			await ue.click(screen.getByRole("button", { name: "Create" }));
+			expect(sentExpiry()).toBeUndefined();
+		});
 	});
 });
