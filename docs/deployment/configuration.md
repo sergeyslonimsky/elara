@@ -137,6 +137,7 @@ in `X-Forwarded-Host` or list its public origin here.
 | Env Var | Config Key | Default | Description |
 |---|---|---|---|
 | `CLIENT_AUTH_ENABLED` | `client.auth.enabled` | `false` | Requires token authentication on the etcd-compatible gRPC API. See [Client Auth (etcd)](../auth/client-auth.md). |
+| `CLIENT_AUTH_STREAM_RECHECK_INTERVAL` | `client.auth.stream_recheck_interval` | `5s` | How often an open `Watch`, `LeaseKeepAlive` or `Snapshot` stream authenticates its token or PAT again. A stream whose credential was revoked or expired, or whose PAT owner was deactivated, ends within this interval with `etcdserver: invalid auth token`. Values `<= 0` fall back to the default. |
 | `CLIENT_HISTORY_MAX_RECORDS` | `client.history.max_records` | `1000` | Max connected-client history records retained. Values `<= 0` fall back to the default. |
 | `CLIENT_HISTORY_MAX_AGE` | `client.history.max_age` | `720h` (30 days) | Max age of retained client-history records. Values `<= 0` fall back to the default. |
 | `CLIENT_RECENT_EVENTS_CAPACITY` | `client.recent_events.capacity` | `100` | Ring-buffer capacity for recent client events. Values `<= 0` fall back to the default. |

@@ -97,9 +97,13 @@ PAT: its owner holds every permission (`*`, `*`, `*` — as members of
 A lease that holds keys is renewed, revoked or inspected only by a PAT that
 may write (renew, revoke) or read (`lease timetolive`) every one of them.
 
-A revoked PAT or a deactivated owner is refused on the next call or stream.
-A `watch` or lease keep-alive stream that is already open keeps running until
-it ends.
+A revoked or expired PAT, or a deactivated owner, is refused on the next call
+or stream. A `watch` or lease keep-alive stream that is already open checks
+the PAT again every `client.auth.stream_recheck_interval` (default 5 seconds)
+and ends within that interval with `etcdserver: invalid auth token`. Removing
+the owner from a group takes effect on an open stream at once: a watch stops
+delivering events of keys the owner can no longer read, and a keep-alive
+refuses to renew a lease on keys the owner can no longer write.
 
 PATs work on the etcd port only. The ConnectRPC API and the UI on `:8080`
 use sessions and reject a PAT.

@@ -58,6 +58,19 @@ func (s *Suite) StartEtcdWithAuth(t *testing.T) string {
 	return s.startEtcdWithConfig(t, cfg)
 }
 
+// StartEtcdWithStreamRecheck is StartEtcdWithAuth with open streams
+// re-authenticating their credential every interval, so a test of a credential
+// revoked mid-stream waits a fraction of the production interval.
+func (s *Suite) StartEtcdWithStreamRecheck(t *testing.T, interval time.Duration) string {
+	t.Helper()
+
+	cfg := s.Config
+	cfg.Client.Auth.Enabled = true
+	cfg.Client.Auth.StreamRecheckInterval = interval
+
+	return s.startEtcdWithConfig(t, cfg)
+}
+
 // StartEtcdWithUIAuth is StartEtcdWithAuth with the UI auth settings replaced
 // by enabled and authType, which decide whether the port admits PATs. Only
 // the port follows them: the suite's services stay as New built them, so a

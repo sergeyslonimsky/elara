@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"time"
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
@@ -43,10 +44,14 @@ type patAuthenticator interface {
 //   - `token: <raw>` — what clientv3 and etcdctl send after Auth.Authenticate
 //     (or with clientv3.Config.Token);
 //   - `authorization: Bearer <raw>` — the original Elara form.
+//
+// A stream admitted with either credential authenticates it again every
+// recheck interval for as long as it stays open (see serveRechecked).
 type TokenInterceptor struct {
 	tokens          tokenAuthenticator
 	pats            patAuthenticator
 	skipPermissions bool
+	recheckInterval time.Duration
 }
 
 type TokenInterceptorOption func(*TokenInterceptor)
@@ -67,7 +72,7 @@ func WithPATs(pats patAuthenticator) TokenInterceptorOption {
 
 // NewTokenInterceptor returns a TokenInterceptor that authenticates requests using service tokens.
 func NewTokenInterceptor(tokens tokenAuthenticator, opts ...TokenInterceptorOption) *TokenInterceptor {
-	i := &TokenInterceptor{tokens: tokens}
+	i := &TokenInterceptor{tokens: tokens, recheckInterval: DefaultStreamRecheckInterval}
 	for _, opt := range opts {
 		opt(i)
 	}
@@ -94,32 +99,52 @@ func (i *TokenInterceptor) Unary() grpc.UnaryServerInterceptor {
 	}
 }
 
-// Stream returns a gRPC streaming server interceptor that validates service tokens.
+// Stream returns a gRPC streaming server interceptor that validates service
+// tokens and PATs when the stream opens, and again while it stays open.
 func (i *TokenInterceptor) Stream() grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-		authedCtx, err := i.authenticate(ss.Context())
+		authedCtx, principal, err := i.admit(ss.Context())
 		if err != nil {
 			return err
 		}
 
-		return handler(srv, &wrappedStream{ServerStream: ss, ctx: authedCtx})
-	}
-}
+		authed := &wrappedStream{ServerStream: ss, ctx: authedCtx}
+		if !needsRecheck(principal) {
+			return handler(srv, authed)
+		}
 
-func (i *TokenInterceptor) injectBypassPrincipal(ctx context.Context) context.Context {
-	return auth2.WithPrincipal(ctx, domain.BypassPrincipal())
+		return i.serveRechecked(srv, authed, handler)
+	}
 }
 
 // authenticate extracts and validates the bearer token, injecting the
 // principal into the context.
 func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, error) {
+	ctx, _, err := i.admit(ctx)
+
+	return ctx, err
+}
+
+// admit is authenticate that also returns the principal it injected.
+func (i *TokenInterceptor) admit(ctx context.Context) (context.Context, *domain.Principal, error) {
+	principal, err := i.resolve(ctx)
+	if err != nil {
+		return ctx, nil, err
+	}
+
+	return auth2.WithPrincipal(ctx, principal), principal, nil
+}
+
+// resolve extracts and validates the bearer token and returns the principal
+// it authenticates as.
+func (i *TokenInterceptor) resolve(ctx context.Context) (*domain.Principal, error) {
 	rawToken, err := extractRawToken(ctx)
 	if err != nil {
 		if i.skipPermissions {
-			return i.injectBypassPrincipal(ctx), nil
+			return domain.BypassPrincipal(), nil
 		}
 
-		return ctx, err
+		return nil, err
 	}
 
 	if domain.IsPATSecret(rawToken) {
@@ -129,58 +154,57 @@ func (i *TokenInterceptor) authenticate(ctx context.Context) (context.Context, e
 	token, err := i.tokens.AuthenticateSecret(ctx, rawToken, grpcpeer.Host(ctx))
 	if err != nil {
 		if i.skipPermissions {
-			return i.injectBypassPrincipal(ctx), nil
+			return domain.BypassPrincipal(), nil
 		}
 
 		// The etcd-specific message is what makes clientv3 re-run
 		// Authenticate; for Bearer callers the code is still Unauthenticated.
-		return ctx, rpctypes.ErrGRPCInvalidAuthToken
+		return nil, rpctypes.ErrGRPCInvalidAuthToken
 	}
 
 	// A service token's grant is its own; IssuedBy only attributes it.
-	principal := domain.ServiceTokenPrincipal(domain.TokenGrant{
+	return domain.ServiceTokenPrincipal(domain.TokenGrant{
 		TokenID:    token.ID,
 		Name:       token.Name,
 		IssuedBy:   token.IssuedBy,
 		Namespaces: token.Namespaces,
 		Role:       token.Role,
-	})
-
-	return auth2.WithPrincipal(ctx, principal), nil
+	}), nil
 }
 
-// authenticatePAT admits a personal access token. It runs on every request
-// and every stream start, so a revoked PAT or a deactivated owner is refused
-// on the next one; a stream already open keeps its principal.
+// authenticatePAT admits a personal access token. It runs on every request,
+// every stream start and every stream re-check, so a revoked PAT or a
+// deactivated owner is refused on the next one, and an open stream ends
+// within a recheck interval.
 //
 //nolint:wrapcheck // gRPC status errors are terminal; wrapping corrupts the status code
-func (i *TokenInterceptor) authenticatePAT(ctx context.Context, secret string) (context.Context, error) {
+func (i *TokenInterceptor) authenticatePAT(ctx context.Context, secret string) (*domain.Principal, error) {
 	if i.pats == nil {
 		if i.skipPermissions {
-			return i.injectBypassPrincipal(ctx), nil
+			return domain.BypassPrincipal(), nil
 		}
 
-		return ctx, rpctypes.ErrGRPCInvalidAuthToken
+		return nil, rpctypes.ErrGRPCInvalidAuthToken
 	}
 
 	principal, err := i.pats.Authenticate(ctx, secret, grpcpeer.Host(ctx))
 	if err != nil {
 		if i.skipPermissions {
-			return i.injectBypassPrincipal(ctx), nil
+			return domain.BypassPrincipal(), nil
 		}
 
 		if errors.Is(err, domain.ErrInvalidCredential) {
 			slog.InfoContext(ctx, "etcd pat rejected", "reason", err)
 
-			return ctx, rpctypes.ErrGRPCInvalidAuthToken
+			return nil, rpctypes.ErrGRPCInvalidAuthToken
 		}
 
 		slog.ErrorContext(ctx, "etcd pat authentication failed", "err", err)
 
-		return ctx, status.Error(codes.Internal, "authentication failed")
+		return nil, status.Error(codes.Internal, "authentication failed")
 	}
 
-	return auth2.WithPrincipal(ctx, principal), nil
+	return principal, nil
 }
 
 //nolint:wrapcheck // gRPC status errors are terminal; wrapping corrupts the status code

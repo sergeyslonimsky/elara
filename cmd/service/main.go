@@ -183,7 +183,9 @@ func serve(
 		return err
 	}
 
-	etcdServer, err := newEtcdServer(a, cfg, svc)
+	// The etcd stream interceptor derives each stream's context from the
+	// stream itself, which contextcheck cannot follow through grpc.ServerStream.
+	etcdServer, err := newEtcdServer(a, cfg, svc) //nolint:contextcheck // see above
 	if err != nil {
 		return err
 	}

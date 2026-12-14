@@ -26,9 +26,12 @@ import (
 // AuthorizeOperation.
 //
 // The principal is fixed when a request or stream is admitted; a watch or a
-// keep-alive stream keeps the one it started with. Re-validating a credential
-// during a call (revoked, expired, rights changed) is the job of the
-// authorizer for that principal kind, not of the servers.
+// keep-alive stream keeps the one it started with. Whether its credential is
+// still valid (revoked, expired, a PAT owner deactivated) is authentication,
+// re-checked for an open stream by the interceptor at a bounded interval;
+// whether its rights changed is the authorizer's, which looks them up on
+// every check — which is why the servers ask per event and per renewal, not
+// only when a stream opens.
 type Authorizer interface {
 	AuthorizeRange(ctx context.Context, principal *domain.Principal, keys domain.KeyRange, action domain.Action) error
 	AuthorizeOperation(ctx context.Context, principal *domain.Principal, op domain.EtcdOperation) error
