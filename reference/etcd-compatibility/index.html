@@ -2102,7 +2102,7 @@ path) rather than the bare namespace.</p>
 <tr>
 <td><code>Range</code></td>
 <td>✅ Full</td>
-<td>Prefix ranges (<code>range_end</code>) and full-keyspace scans work — <code>etcdctl get / --prefix</code>, <code>get "" --prefix</code> and <code>get --from-key ""</code> all read every key. A range at a past <code>revision</code> (<code>etcdctl get --rev</code>, <code>clientv3.WithRev</code>) is a point-in-time read, as in etcd: it returns the keys that existed at that revision — including keys deleted since — with the value, version, create revision, mod revision and lease they had then, and leaves out keys created later; ranges inside <code>Txn</code> behave the same. History reaches back to the compaction revision, which is the revision at which the database was migrated to per-revision records (or repaired after an older release wrote to it), raised by the server's retention window when one is configured (<code>history.retainRevisions</code>; <code>Compact</code> never moves it). A range at a revision above the current one fails with <code>etcdserver: mvcc: required revision is a future revision</code> (<code>rpctypes.ErrFutureRev</code>), and one below the compaction revision with <code>etcdserver: mvcc: required revision has been compacted</code> (<code>rpctypes.ErrCompacted</code>); the compaction revision itself is readable. The check and the read share one snapshot. Inside a <code>Txn</code>, such a range fails the whole transaction and none of its writes are applied. A range spanning namespaces holds exactly the keys etcd's byte order puts between its bounds — <code>/ns-x/…</code> sorts before <code>/ns/…</code> — and returns them in that order. A range that is not confined to one namespace, including a full-keyspace scan, needs a token scoped to <code>*</code> (and the writer role for <code>DeleteRange</code>) — or a personal access token whose owner holds the action on every namespace (<code>*</code>) and whose scope does not narrow namespaces; anything narrower gets <code>PermissionDenied</code>, never a partial result. The same rule applies to <code>DeleteRange</code>, ranges inside <code>Txn</code>, and <code>Watch</code>.</td>
+<td>Prefix ranges (<code>range_end</code>) and full-keyspace scans work — <code>etcdctl get / --prefix</code>, <code>get "" --prefix</code> and <code>get --from-key ""</code> all read every key. As in etcd, <code>count</code> is the number of keys in the range before <code>limit</code> and before the <code>min/max_create/mod_revision</code> filters, while <code>more</code> says whether the keys those filters leave go past <code>limit</code>; a <code>count_only</code> request never sets <code>more</code>. A <code>keys_only</code> range sorted by value is sorted by the stored values, which the response then leaves out. A range at a past <code>revision</code> (<code>etcdctl get --rev</code>, <code>clientv3.WithRev</code>) is a point-in-time read, as in etcd: it returns the keys that existed at that revision — including keys deleted since — with the value, version, create revision, mod revision and lease they had then, and leaves out keys created later; ranges inside <code>Txn</code> behave the same. History reaches back to the compaction revision, which is the revision at which the database was migrated to per-revision records (or repaired after an older release wrote to it), raised by the server's retention window when one is configured (<code>history.retainRevisions</code>; <code>Compact</code> never moves it). A range at a revision above the current one fails with <code>etcdserver: mvcc: required revision is a future revision</code> (<code>rpctypes.ErrFutureRev</code>), and one below the compaction revision with <code>etcdserver: mvcc: required revision has been compacted</code> (<code>rpctypes.ErrCompacted</code>); the compaction revision itself is readable. The check and the read share one snapshot. Inside a <code>Txn</code>, such a range fails the whole transaction and none of its writes are applied. A range spanning namespaces holds exactly the keys etcd's byte order puts between its bounds — <code>/ns-x/…</code> sorts before <code>/ns/…</code> — and returns them in that order. A range that is not confined to one namespace, including a full-keyspace scan, needs a token scoped to <code>*</code> (and the writer role for <code>DeleteRange</code>) — or a personal access token whose owner holds the action on every namespace (<code>*</code>) and whose scope does not narrow namespaces; anything narrower gets <code>PermissionDenied</code>, never a partial result. The same rule applies to <code>DeleteRange</code>, ranges inside <code>Txn</code>, and <code>Watch</code>.</td>
 </tr>
 <tr>
 <td><code>RangeStream</code></td>
@@ -2122,7 +2122,7 @@ path) rather than the bare namespace.</p>
 <tr>
 <td><code>Txn</code></td>
 <td>✅</td>
-<td>Atomic: the compares and the branch they select run in one transaction, so compare-and-swap is safe under concurrent writers and a multi-op branch is all-or-nothing. A <code>Txn</code> that only reads is served from one snapshot — every range sees the same revision. Watch notifications are published after the commit, never for a rolled-back write. A <code>Txn</code> with a write in either branch takes the writer path even when the branch it runs only reads.</td>
+<td>Atomic: the compares and the branch they select run in one transaction, so compare-and-swap is safe under concurrent writers and a multi-op branch is all-or-nothing. A <code>Txn</code> that only reads is served from one snapshot — every range sees the same revision. Watch notifications are published after the commit, never for a rolled-back write. A <code>Txn</code> with a write in either branch takes the writer path even when the branch it runs only reads. Compares behave as in etcd for every target — <code>Version</code>, <code>CreateRevision</code>, <code>ModRevision</code>, <code>Value</code> and <code>LeaseValue</code> — on a single key and over a range (<code>range_end</code>), where every key in the range must satisfy the compare: a missing key (or an empty range) compares as <code>0</code> for the revision, version and lease targets, so <code>LeaseValue(k) = 0</code> holds for an unleased or missing key, while a <code>Value</code> compare on a missing key never holds, not even <code>= ""</code>. A branch that writes one key twice — two puts, or a put and a delete range covering it, nested transactions included — is refused before anything is evaluated, both branches checked, with <code>rpctypes.ErrDuplicateKey</code>, as in etcd; one key put in the two branches of a nested transaction is allowed, since only one runs, and, as in etcd, a from-key delete (<code>range_end</code> <code>"\x00"</code>) never counts as covering a put.</td>
 </tr>
 <tr>
 <td><code>Compact</code></td>
@@ -2144,7 +2144,7 @@ path) rather than the bare namespace.</p>
 <tr>
 <td><code>Watch</code></td>
 <td>✅ Full</td>
-<td>Bidirectional streaming, <code>CreateRequest</code>/<code>CancelRequest</code>, <code>StartRevision</code> for resumable watches (history replay from the revision records, one response per revision with the exact <code>KeyValue</code> etcd sends, then live); a <code>StartRevision</code> below the compaction revision cancels that watch with <code>CompactRevision</code> set, as etcd does (<code>rpctypes.ErrCompacted</code> in clientv3), <code>PrevKv</code> (live and replayed: a PUT over an existing key and every DELETE carry the key's previous value, revisions, version and lease, a PUT that creates the key carries none; live events from Web UI / ConnectRPC writes carry none yet), <code>filters</code> (<code>NOPUT</code>/<code>NODELETE</code>, applied to replayed and live events), <code>progress_notify</code> (a caught-up watcher that received no event during a whole interval is sent an empty response with its watch ID and the current revision, every <code>watch.progressNotify.interval</code>, default 10 minutes as in etcd; the revision is never ahead of an event still to be delivered to it). A create request that is refused (out-of-scope key range, undecodable key) cancels only that watch, as etcd does — <code>Created</code> + <code>Canceled</code> with the error as <code>CancelReason</code> — and the stream with every other watch on it stays up. A running watch is cancelled the same way, with <code>CancelReason</code> <code>etcdserver: watch cancelled: authorization unavailable</code>, if the server cannot decide whether the caller may read an event (as opposed to deciding it may not — such an event is simply not delivered); the client should re-create the watch. See <a href="../../concepts/watch-revisions/">Watch &amp; Revisions</a>.</td>
+<td>Bidirectional streaming, <code>CreateRequest</code>/<code>CancelRequest</code>, <code>StartRevision</code> for resumable watches (history replay from the revision records, one response per revision with the exact <code>KeyValue</code> etcd sends, then live); a <code>StartRevision</code> below the compaction revision cancels that watch with <code>CompactRevision</code> set, as etcd does (<code>rpctypes.ErrCompacted</code> in clientv3), <code>PrevKv</code> (live and replayed: a PUT over an existing key and every DELETE carry the key's previous value, revisions, version and lease, a PUT that creates the key carries none; live events from Web UI / ConnectRPC writes carry none yet), <code>filters</code> (<code>NOPUT</code>/<code>NODELETE</code>, applied to replayed and live events), <code>progress_notify</code> (a caught-up watcher that received no event during a whole interval is sent an empty response with its watch ID and the current revision, every <code>watch.progressNotify.interval</code>, default 10 minutes as in etcd; the revision is never ahead of an event still to be delivered to it), <code>fragment</code> (a response of at least <code>watch.fragment.bytes</code> holding more than one event is split as etcd splits it: each fragment takes events until the next would reach the limit, and every fragment but the last has <code>fragment</code> set; clientv3 reassembles them). Watch IDs follow etcd: a create request with <code>watch_id</code> 0 gets the stream's next free ID, starting at 0; a non-zero <code>watch_id</code> is used as given, and one already held on the stream refuses that create with <code>mvcc: duplicate watch ID provided on the WatchStream</code>. A <code>CancelRequest</code> for an ID the stream does not hold is ignored, with no response, as in etcd. A create request that is refused (out-of-scope key range, undecodable key) cancels only that watch, as etcd does — <code>Created</code> + <code>Canceled</code> with the error as <code>CancelReason</code> — and the stream with every other watch on it stays up. A running watch is cancelled the same way, with <code>CancelReason</code> <code>etcdserver: watch cancelled: authorization unavailable</code>, if the server cannot decide whether the caller may read an event (as opposed to deciding it may not — such an event is simply not delivered); the client should re-create the watch. See <a href="../../concepts/watch-revisions/">Watch &amp; Revisions</a>.</td>
 </tr>
 </tbody>
 </table>
@@ -2257,17 +2257,17 @@ path) rather than the bare namespace.</p>
 <tr>
 <td><code>LeaseKeepAlive</code></td>
 <td>✅ Supported</td>
-<td>A lease that will not be renewed — unknown or already expired — is answered with <code>TTL 0</code> rather than a stream error, which is the contract <code>clientv3</code> relies on to close its keep-alive channel.</td>
+<td>A lease that will not be renewed — unknown or already expired — is answered with <code>TTL 0</code> rather than a stream error, which is the contract <code>clientv3</code> relies on to close its keep-alive channel. Every renewal is authorized on its own: the caller needs write access to every namespace the lease holds keys in (a lease with no keys follows the lease-operation rule alone). A refused renewal ends the stream with <code>etcdserver: permission denied</code>.</td>
 </tr>
 <tr>
 <td><code>LeaseRevoke</code></td>
 <td>✅ Supported</td>
-<td>Deletes every key the lease held in a single revision, and publishes one watch batch for them.</td>
+<td>Deletes every key the lease held in a single revision, and publishes one watch batch for them. The caller needs write access to every key it deletes; the keys are read and checked in the same transaction that deletes them, so a key attached to the lease in the meantime cannot be deleted on behalf of a caller who may not write it. A refusal deletes nothing and fails with <code>etcdserver: permission denied</code>.</td>
 </tr>
 <tr>
 <td><code>LeaseTimeToLive</code></td>
 <td>✅ Supported</td>
-<td>Reports remaining and granted TTL; <code>-1</code> means there is no such lease. With <code>keys</code>, the attached keys are returned, gated by the token's namespace scope.</td>
+<td>Reports remaining and granted TTL; <code>-1</code> means there is no such lease. As in etcd, the caller needs read access to every key the lease holds, whether or not it asks for them with <code>keys</code>; otherwise <code>etcdserver: permission denied</code>.</td>
 </tr>
 <tr>
 <td><code>LeaseLeases</code></td>
@@ -2365,9 +2365,18 @@ namespaces — see
 <a href="../../auth/sessions-tokens/#tokens-service-credentials-for-etcd-clients">Sessions &amp; Tokens → Tokens</a>.
 A personal access token acts with its owner's current group permissions,
 narrowed by its scope, and is re-checked on every call and stream start — see
-<a href="../../auth/personal-access-tokens/">Personal Access Tokens</a>. A stream already
-open keeps running after the PAT is revoked or its owner deactivated; the next
-call or stream is refused.
+<a href="../../auth/personal-access-tokens/">Personal Access Tokens</a>.</p>
+<p>An open stream (<code>Watch</code>, <code>LeaseKeepAlive</code>, <code>Snapshot</code>) authenticates its token
+or PAT again every <code>client.auth.stream_recheck_interval</code> (default 5 seconds).
+Once the token is revoked or expires — or the PAT is revoked or expires, or
+its owner is deactivated — the stream ends within that interval with
+<code>Unauthenticated</code> / <code>etcdserver: invalid auth token</code>
+(<code>rpctypes.ErrGRPCInvalidAuthToken</code>), the error a new call with that
+credential gets. etcd itself does not re-check an open stream. What the
+credential may do is re-checked more often: a watch asks for every event
+whether the caller may read its key, and a keep-alive asks for every renewal,
+so a PAT owner who loses a group stops receiving that group's events and
+renewing leases on its keys at once.
 Every error that has an etcd equivalent is returned as etcd's own canonical
 value (<code>go.etcd.io/etcd/api/v3/v3rpc/rpctypes</code>), byte for byte. <code>clientv3</code>
 recognises server errors by their exact message, so this is what makes
@@ -2414,6 +2423,21 @@ namespace or lease ID are written to the server log, not sent to the client.</p>
 <td><code>etcdserver: requested lease not found</code></td>
 </tr>
 <tr>
+<td><code>Put</code> with a lease that does not exist or has expired (also inside <code>Txn</code>)</td>
+<td><code>NotFound</code></td>
+<td><code>etcdserver: requested lease not found</code></td>
+</tr>
+<tr>
+<td><code>Put</code> with <code>ignore_value</code> or <code>ignore_lease</code> on a key that does not exist (also inside <code>Txn</code>)</td>
+<td><code>InvalidArgument</code></td>
+<td><code>etcdserver: key not found</code></td>
+</tr>
+<tr>
+<td><code>Txn</code> branch writing one key twice (two puts, or a put and a delete range covering it)</td>
+<td><code>InvalidArgument</code></td>
+<td><code>etcdserver: duplicate key given in txn request</code></td>
+</tr>
+<tr>
 <td><code>LeaseGrant</code> with an ID already in use</td>
 <td><code>FailedPrecondition</code></td>
 <td><code>etcdserver: lease already exists</code></td>
@@ -2429,7 +2453,9 @@ would simply match nothing with (<code>InvalidArgument</code>, <code>invalid ran
 encoding</code>), a locked config or namespace
 (<code>FailedPrecondition</code>), a value that fails the namespace's JSON Schema
 (<code>InvalidArgument</code>), and a non-positive lease TTL (<code>OutOfRange</code>; etcd would
-raise it to its minimum instead). See
+raise it to its minimum instead). A write (<code>Put</code>, <code>DeleteRange</code>, <code>Txn</code>) that
+fails for a reason on the server's side answers <code>Internal</code> with the operation
+only, such as <code>put: internal error</code>; the cause goes to the server log. See
 <a href="../errors-catalog/">Reference → Errors catalog</a> for the full domain-error
 mapping.</p>
 

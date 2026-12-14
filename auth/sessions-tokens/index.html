@@ -2308,15 +2308,16 @@ password)</code>; Elara checks the pair and returns the raw token as the etcd au
 token, which the client then attaches to every call as <code>token</code> metadata.
 Elara keeps no login state — the token is re-validated on every RPC, so after
 a revoke every new call fails immediately.</p>
-<div class="admonition warning">
-<p class="admonition-title">Revocation and open Watch streams</p>
-<p>A stream is authenticated once, when it opens. A Watch stream that was
-already open when its token was revoked keeps delivering events — and
-accepts new watches on that stream — until it is closed. Unary calls and
-new streams are refused at once. To cut a client off completely, revoke
-the token and restart the client (or drop its connections). A wrong user name, wrong password and</p>
+<div class="admonition note">
+<p class="admonition-title">Revocation and open streams</p>
+<p>Unary calls and new streams are refused as soon as a token is revoked or
+expires. A stream that is already open — a Watch, a lease keep-alive, a
+snapshot — authenticates its token again every
+<code>client.auth.stream_recheck_interval</code> (default 5 seconds), and ends
+within that interval with <code>etcdserver: invalid auth token</code>, the same
+error a new call gets.</p>
 </div>
-<p>expired token all fail identically with
+<p>A wrong user name, wrong password and expired token all fail identically with
 <code>etcdserver: authentication failed, invalid user ID or password</code>.</p>
 <p>The gRPC token interceptor (<code>internal/handler/etcdv3/interceptor/auth.go</code>)
 hashes the presented token, looks it up, rejects unknown or expired tokens with

@@ -2339,6 +2339,12 @@ in <code>X-Forwarded-Host</code> or list its public origin here.</p>
 <td>Requires token authentication on the etcd-compatible gRPC API. See <a href="../../auth/client-auth/">Client Auth (etcd)</a>.</td>
 </tr>
 <tr>
+<td><code>CLIENT_AUTH_STREAM_RECHECK_INTERVAL</code></td>
+<td><code>client.auth.stream_recheck_interval</code></td>
+<td><code>5s</code></td>
+<td>How often an open <code>Watch</code>, <code>LeaseKeepAlive</code> or <code>Snapshot</code> stream authenticates its token or PAT again. A stream whose credential was revoked or expired, or whose PAT owner was deactivated, ends within this interval with <code>etcdserver: invalid auth token</code>. Values <code>&lt;= 0</code> fall back to the default.</td>
+</tr>
+<tr>
 <td><code>CLIENT_HISTORY_MAX_RECORDS</code></td>
 <td><code>client.history.max_records</code></td>
 <td><code>1000</code></td>
@@ -2460,6 +2466,12 @@ ignored and the default applies.</p>
 <td><code>watch.progressNotify.interval</code></td>
 <td><code>10m</code></td>
 <td>How often a watch created with <code>progress_notify</code> is sent the current revision when no event reached it during the last interval — etcd's <code>--experimental-watch-progress-notify-interval</code>, same default. Values <code>&lt;= 0</code> fall back to the default.</td>
+</tr>
+<tr>
+<td><code>WATCH_FRAGMENT_BYTES</code></td>
+<td><code>watch.fragment.bytes</code></td>
+<td><code>2097152</code></td>
+<td>Size in bytes at which a response to a watch created with <code>fragment</code> is split into fragment responses. etcd fragments at its <code>--max-request-bytes</code> plus 512 KiB of gRPC overhead allowance; the default matches etcd's default (1.5 MiB + 512 KiB). Set it to that sum if your clients were tuned against an etcd with a different <code>--max-request-bytes</code>. Values <code>&lt;= 0</code> fall back to the default.</td>
 </tr>
 </tbody>
 </table>
