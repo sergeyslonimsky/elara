@@ -62,16 +62,6 @@ const (
 		"election timeout and clamps up to it, the Elara harness configures 1s"
 )
 
-// Known product gaps.
-const (
-	gapWatchIDs = "watch IDs on a stream start at 1; etcd starts at 0 (harmless for " +
-		"clientv3, visible to raw clients)"
-	gapCancelUnknown = "canceling an unknown watch ID gets a canceled response; etcd " +
-		"sends nothing"
-	gapFragment = "watch fragment is not applied: a response over the size limit is not " +
-		"split into fragment responses"
-)
-
 func entries(kind diffKind, reason string, keys ...string) map[string]expectedDiff {
 	m := make(map[string]expectedDiff, len(keys))
 	for _, k := range keys {
@@ -107,14 +97,8 @@ var allowlist = func() map[string]expectedDiff {
 		entries(deliberate, reasonMinTTL, "lease_errors/grant_below_min_ttl"),
 
 		// --- Known product gaps ----------------------------------------------
-		entries(gap, gapWatchIDs,
-			"watch_raw_cancel/create_a.ids", "watch_raw_cancel/create_b.ids", "watch_raw_cancel/cancel_a.ids",
-			"watch_raw_cancel/after_cancel.ids", "watch_raw_fragment/create.ids", "watch_raw_fragment/events.ids"),
-		entries(gap, gapCancelUnknown+"; "+gapWatchIDs,
-			"watch_raw_cancel/cancel_unknown_then_create", "watch_raw_cancel/cancel_unknown_then_create.ids",
-			"watch_raw_cancel/cancel_unknown_then_create.revs"),
-		entries(gap, gapFragment,
-			"watch_raw_fragment/events", "watch_raw_fragment/events.revs"),
+		// None at present: add entries(gap, reason, keys...) for a difference
+		// that is a bug to fix rather than a choice.
 	}
 
 	out := map[string]expectedDiff{}

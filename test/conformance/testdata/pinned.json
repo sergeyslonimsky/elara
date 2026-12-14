@@ -25,16 +25,5 @@
  "watch_invalid_keys/empty_key": "{\"items\":[{\"canceled\":true,\"err\":\"Unknown: invalid watch key: \\\"\\\"\"}]}",
  "watch_invalid_keys/empty_key.revs": "{\"items\":[{\"rev\":\"0\"}]}",
  "watch_invalid_keys/no_leading_slash": "{\"items\":[{\"canceled\":true,\"err\":\"Unknown: invalid watch key: \\\"conf/w/k\\\"\"}]}",
- "watch_invalid_keys/no_leading_slash.revs": "{\"items\":[{\"rev\":\"0\"}]}",
- "watch_raw_cancel/after_cancel.ids": "{\"items\":[{\"watchId\":2}]}",
- "watch_raw_cancel/cancel_a.ids": "{\"items\":[{\"watchId\":1}]}",
- "watch_raw_cancel/cancel_unknown_then_create": "{\"items\":[{\"canceled\":true},{\"created\":true}]}",
- "watch_raw_cancel/cancel_unknown_then_create.ids": "{\"items\":[{\"watchId\":42},{\"watchId\":3}]}",
- "watch_raw_cancel/cancel_unknown_then_create.revs": "{\"items\":[{\"rev\":\"+2\"},{\"rev\":\"+2\"}]}",
- "watch_raw_cancel/create_a.ids": "{\"items\":[{\"watchId\":1}]}",
- "watch_raw_cancel/create_b.ids": "{\"items\":[{\"watchId\":2}]}",
- "watch_raw_fragment/create.ids": "{\"items\":[{\"watchId\":1}]}",
- "watch_raw_fragment/events": "{\"items\":[{\"events\":[{\"kv\":{\"key\":\"/conf/frag/a\",\"version\":0},\"prevKv\":{\"key\":\"/conf/frag/a\",\"value\":\"\\u003c614400 bytes\\u003e\",\"version\":1},\"type\":\"DELETE\"},{\"kv\":{\"key\":\"/conf/frag/b\",\"version\":0},\"prevKv\":{\"key\":\"/conf/frag/b\",\"value\":\"\\u003c614400 bytes\\u003e\",\"version\":1},\"type\":\"DELETE\"},{\"kv\":{\"key\":\"/conf/frag/c\",\"version\":0},\"prevKv\":{\"key\":\"/conf/frag/c\",\"value\":\"\\u003c614400 bytes\\u003e\",\"version\":1},\"type\":\"DELETE\"}]},{\"events\":[{\"kv\":{\"key\":\"/conf/frag/~sentinel\",\"value\":\"s\",\"version\":1},\"type\":\"PUT\"}]}]}",
- "watch_raw_fragment/events.ids": "{\"items\":[{\"watchId\":1},{\"watchId\":1}]}",
- "watch_raw_fragment/events.revs": "{\"items\":[{\"events\":[{\"kv\":{\"create\":\"0\",\"mod\":\"+4\"},\"prevKv\":{\"create\":\"+1\",\"mod\":\"+1\"}},{\"kv\":{\"create\":\"0\",\"mod\":\"+4\"},\"prevKv\":{\"create\":\"+2\",\"mod\":\"+2\"}},{\"kv\":{\"create\":\"0\",\"mod\":\"+4\"},\"prevKv\":{\"create\":\"+3\",\"mod\":\"+3\"}}]},{\"events\":[{\"kv\":{\"create\":\"+5\",\"mod\":\"+5\"}}]}]}"
+ "watch_invalid_keys/no_leading_slash.revs": "{\"items\":[{\"rev\":\"0\"}]}"
 }

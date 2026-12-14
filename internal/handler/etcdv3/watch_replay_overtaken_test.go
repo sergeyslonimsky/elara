@@ -51,7 +51,7 @@ func TestWatchServer_Replay_OvertakenByCompaction(t *testing.T) {
 	canceled := resps[1+fullPage]
 	assert.True(t, canceled.GetCanceled(), "a replay overtaken by compaction is cancelled")
 	assert.Equal(t, int64(compacted), canceled.GetCompactRevision())
-	assert.Equal(t, int64(1), canceled.GetWatchId())
+	assert.Equal(t, int64(0), canceled.GetWatchId())
 	assert.Empty(t, canceled.GetEvents(), "nothing past the compacted gap is replayed")
 
 	time.Sleep(20 * time.Millisecond)

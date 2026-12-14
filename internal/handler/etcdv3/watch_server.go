@@ -73,11 +73,22 @@ type WatchServer struct {
 	// progressInterval paces the progress notifications of watchers created
 	// with progress_notify; see WithProgressNotifyInterval.
 	progressInterval time.Duration
+
+	// fragmentBytes is the size at which a response to a watcher created with
+	// fragment is split; see WithFragmentBytes.
+	fragmentBytes int
 }
 
-// defaultProgressNotifyInterval is etcd's default for
-// --experimental-watch-progress-notify-interval.
-const defaultProgressNotifyInterval = 10 * time.Minute
+const (
+	// defaultProgressNotifyInterval is etcd's default for
+	// --experimental-watch-progress-notify-interval.
+	defaultProgressNotifyInterval = 10 * time.Minute
+
+	// defaultFragmentBytes is the size at which etcd fragments a watch
+	// response by default: its --max-request-bytes default (1.5 MiB) plus the
+	// 512 KiB it allows for gRPC overhead.
+	defaultFragmentBytes = 3*512*1024 + 512*1024
+)
 
 func NewWatchServer(repo WatchRepo, publisher WatchPublisher, authz Authorizer) *WatchServer {
 	return &WatchServer{
@@ -85,7 +96,19 @@ func NewWatchServer(repo WatchRepo, publisher WatchPublisher, authz Authorizer) 
 		publisher:        publisher,
 		authz:            authz,
 		progressInterval: defaultProgressNotifyInterval,
+		fragmentBytes:    defaultFragmentBytes,
 	}
+}
+
+// WithFragmentBytes sets the size at which a response to a watcher created
+// with fragment is split into fragments, etcd's --max-request-bytes plus its
+// gRPC overhead allowance. A non-positive size keeps the default.
+func (s *WatchServer) WithFragmentBytes(size int) *WatchServer {
+	if size > 0 {
+		s.fragmentBytes = size
+	}
+
+	return s
 }
 
 // WithTracker enables per-connection active-watch tracking via the supplied
@@ -193,12 +216,7 @@ func (e *watchCompactedError) Unwrap() error { return domain.ErrRevisionUnavaila
 
 func (s *WatchServer) Watch(stream etcdserverpb.Watch_WatchServer) error {
 	ctx := stream.Context()
-
-	var (
-		mu       sync.Mutex
-		watchers = make(map[int64]*watcher)
-		nextID   atomic.Int64
-	)
+	watchers := newStreamWatchers()
 
 	// Single send-lock — grpc streams are not safe for concurrent Send.
 	var sendMu sync.Mutex
@@ -211,17 +229,7 @@ func (s *WatchServer) Watch(stream etcdserverpb.Watch_WatchServer) error {
 	}
 
 	defer func() {
-		mu.Lock()
-		toRelease := make([]*watcher, 0, len(watchers))
-
-		for _, w := range watchers {
-			toRelease = append(toRelease, w)
-		}
-
-		watchers = nil // make any further mutations a no-op
-		mu.Unlock()
-
-		s.releaseWatchers(toRelease)
+		s.releaseWatchers(watchers.drain())
 	}()
 
 	for {
@@ -234,7 +242,7 @@ func (s *WatchServer) Watch(stream etcdserverpb.Watch_WatchServer) error {
 			return fmt.Errorf("recv watch request: %w", err)
 		}
 
-		if err := s.handleWatchRequest(ctx, req, &mu, watchers, &nextID, send); err != nil {
+		if err := s.handleWatchRequest(ctx, req, watchers, send); err != nil {
 			return err
 		}
 	}
@@ -243,14 +251,12 @@ func (s *WatchServer) Watch(stream etcdserverpb.Watch_WatchServer) error {
 func (s *WatchServer) handleWatchRequest(
 	ctx context.Context,
 	req *etcdserverpb.WatchRequest,
-	mu *sync.Mutex,
-	watchers map[int64]*watcher,
-	nextID *atomic.Int64,
+	watchers *streamWatchers,
 	send func(*etcdserverpb.WatchResponse) error,
 ) error {
 	switch r := req.GetRequestUnion().(type) {
 	case *etcdserverpb.WatchRequest_CreateRequest:
-		w, err := s.createWatcher(ctx, r.CreateRequest, nextID.Add(1), send)
+		w, err := s.createWatcher(ctx, r.CreateRequest, watchers, send)
 		if err != nil {
 			var rejected *watchRejectedError
 			if !errors.As(err, &rejected) {
@@ -260,25 +266,23 @@ func (s *WatchServer) handleWatchRequest(
 			return s.sendCreateRejected(ctx, rejected, send)
 		}
 
-		mu.Lock()
-		watchers[w.id] = w
-		mu.Unlock()
+		watchers.add(w)
 
 	case *etcdserverpb.WatchRequest_CancelRequest:
 		id := r.CancelRequest.GetWatchId()
 
-		mu.Lock()
-		w, ok := watchers[id]
-		delete(watchers, id)
-		mu.Unlock()
+		w, ok := watchers.remove(id)
+		if !ok {
+			// etcd answers nothing to a cancel of a watch ID the stream does
+			// not hold.
+			break
+		}
 
-		if ok {
-			s.releaseWatcher(w)
+		s.releaseWatcher(w)
 
-			if !w.canceled.CompareAndSwap(false, true) {
-				// The server already cancelled it and said so.
-				break
-			}
+		if !w.canceled.CompareAndSwap(false, true) {
+			// The server already cancelled it and said so.
+			break
 		}
 
 		rev, _ := s.repo.CurrentRevisionValue(ctx)
@@ -335,7 +339,7 @@ func (s *WatchServer) releaseWatchers(ws []*watcher) {
 func (s *WatchServer) createWatcher(
 	ctx context.Context,
 	req *etcdserverpb.WatchCreateRequest,
-	id int64,
+	watchers *streamWatchers,
 	send func(*etcdserverpb.WatchResponse) error,
 ) (*watcher, error) {
 	keys, ok := parseKeyRange(req.GetKey(), req.GetRangeEnd())
@@ -358,6 +362,11 @@ func (s *WatchServer) createWatcher(
 	currentRev, err := s.repo.CurrentRevisionValue(ctx)
 	if err != nil {
 		return nil, &watchRejectedError{err: status.Errorf(codes.Internal, "get revision: %v", err)}
+	}
+
+	id, err := watchers.assignID(req.GetWatchId())
+	if err != nil {
+		return nil, &watchRejectedError{err: err}
 	}
 
 	// Ack watcher creation.
@@ -397,6 +406,10 @@ func (s *WatchServer) createWatcher(
 	from := req.GetStartRevision()
 	if from <= 0 {
 		from = currentRev + 1
+	}
+
+	if req.GetFragment() {
+		send = fragmentingSend(send, s.fragmentBytes)
 	}
 
 	go s.runWatcher(subCtx, w, from, sub, liveFeed{events: events, lagged: lagged}, send)

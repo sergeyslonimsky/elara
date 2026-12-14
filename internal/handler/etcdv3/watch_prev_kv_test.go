@@ -40,9 +40,9 @@ func TestWatchServer_Replay_PrevKV(t *testing.T) {
 			name:   "prev_kv attaches the previous state from the page",
 			prevKv: true,
 			want: []replayedResponse{
-				{Revision: 3, WatchID: 1, Events: []*mvccpb.Event{{Type: mvccpb.PUT, Kv: putV1}}},
-				{Revision: 4, WatchID: 1, Events: []*mvccpb.Event{{Type: mvccpb.PUT, Kv: putV2, PrevKv: putV1}}},
-				{Revision: 5, WatchID: 1, Events: []*mvccpb.Event{{Type: mvccpb.DELETE, Kv: deleted, PrevKv: putV2}}},
+				{Revision: 3, WatchID: 0, Events: []*mvccpb.Event{{Type: mvccpb.PUT, Kv: putV1}}},
+				{Revision: 4, WatchID: 0, Events: []*mvccpb.Event{{Type: mvccpb.PUT, Kv: putV2, PrevKv: putV1}}},
+				{Revision: 5, WatchID: 0, Events: []*mvccpb.Event{{Type: mvccpb.DELETE, Kv: deleted, PrevKv: putV2}}},
 			},
 			wantWithPrev: []bool{true},
 		},
@@ -50,9 +50,9 @@ func TestWatchServer_Replay_PrevKV(t *testing.T) {
 			name:   "without prev_kv the previous state is neither asked for nor sent",
 			prevKv: false,
 			want: []replayedResponse{
-				{Revision: 3, WatchID: 1, Events: []*mvccpb.Event{{Type: mvccpb.PUT, Kv: putV1}}},
-				{Revision: 4, WatchID: 1, Events: []*mvccpb.Event{{Type: mvccpb.PUT, Kv: putV2}}},
-				{Revision: 5, WatchID: 1, Events: []*mvccpb.Event{{Type: mvccpb.DELETE, Kv: deleted}}},
+				{Revision: 3, WatchID: 0, Events: []*mvccpb.Event{{Type: mvccpb.PUT, Kv: putV1}}},
+				{Revision: 4, WatchID: 0, Events: []*mvccpb.Event{{Type: mvccpb.PUT, Kv: putV2}}},
+				{Revision: 5, WatchID: 0, Events: []*mvccpb.Event{{Type: mvccpb.DELETE, Kv: deleted}}},
 			},
 			wantWithPrev: []bool{false},
 		},
@@ -160,7 +160,7 @@ func TestWatchServer_LiveBatch_PrevKVOnlyForPrevKvWatchers(t *testing.T) {
 	}
 
 	assert.Equal(t, map[int64][]*mvccpb.KeyValue{
-		1: {
+		0: {
 			{
 				Key: []byte("/default/a"), Value: []byte("a-old"),
 				CreateRevision: 2, ModRevision: 3, Version: 1, Lease: 9,
@@ -171,7 +171,7 @@ func TestWatchServer_LiveBatch_PrevKVOnlyForPrevKvWatchers(t *testing.T) {
 			},
 			nil,
 		},
-		2: {nil, nil, nil},
+		1: {nil, nil, nil},
 	}, prevKvs)
 
 	cancel()

@@ -209,6 +209,10 @@ config:
       # -- How often a watch created with progress_notify is told the current
       # revision when no event reached it (Go duration; etcd's default).
       interval: "10m"
+    fragment:
+      # -- Size in bytes at which a response to a watch created with fragment
+      # is split (etcd's --max-request-bytes plus 512 KiB; etcd's default).
+      bytes: 2097152
   # -- Overrides the resolved service name used in Prometheus / OTel
   # resource labels. Leave empty to derive from the chart name.
   serviceName: ""

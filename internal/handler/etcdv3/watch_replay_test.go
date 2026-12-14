@@ -44,7 +44,7 @@ func TestWatchServer_Replay(t *testing.T) {
 			want: []replayedResponse{
 				{
 					Revision: 3,
-					WatchID:  1,
+					WatchID:  0,
 					Events: []*mvccpb.Event{
 						{Type: mvccpb.PUT, Kv: &mvccpb.KeyValue{
 							Key: []byte("/default/c"), Value: []byte("vc"),
@@ -62,7 +62,7 @@ func TestWatchServer_Replay(t *testing.T) {
 				},
 				{
 					Revision: 4,
-					WatchID:  1,
+					WatchID:  0,
 					Events: []*mvccpb.Event{
 						{Type: mvccpb.DELETE, Kv: &mvccpb.KeyValue{Key: []byte("/default/a"), ModRevision: 4}},
 					},
@@ -81,7 +81,7 @@ func TestWatchServer_Replay(t *testing.T) {
 			want: []replayedResponse{
 				{
 					Revision: 3,
-					WatchID:  1,
+					WatchID:  0,
 					Events: []*mvccpb.Event{
 						{Type: mvccpb.PUT, Kv: &mvccpb.KeyValue{
 							Key: []byte("/default/a"), Value: []byte("v1"),
@@ -91,7 +91,7 @@ func TestWatchServer_Replay(t *testing.T) {
 				},
 				{
 					Revision: 5,
-					WatchID:  1,
+					WatchID:  0,
 					Events: []*mvccpb.Event{
 						{Type: mvccpb.PUT, Kv: &mvccpb.KeyValue{
 							Key: []byte("/default/a"), Value: []byte("v2"),
@@ -113,7 +113,7 @@ func TestWatchServer_Replay(t *testing.T) {
 			want: []replayedResponse{
 				{
 					Revision: 6,
-					WatchID:  1,
+					WatchID:  0,
 					Events: []*mvccpb.Event{
 						{Type: mvccpb.PUT, Kv: &mvccpb.KeyValue{
 							Key: []byte("/default/a"), Value: []byte("new"),
@@ -224,7 +224,7 @@ func TestWatchServer_Replay_BelowCompacted(t *testing.T) {
 	assert.True(t, resps[0].GetCreated(), "first response must be the Created ack")
 
 	canceled := resps[1]
-	assert.Equal(t, int64(1), canceled.GetWatchId())
+	assert.Equal(t, int64(0), canceled.GetWatchId())
 	assert.True(t, canceled.GetCanceled(), "the compacted watch is cancelled")
 	assert.Equal(t, int64(5), canceled.GetCompactRevision())
 	assert.Empty(t, canceled.GetCancelReason(), "etcd sends no cancel reason for a compacted start")
@@ -245,14 +245,14 @@ func TestWatchServer_Replay_BelowCompacted(t *testing.T) {
 
 	resps = waitForResps(t, stream, 3)
 	assert.True(t, resps[2].GetCreated())
-	assert.Equal(t, int64(2), resps[2].GetWatchId())
+	assert.Equal(t, int64(1), resps[2].GetWatchId())
 
 	waitForSubscriptions(t, pub, 1)
 	pub.push(putWatchEvent("default", "/b", 11))
 
 	resps = waitForResps(t, stream, 4)
 	require.Len(t, resps, 4)
-	assert.Equal(t, int64(2), resps[3].GetWatchId(), "the second watch stays live")
+	assert.Equal(t, int64(1), resps[3].GetWatchId(), "the second watch stays live")
 	assert.Equal(t, int64(11), resps[3].GetHeader().GetRevision())
 	assert.Equal(t, []deliveredEvent{{Type: mvccpb.PUT, Key: "/default/b"}}, watchedEvents(resps[3]))
 

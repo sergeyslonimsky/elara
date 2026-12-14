@@ -45,6 +45,7 @@ data:
 
   # etcd Watch API
   WATCH_PROGRESSNOTIFY_INTERVAL: {{ .Values.config.watch.progressNotify.interval | quote }}
+  WATCH_FRAGMENT_BYTES: {{ .Values.config.watch.fragment.bytes | int64 | quote }}
 
   # Observability (opt-in)
   METRICS_ENABLED: {{ .Values.metrics.enabled | quote }}

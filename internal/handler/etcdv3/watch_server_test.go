@@ -427,7 +427,7 @@ func TestWatchServer_Create_SendsCreatedAck(t *testing.T) {
 
 	resps := waitForResps(t, stream, 1)
 	assert.True(t, resps[0].GetCreated(), "first response must be Created ack")
-	assert.Equal(t, int64(1), resps[0].GetWatchId(), "first watch id is 1")
+	assert.Equal(t, int64(0), resps[0].GetWatchId(), "first auto-assigned watch id is 0, as in etcd")
 	assert.Equal(t, int64(3), resps[0].GetHeader().GetRevision())
 
 	cancel()
@@ -708,18 +708,19 @@ func TestWatchServer_Cancel_StopsWatch(t *testing.T) {
 			CreateRequest: &etcdserverpb.WatchCreateRequest{Key: []byte("/default/foo")},
 		},
 	})
-	waitForResps(t, stream, 1)
+	created := waitForResps(t, stream, 1)
+	require.Equal(t, int64(0), created[0].GetWatchId(), "first auto-assigned watch id is 0")
 	waitForSubscriptions(t, pub, 1)
 
 	// Cancel
 	stream.pushReq(&etcdserverpb.WatchRequest{
 		RequestUnion: &etcdserverpb.WatchRequest_CancelRequest{
-			CancelRequest: &etcdserverpb.WatchCancelRequest{WatchId: 1},
+			CancelRequest: &etcdserverpb.WatchCancelRequest{WatchId: 0},
 		},
 	})
 	resps := waitForResps(t, stream, 2)
 	assert.True(t, resps[1].GetCanceled(), "cancel ack sent")
-	assert.Equal(t, int64(1), resps[1].GetWatchId())
+	assert.Equal(t, int64(0), resps[1].GetWatchId())
 
 	// Allow goroutine to unsubscribe
 	deadline := time.Now().Add(time.Second)
@@ -1153,8 +1154,8 @@ func TestWatchServer_MultipleWatchers_DistinctIDs(t *testing.T) {
 	resps := waitForResps(t, stream, 2)
 	require.True(t, resps[0].GetCreated())
 	require.True(t, resps[1].GetCreated())
-	assert.Equal(t, int64(1), resps[0].GetWatchId())
-	assert.Equal(t, int64(2), resps[1].GetWatchId(), "IDs are monotonic per stream")
+	assert.Equal(t, int64(0), resps[0].GetWatchId())
+	assert.Equal(t, int64(1), resps[1].GetWatchId(), "IDs are monotonic per stream")
 
 	stream.close()
 	awaitWatchExit(t, done)
@@ -1252,7 +1253,7 @@ func TestWatchServer_Tracker_IncOnCreateDecOnCancel(t *testing.T) {
 	}
 	assert.Equal(t, 2, tr.get("conn-A"), "Inc fires per create")
 
-	// Cancel one → -1.
+	// Cancel one (the second watch, ID 1) → -1.
 	stream.pushReq(&etcdserverpb.WatchRequest{
 		RequestUnion: &etcdserverpb.WatchRequest_CancelRequest{
 			CancelRequest: &etcdserverpb.WatchCancelRequest{WatchId: 1},
@@ -1333,7 +1334,7 @@ func TestWatchServer_Tracker_PassesWatchDetail(t *testing.T) {
 	assert.True(t, got.PrevKv)
 	assert.True(t, got.ProgressNotify)
 	assert.False(t, got.CreatedAt.IsZero())
-	assert.Equal(t, int64(1), got.WatchID, "first watch in stream → ID 1")
+	assert.Equal(t, int64(0), got.WatchID, "first watch in stream → ID 0")
 
 	stream.close()
 	awaitWatchExit(t, done)
