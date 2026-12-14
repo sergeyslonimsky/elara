@@ -18,8 +18,6 @@
  "kv_relative_key/get.revs": "<step not recorded>",
  "kv_relative_key/put": "{\"err\":\"InvalidArgument: invalid key encoding: \\\"conf/kv/k\\\"\"}",
  "kv_relative_key/put.revs": "<step not recorded>",
- "kv_top_options/keys_only_limit_sort": "{\"kvs\":[{\"key\":\"/conf/kv/a\",\"version\":1},{\"key\":\"/conf/kv/b\",\"version\":2}]}",
- "kv_top_options/keys_only_limit_sort.revs": "{\"kvs\":[{\"create\":\"+1\",\"mod\":\"+1\"},{\"create\":\"+2\",\"mod\":\"+4\"}],\"rev\":\"+4\"}",
  "lease_errors/grant_below_min_ttl": "{\"id\":\"L3\",\"ttl\":1}",
  "lease_errors/grant_negative_ttl": "{\"err\":\"OutOfRange: etcdserver: invalid lease TTL\",\"ttl\":0}",
  "lease_errors/grant_zero_ttl": "{\"err\":\"OutOfRange: etcdserver: invalid lease TTL\",\"ttl\":0}",

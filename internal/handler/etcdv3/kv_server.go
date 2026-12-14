@@ -133,6 +133,14 @@ func buildRangeResponse(
 		more = false
 	}
 
+	// A keys-only range sorted by value had its values read for the sort (see
+	// rangeOpts); they are dropped only now, after it.
+	if req.GetKeysOnly() {
+		for _, kv := range protoKVs {
+			kv.Value = nil
+		}
+	}
+
 	return &etcdserverpb.RangeResponse{
 		Header: newHeader(res.Revision),
 		Kvs:    protoKVs,
@@ -334,9 +342,11 @@ func withinBound(v, low, high int64) bool {
 // unsorted case keeps pushing the limit down, where it still saves the scan.
 func rangeOpts(req *etcdserverpb.RangeRequest) configuc.KVRangeOpts {
 	opts := configuc.KVRangeOpts{
-		Limit:      req.GetLimit(),
-		Revision:   req.GetRevision(),
-		KeysOnly:   req.GetKeysOnly(),
+		Limit:    req.GetLimit(),
+		Revision: req.GetRevision(),
+		// Sorting by value needs the values even when the response carries
+		// none, as in etcd; buildRangeResponse drops them after the sort.
+		KeysOnly:   req.GetKeysOnly() && req.GetSortTarget() != etcdserverpb.RangeRequest_VALUE,
 		TotalCount: true,
 	}
 

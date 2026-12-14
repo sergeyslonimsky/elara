@@ -64,8 +64,6 @@ const (
 
 // Known product gaps.
 const (
-	gapKeysOnlySort = "keys_only with sort by value sorts as if every value were empty " +
-		"(key order) instead of by the stored values"
 	gapTxnDuplicateKey = "a Txn writing the same key twice (put+put or put+delete) is " +
 		"applied instead of rejected with ErrDuplicateKey"
 	gapWatchIDs = "watch IDs on a stream start at 1; etcd starts at 0 (harmless for " +
@@ -111,12 +109,6 @@ var allowlist = func() map[string]expectedDiff {
 		entries(deliberate, reasonMinTTL, "lease_errors/grant_below_min_ttl"),
 
 		// --- Known product gaps ----------------------------------------------
-		entries(
-			gap,
-			gapKeysOnlySort,
-			"kv_top_options/keys_only_limit_sort",
-			"kv_top_options/keys_only_limit_sort.revs",
-		),
 		entries(gap, gapTxnDuplicateKey,
 			"txn_errors/duplicate_put", "txn_errors/duplicate_put.revs",
 			"txn_errors/put_and_delete_same_key", "txn_errors/put_and_delete_same_key.revs"),
