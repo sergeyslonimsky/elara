@@ -8,7 +8,9 @@ export function AppLayout() {
 	return (
 		<SidebarProvider>
 			<AppSidebar />
-			<SidebarInset>
+			{/* min-w-0: a flex item otherwise grows to its widest child, so a wide
+			    table stretched the whole page instead of scrolling in its wrapper. */}
+			<SidebarInset className="min-w-0">
 				<AppHeader />
 				<Outlet />
 			</SidebarInset>
