@@ -9,6 +9,7 @@ import {
 	onTestFinished,
 	vi,
 } from "vite-plus/test";
+import { ConflictResolution } from "@/gen/elara/transfer/v1/transfer_pb";
 import { ImportDialog } from "./import-dialog";
 
 type ImportRequest = { dryRun: boolean };
@@ -102,6 +103,24 @@ describe("ImportDialog", () => {
 
 		expect(mockMutate).toHaveBeenCalledWith(
 			expect.objectContaining({ dryRun: false }),
+			expect.anything(),
+		);
+	});
+
+	it("sends the chosen conflict resolution", async () => {
+		const user = userEvent.setup();
+		render(<ImportDialog />);
+
+		await user.click(screen.getByRole("button", { name: "Import" }));
+		await user.upload(
+			screen.getByLabelText(/Upload file/i),
+			new File(["{}"], "bundle.json", { type: "application/json" }),
+		);
+		await user.click(screen.getByRole("radio", { name: "Overwrite" }));
+		await user.click(screen.getByRole("button", { name: "Preview" }));
+
+		expect(mockMutate).toHaveBeenCalledWith(
+			expect.objectContaining({ onConflict: ConflictResolution.OVERWRITE }),
 			expect.anything(),
 		);
 	});
