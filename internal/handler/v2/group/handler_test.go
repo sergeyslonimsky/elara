@@ -273,6 +273,12 @@ func TestHandler_UpdateGroup(t *testing.T) {
 func TestHandler_UpdateGroupMembers(t *testing.T) {
 	t.Parallel()
 
+	// Members are addressed by user ID, not email.
+	const (
+		memberAddID    = "0b8f3c1e-6a2d-4f7b-9c1a-2e5d8f0a3b41"
+		memberRemoveID = "5d2e9a7c-1b4f-4e8a-8d3c-7f6a0b9e2c15"
+	)
+
 	tests := []struct {
 		name     string
 		mockFunc func(context.Context, *gomock.Controller) (*group.Handler, context.Context)
@@ -291,12 +297,12 @@ func TestHandler_UpdateGroupMembers(t *testing.T) {
 
 				uc := group_mock.NewMockgroupUsecase(ctrl)
 				uc.EXPECT().UpdateMembers(ctx, actor, groupuc.UpdateMembersData{
-					GroupName:    "team-a",
-					AddEmails:    []string{"a@example.com"},
-					RemoveEmails: []string{"b@example.com"},
+					GroupName:     "team-a",
+					AddUserIDs:    []string{memberAddID},
+					RemoveUserIDs: []string{memberRemoveID},
 				}).Return(&groupuc.UpdateMembersResult{
 					Group:          &domain.Group{Name: "team-a"},
-					VisibleMembers: []string{"a@example.com"},
+					VisibleMembers: []string{memberAddID},
 				}, nil)
 
 				return group.NewHandler(az, uc), ctx
@@ -328,9 +334,9 @@ func TestHandler_UpdateGroupMembers(t *testing.T) {
 			h, ctx := tt.mockFunc(t.Context(), ctrl)
 
 			resp, err := h.UpdateGroupMembers(ctx, connect.NewRequest(&v1.UpdateGroupMembersRequest{
-				GroupName:    "team-a",
-				AddEmails:    []string{"a@example.com"},
-				RemoveEmails: []string{"b@example.com"},
+				GroupName:     "team-a",
+				AddUserIds:    []string{memberAddID},
+				RemoveUserIds: []string{memberRemoveID},
 			}))
 
 			if tt.wantCode != 0 {
@@ -340,7 +346,7 @@ func TestHandler_UpdateGroupMembers(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, []string{"a@example.com"}, resp.Msg.GetVisibleMembers())
+			assert.Equal(t, []string{memberAddID}, resp.Msg.GetVisibleMembers())
 		})
 	}
 }

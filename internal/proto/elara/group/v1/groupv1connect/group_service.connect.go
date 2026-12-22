@@ -83,10 +83,11 @@ type GroupServiceClient interface {
 	UpdateGroup(context.Context, *connect.Request[v1.UpdateGroupRequest]) (*connect.Response[v1.UpdateGroupResponse], error)
 	// Explicit delta on group membership.
 	// Adding an existing member is a no-op; removing an absent one is a no-op.
-	// Same email in both add_emails and remove_emails returns INVALID_ARGUMENT.
+	// Same user ID in both add_user_ids and remove_user_ids returns
+	// INVALID_ARGUMENT.
 	//
 	// Authorization: Group:Write group:<group_name>.
-	// Anti-escalation: each add_emails entry receives the group's full
+	// Anti-escalation: each add_user_ids entry receives the group's full
 	// permission set, so the caller must hold every one of those permissions.
 	// Removals require no escalation check.
 	//
@@ -257,10 +258,11 @@ type GroupServiceHandler interface {
 	UpdateGroup(context.Context, *connect.Request[v1.UpdateGroupRequest]) (*connect.Response[v1.UpdateGroupResponse], error)
 	// Explicit delta on group membership.
 	// Adding an existing member is a no-op; removing an absent one is a no-op.
-	// Same email in both add_emails and remove_emails returns INVALID_ARGUMENT.
+	// Same user ID in both add_user_ids and remove_user_ids returns
+	// INVALID_ARGUMENT.
 	//
 	// Authorization: Group:Write group:<group_name>.
-	// Anti-escalation: each add_emails entry receives the group's full
+	// Anti-escalation: each add_user_ids entry receives the group's full
 	// permission set, so the caller must hold every one of those permissions.
 	// Removals require no escalation check.
 	//

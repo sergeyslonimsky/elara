@@ -63,8 +63,8 @@ func (s *Service) Update(
 // UpdateMembersData carries the explicit add/remove delta for membership.
 type UpdateMembersData struct {
 	GroupName              string
-	AddEmails              []string
-	RemoveEmails           []string
+	AddUserIDs             []string
+	RemoveUserIDs          []string
 	ExpectedMembersVersion *int64
 }
 
@@ -76,10 +76,10 @@ type UpdateMembersResult struct {
 }
 
 // UpdateMembers applies an explicit membership delta. Add of an existing
-// member is a no-op; remove of an absent member is a no-op. An email
-// appearing in both add_emails and remove_emails returns InvalidArgument.
+// member is a no-op; remove of an absent member is a no-op. A user ID
+// appearing in both add_user_ids and remove_user_ids returns InvalidArgument.
 //
-// Anti-escalation: each effective added email receives the group's full
+// Anti-escalation: each effective added user receives the group's full
 // permission set, so the actor must hold every one of those permissions.
 // Removals narrow and skip the escalation check.
 func (s *Service) UpdateMembers(
@@ -87,9 +87,9 @@ func (s *Service) UpdateMembers(
 	actor domain.AuthInfo,
 	data UpdateMembersData,
 ) (*UpdateMembersResult, error) {
-	if v, dup := sliceutil.FirstOverlap(data.AddEmails, data.RemoveEmails); dup {
+	if v, dup := sliceutil.FirstOverlap(data.AddUserIDs, data.RemoveUserIDs); dup {
 		return nil, domain.NewValidationError(
-			"email",
+			"user_ids",
 			fmt.Sprintf("%q appears in both add and remove", v),
 		)
 	}
@@ -107,8 +107,8 @@ func (s *Service) UpdateMembers(
 
 		current := s.pap.GroupMembers(existing.Name)
 		currentSet := sliceutil.ToSet(current)
-		added := sliceutil.NotIn(data.AddEmails, currentSet)
-		removed := sliceutil.In(data.RemoveEmails, currentSet)
+		added := sliceutil.NotIn(data.AddUserIDs, currentSet)
+		removed := sliceutil.In(data.RemoveUserIDs, currentSet)
 
 		if len(added) > 0 {
 			if err := s.scope.RequireMembershipGrant(actor.UserID, existing.Name); err != nil {

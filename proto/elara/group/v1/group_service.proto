@@ -38,10 +38,11 @@ service GroupService {
 
   // Explicit delta on group membership.
   // Adding an existing member is a no-op; removing an absent one is a no-op.
-  // Same email in both add_emails and remove_emails returns INVALID_ARGUMENT.
+  // Same user ID in both add_user_ids and remove_user_ids returns
+  // INVALID_ARGUMENT.
   //
   // Authorization: Group:Write group:<group_name>.
-  // Anti-escalation: each add_emails entry receives the group's full
+  // Anti-escalation: each add_user_ids entry receives the group's full
   // permission set, so the caller must hold every one of those permissions.
   // Removals require no escalation check.
   //
@@ -89,8 +90,8 @@ message CreateGroupRequest {
     max_len: 128
   }];
   string description = 2 [(buf.validate.field).string.max_len = 1024];
-  // Emails of users to add as members on creation. Each email must exist.
-  repeated string initial_members = 3 [(buf.validate.field).repeated.items.string.email = true];
+  // IDs (UUIDs) of users to add as members on creation.
+  repeated string initial_member_ids = 3 [(buf.validate.field).repeated.items.string.uuid = true];
   // Permissions granted to the new group on creation.
   repeated elara.common.v1.PermissionAssignment initial_permissions = 4;
   // Group names that will receive `Group:Write group:<new-name>` permission on
@@ -113,7 +114,7 @@ message GetGroupRequest {
 
 message GetGroupResponse {
   Group group = 1;
-  // Members visible to the caller (per the derived User:Read rule —
+  // IDs of members visible to the caller (per the derived User:Read rule —
   // see user_service.proto). Invisible members are not exposed.
   repeated string visible_members = 2;
   // Full permission set of the group. Visibility derives from holding
@@ -137,8 +138,9 @@ message UpdateGroupResponse {
 
 message UpdateGroupMembersRequest {
   string group_name = 1 [(buf.validate.field).required = true];
-  repeated string add_emails = 2 [(buf.validate.field).repeated.items.string.email = true];
-  repeated string remove_emails = 3 [(buf.validate.field).repeated.items.string.email = true];
+  // IDs (UUIDs) of users to add to / remove from the group.
+  repeated string add_user_ids = 2 [(buf.validate.field).repeated.items.string.uuid = true];
+  repeated string remove_user_ids = 3 [(buf.validate.field).repeated.items.string.uuid = true];
   optional int64 expected_members_version = 4 [(buf.validate.field).int64.gte = 0];
 }
 

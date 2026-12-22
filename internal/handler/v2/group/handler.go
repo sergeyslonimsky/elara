@@ -84,7 +84,7 @@ func (h *Handler) CreateGroup(
 	result, err := h.uc.Create(ctx, user, groupuc.CreateData{
 		Name:                     req.Msg.GetName(),
 		Description:              req.Msg.GetDescription(),
-		InitialMembers:           req.Msg.GetInitialMembers(),
+		InitialMemberIDs:         req.Msg.GetInitialMemberIds(),
 		InitialPermissions:       permission.AssignmentsToDomain(req.Msg.GetInitialPermissions()),
 		InitialManagerGroupNames: req.Msg.GetInitialManagerGroupNames(),
 	})
@@ -180,8 +180,8 @@ func (h *Handler) UpdateGroupMembers(
 
 	result, err := h.uc.UpdateMembers(ctx, user, groupuc.UpdateMembersData{
 		GroupName:              req.Msg.GetGroupName(),
-		AddEmails:              req.Msg.GetAddEmails(),
-		RemoveEmails:           req.Msg.GetRemoveEmails(),
+		AddUserIDs:             req.Msg.GetAddUserIds(),
+		RemoveUserIDs:          req.Msg.GetRemoveUserIds(),
 		ExpectedMembersVersion: req.Msg.ExpectedMembersVersion,
 	})
 	if err != nil {

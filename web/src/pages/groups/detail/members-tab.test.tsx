@@ -11,6 +11,10 @@ import { GroupSchema } from "@/gen/elara/group/v1/group_pb";
 import { authenticatedContext, TestProviders } from "@/test/test-utils";
 import { MembersTab } from "./members-tab";
 
+const ALICE_ID = "1a2b3c4d-0000-4000-8000-00000000000a";
+const BOB_ID = "1a2b3c4d-0000-4000-8000-00000000000b";
+const CHARLIE_ID = "1a2b3c4d-0000-4000-8000-00000000000c";
+
 vi.mock("@connectrpc/connect-query", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
 	return {
@@ -27,7 +31,7 @@ vi.mock("@connectrpc/connect-query", async (importOriginal) => {
 function mockUsersForFilter(
 	items: ReturnType<typeof create<typeof ItemSchema>>[],
 ) {
-	vi.mocked(useQuery).mockImplementation(((method: unknown) => {
+	vi.mocked(useQuery).mockImplementation((method: unknown) => {
 		if (method === getUsers) {
 			return {
 				data: { items },
@@ -38,7 +42,7 @@ function mockUsersForFilter(
 			data: { items: [] },
 			isLoading: false,
 		} as unknown as ReturnType<typeof useQuery>;
-	}) as typeof useQuery);
+	});
 }
 
 vi.mock("@tanstack/react-query", async (importOriginal) => {
@@ -85,10 +89,7 @@ describe("MembersTab", () => {
 
 		render(
 			<TestProviders authContext={authContext}>
-				<MembersTab
-					group={mockGroup}
-					visibleMembers={["alice@example.com", "bob@example.com"]}
-				/>
+				<MembersTab group={mockGroup} visibleMembers={[ALICE_ID, BOB_ID]} />
 			</TestProviders>,
 		);
 
@@ -113,7 +114,7 @@ describe("MembersTab", () => {
 
 		render(
 			<TestProviders authContext={authContext}>
-				<MembersTab group={mockGroup} visibleMembers={["alice@example.com"]} />
+				<MembersTab group={mockGroup} visibleMembers={[ALICE_ID]} />
 			</TestProviders>,
 		);
 
@@ -122,13 +123,13 @@ describe("MembersTab", () => {
 		).toBeDisabled();
 	});
 
-	test("unchecking a visible member in the filter saves it as removeEmails", async () => {
+	test("unchecking a visible member in the filter saves it as removeUserIds", async () => {
 		const ue = userEvent.setup();
 		const mockMutate = vi.fn();
 
 		mockUsersForFilter([
 			create(ItemSchema, {
-				key: "alice@example.com",
+				key: ALICE_ID,
 				value: "Alice",
 				actions: [],
 			}),
@@ -143,7 +144,7 @@ describe("MembersTab", () => {
 
 		render(
 			<TestProviders authContext={authContext}>
-				<MembersTab group={mockGroup} visibleMembers={["alice@example.com"]} />
+				<MembersTab group={mockGroup} visibleMembers={[ALICE_ID]} />
 			</TestProviders>,
 		);
 
@@ -157,20 +158,20 @@ describe("MembersTab", () => {
 		expect(mockMutate).toHaveBeenCalledWith(
 			expect.objectContaining({
 				groupName: "developers",
-				removeEmails: ["alice@example.com"],
-				addEmails: [],
+				removeUserIds: [ALICE_ID],
+				addUserIds: [],
 				expectedMembersVersion: 2n,
 			}),
 		);
 	});
 
-	test("picking a new user in the filter saves it as addEmails", async () => {
+	test("picking a new user in the filter saves it as addUserIds", async () => {
 		const ue = userEvent.setup();
 		const mockMutate = vi.fn();
 
 		mockUsersForFilter([
 			create(ItemSchema, {
-				key: "charlie@example.com",
+				key: CHARLIE_ID,
 				value: "Charlie",
 				actions: [],
 			}),
@@ -196,8 +197,8 @@ describe("MembersTab", () => {
 		expect(mockMutate).toHaveBeenCalledWith(
 			expect.objectContaining({
 				groupName: "developers",
-				addEmails: ["charlie@example.com"],
-				removeEmails: [],
+				addUserIds: [CHARLIE_ID],
+				removeUserIds: [],
 				expectedMembersVersion: 2n,
 			}),
 		);
@@ -208,7 +209,7 @@ describe("MembersTab", () => {
 
 		render(
 			<TestProviders authContext={authContext}>
-				<MembersTab group={mockGroup} visibleMembers={["alice@example.com"]} />
+				<MembersTab group={mockGroup} visibleMembers={[ALICE_ID]} />
 			</TestProviders>,
 		);
 

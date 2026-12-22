@@ -29,8 +29,8 @@ func TestService_Get(t *testing.T) {
 				seedAdminWildcard(t, st)
 
 				created, err := st.svc.Create(t.Context(), adminAuth(), group.CreateData{
-					Name:           "g1",
-					InitialMembers: []string{"alice@example.com", "bob@example.com"},
+					Name:             "g1",
+					InitialMemberIDs: []string{"alice@example.com", "bob@example.com"},
 					InitialPermissions: []domain.Permission{
 						{Object: domain.ObjectNamespace, Action: domain.ActionRead, Domain: "dev"},
 					},
@@ -71,8 +71,8 @@ func TestService_Get(t *testing.T) {
 				seedAdminWildcard(t, st)
 
 				created, err := st.svc.Create(t.Context(), adminAuth(), group.CreateData{
-					Name:           "hidden",
-					InitialMembers: []string{"alice@example.com", "bob@example.com"},
+					Name:             "hidden",
+					InitialMemberIDs: []string{"alice@example.com", "bob@example.com"},
 				})
 				require.NoError(t, err)
 

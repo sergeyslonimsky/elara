@@ -438,8 +438,8 @@ func TestService_Update_Boundary(t *testing.T) {
 			require.NoError(t, permErr)
 
 			_, memErr := st.svc.UpdateMembers(ctx, actor, group.UpdateMembersData{
-				GroupName: fresh.Group.Name,
-				AddEmails: tc.members,
+				GroupName:  fresh.Group.Name,
+				AddUserIDs: tc.members,
 			})
 			if tc.errIs != nil {
 				require.ErrorIs(t, memErr, tc.errIs)
@@ -568,7 +568,7 @@ func TestService_UpdateMembers(t *testing.T) {
 
 				return adminAuth(), group.UpdateMembersData{
 					GroupName:              created.Group.Name,
-					AddEmails:              []string{"alice@example.com"},
+					AddUserIDs:             []string{"alice@example.com"},
 					ExpectedMembersVersion: new(created.Group.MembersVersion),
 				}
 			},
@@ -592,14 +592,14 @@ func TestService_UpdateMembers(t *testing.T) {
 
 				seedAdminWildcard(t, st)
 				created, err := st.svc.Create(t.Context(), adminAuth(), group.CreateData{
-					Name:           "g1",
-					InitialMembers: []string{"alice@example.com"},
+					Name:             "g1",
+					InitialMemberIDs: []string{"alice@example.com"},
 				})
 				require.NoError(t, err)
 
 				return adminAuth(), group.UpdateMembersData{
 					GroupName:              created.Group.Name,
-					RemoveEmails:           []string{"alice@example.com"},
+					RemoveUserIDs:          []string{"alice@example.com"},
 					ExpectedMembersVersion: new(created.Group.MembersVersion),
 				}
 			},
@@ -624,14 +624,14 @@ func TestService_UpdateMembers(t *testing.T) {
 
 				seedAdminWildcard(t, st)
 				created, err := st.svc.Create(t.Context(), adminAuth(), group.CreateData{
-					Name:           "g1",
-					InitialMembers: []string{"alice@example.com"},
+					Name:             "g1",
+					InitialMemberIDs: []string{"alice@example.com"},
 				})
 				require.NoError(t, err)
 
 				return adminAuth(), group.UpdateMembersData{
 					GroupName:              created.Group.Name,
-					AddEmails:              []string{"alice@example.com"},
+					AddUserIDs:             []string{"alice@example.com"},
 					ExpectedMembersVersion: new(created.Group.MembersVersion),
 				}
 			},
@@ -658,7 +658,7 @@ func TestService_UpdateMembers(t *testing.T) {
 
 				return adminAuth(), group.UpdateMembersData{
 					GroupName:              created.Group.Name,
-					RemoveEmails:           []string{"ghost@example.com"},
+					RemoveUserIDs:          []string{"ghost@example.com"},
 					ExpectedMembersVersion: new(created.Group.MembersVersion),
 				}
 			},
@@ -683,8 +683,8 @@ func TestService_UpdateMembers(t *testing.T) {
 
 				return adminAuth(), group.UpdateMembersData{
 					GroupName:              created.Group.Name,
-					AddEmails:              []string{"alice@example.com"},
-					RemoveEmails:           []string{"alice@example.com"},
+					AddUserIDs:             []string{"alice@example.com"},
+					RemoveUserIDs:          []string{"alice@example.com"},
 					ExpectedMembersVersion: new(created.Group.MembersVersion),
 				}
 			},
@@ -736,7 +736,7 @@ func TestService_UpdateMembers(t *testing.T) {
 
 				return auth, group.UpdateMembersData{
 					GroupName:              created.Group.Name,
-					AddEmails:              []string{"newcomer@example.com"},
+					AddUserIDs:             []string{"newcomer@example.com"},
 					ExpectedMembersVersion: new(created.Group.MembersVersion),
 				}
 			},
@@ -768,8 +768,8 @@ func TestService_UpdateMembers(t *testing.T) {
 				)
 
 				created, err := st.svc.Create(t.Context(), adminAuth(), group.CreateData{
-					Name:           "elevated",
-					InitialMembers: []string{"alice@example.com"},
+					Name:             "elevated",
+					InitialMemberIDs: []string{"alice@example.com"},
 					InitialPermissions: []domain.Permission{
 						{
 							Object: domain.ObjectNamespace,
@@ -787,7 +787,7 @@ func TestService_UpdateMembers(t *testing.T) {
 
 				return auth, group.UpdateMembersData{
 					GroupName:              created.Group.Name,
-					RemoveEmails:           []string{"alice@example.com"},
+					RemoveUserIDs:          []string{"alice@example.com"},
 					ExpectedMembersVersion: new(created.Group.MembersVersion),
 				}
 			},
@@ -813,7 +813,7 @@ func TestService_UpdateMembers(t *testing.T) {
 
 				return adminAuth(), group.UpdateMembersData{
 					GroupName:              created.Group.Name,
-					AddEmails:              []string{"alice@example.com"},
+					AddUserIDs:             []string{"alice@example.com"},
 					ExpectedMembersVersion: new(created.Group.MembersVersion + 99),
 				}
 			},
@@ -824,7 +824,7 @@ func TestService_UpdateMembers(t *testing.T) {
 			setup: func(_ *testing.T, _ testStack) (domain.AuthInfo, group.UpdateMembersData) {
 				return adminAuth(), group.UpdateMembersData{
 					GroupName:              "missing-name",
-					AddEmails:              []string{"alice@example.com"},
+					AddUserIDs:             []string{"alice@example.com"},
 					ExpectedMembersVersion: new(int64(0)),
 				}
 			},
@@ -918,8 +918,8 @@ func TestService_UpdatePermissions(t *testing.T) {
 
 				seedAdminWildcard(t, st)
 				created, err := st.svc.Create(t.Context(), adminAuth(), group.CreateData{
-					Name:           "g1",
-					InitialMembers: []string{"alice@example.com"},
+					Name:             "g1",
+					InitialMemberIDs: []string{"alice@example.com"},
 				})
 				require.NoError(t, err)
 
@@ -1022,8 +1022,8 @@ func TestService_UpdatePermissions(t *testing.T) {
 				)
 
 				created, err := st.svc.Create(t.Context(), adminAuth(), group.CreateData{
-					Name:           "g1",
-					InitialMembers: []string{"alice@example.com"},
+					Name:             "g1",
+					InitialMemberIDs: []string{"alice@example.com"},
 					InitialPermissions: []domain.Permission{
 						{
 							Object: domain.ObjectNamespace,
@@ -1275,8 +1275,8 @@ func TestService_UpdatePermissions(t *testing.T) {
 				)
 
 				created, err := st.svc.Create(t.Context(), adminAuth(), group.CreateData{
-					Name:           "g1",
-					InitialMembers: []string{"alice@example.com"},
+					Name:             "g1",
+					InitialMemberIDs: []string{"alice@example.com"},
 					InitialPermissions: []domain.Permission{
 						{
 							Object: domain.ObjectNamespace,

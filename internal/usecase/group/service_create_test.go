@@ -71,8 +71,8 @@ func TestService_Create(t *testing.T) {
 				seedAdminWildcard(t, st)
 
 				return adminAuth(), group.CreateData{
-					Name:           "with-members",
-					InitialMembers: []string{"user1@example.com", "user2@example.com"},
+					Name:             "with-members",
+					InitialMemberIDs: []string{"user1@example.com", "user2@example.com"},
 				}
 			},
 			assert: func(t *testing.T, st testStack, in group.CreateData, got *group.CreateResult) {
@@ -86,7 +86,7 @@ func TestService_Create(t *testing.T) {
 				members := st.enforcer.GetMembersOfGroup(domain.GroupResource(in.Name))
 				assert.ElementsMatch(t, []string{"user1@example.com", "user2@example.com"}, members)
 				// Wildcard admin → all members visible to admin.
-				assert.ElementsMatch(t, in.InitialMembers, got.VisibleMembers)
+				assert.ElementsMatch(t, in.InitialMemberIDs, got.VisibleMembers)
 			},
 		},
 		{
@@ -184,9 +184,9 @@ func TestService_Create(t *testing.T) {
 				require.NoError(t, err)
 
 				return adminAuth(), group.CreateData{
-					Name:           "full",
-					Description:    "full-state",
-					InitialMembers: []string{"alice@example.com"},
+					Name:             "full",
+					Description:      "full-state",
+					InitialMemberIDs: []string{"alice@example.com"},
 					InitialPermissions: []domain.Permission{
 						{Object: domain.ObjectNamespace, Action: domain.ActionWrite, Domain: "dev"},
 					},

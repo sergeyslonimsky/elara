@@ -13,14 +13,14 @@ import (
 
 // CreateData carries the parameters CreateGroup accepts.
 //
-// InitialMembers, InitialPermissions, and InitialManagerGroupIDs are applied
+// InitialMemberIDs, InitialPermissions, and InitialManagerGroupIDs are applied
 // atomically alongside the group's creation. Coarse authorization
 // (Group:Create *) is enforced in the handler; anti-escalation is enforced
 // here, inside the same PAP write transaction as the underlying writes.
 type CreateData struct {
 	Name                     string
 	Description              string
-	InitialMembers           []string
+	InitialMemberIDs         []string
 	InitialPermissions       []domain.Permission
 	InitialManagerGroupNames []string
 }
@@ -68,7 +68,7 @@ func (s *Service) Create(
 		if err := s.applyInitialPermissions(w, group, data.InitialPermissions); err != nil {
 			return err
 		}
-		if err := s.applyInitialMembers(w, group, data.InitialMembers); err != nil {
+		if err := s.applyInitialMembers(w, group, data.InitialMemberIDs); err != nil {
 			return err
 		}
 		if err := s.wireInitialManagers(w, group, managerGroups); err != nil {
@@ -84,7 +84,7 @@ func (s *Service) Create(
 
 		result = &CreateResult{
 			Group:          group,
-			VisibleMembers: s.filterVisibleMembers(ctx, actor, data.InitialMembers),
+			VisibleMembers: s.filterVisibleMembers(ctx, actor, data.InitialMemberIDs),
 			Permissions:    data.InitialPermissions,
 		}
 
