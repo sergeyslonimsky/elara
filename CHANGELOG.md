@@ -7,6 +7,27 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Entries are generated from [Conventional Commits](https://www.conventionalcommits.org/)
 by [git-cliff](https://git-cliff.org) — see `cliff.toml`.
 
+## [0.10.0](https://github.com/sergeyslonimsky/elara/releases/tag/v0.10.0) — 2026-12-22
+
+### ⚠ Breaking changes
+
+- **groups:** GroupService.CreateGroup takes initial_member_ids and UpdateGroupMembers takes add_user_ids / remove_user_ids, all user UUIDs. The binary wire format is unchanged, but JSON clients must use the new field names, and email values are now rejected.
+
+### Bug fixes
+
+- **groups:** Address group members by user ID ([713a48b](https://github.com/sergeyslonimsky/elara/commit/713a48ba51f9e121e95bcef01c1b312abd16a527))
+- **web:** Show labels in the group permission selects ([fa63171](https://github.com/sergeyslonimsky/elara/commit/fa63171fcfe017e8c27aecc6a8aaee9607003c34))
+
+### Testing
+
+- **web:** Cover the export ZIP layout and import conflict choices ([53b1113](https://github.com/sergeyslonimsky/elara/commit/53b1113d96790d5ea7e1c31eddb27dafd146a2a0))
+
+### Other changes
+
+- **web:** Apply formatter ([a7bde12](https://github.com/sergeyslonimsky/elara/commit/a7bde12f1c498cc8c496c3aac6cd232c322d9b6d))
+
+**Full diff:** [v0.9.0...v0.10.0](https://github.com/sergeyslonimsky/elara/compare/v0.9.0...v0.10.0)
+
 ## [0.9.0](https://github.com/sergeyslonimsky/elara/releases/tag/v0.9.0) — 2026-12-14
 
 ### ⚠ Breaking changes
