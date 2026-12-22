@@ -72,8 +72,8 @@ export function MembersTab({
 	const handleSave = () => {
 		mutation.mutate({
 			groupName: group.name,
-			addEmails: pending.adds,
-			removeEmails: pending.removes,
+			addUserIds: pending.adds,
+			removeUserIds: pending.removes,
 			expectedMembersVersion: group.membersVersion,
 		});
 	};

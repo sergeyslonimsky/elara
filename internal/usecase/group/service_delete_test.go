@@ -33,8 +33,8 @@ func TestService_Delete(t *testing.T) {
 				require.NoError(t, err)
 
 				_, err = st.svc.UpdateMembers(t.Context(), adminAuth(), group.UpdateMembersData{
-					GroupName: created.Group.Name,
-					AddEmails: []string{"user1@example.com"},
+					GroupName:  created.Group.Name,
+					AddUserIDs: []string{"user1@example.com"},
 				})
 				require.NoError(t, err)
 

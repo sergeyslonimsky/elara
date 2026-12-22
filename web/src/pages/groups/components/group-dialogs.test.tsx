@@ -12,6 +12,8 @@ import { GroupSchema } from "@/gen/elara/group/v1/group_pb";
 import { authenticatedContext, TestProviders } from "@/test/test-utils";
 import { CreateGroupDialog, DeleteGroupDialog } from "./group-dialogs";
 
+const ALICE_ID = "8f9c2d4e-3b1a-4c7d-9e2f-0a1b2c3d4e5f";
+
 vi.mock("@connectrpc/connect-query", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
 	return {
@@ -113,13 +115,14 @@ describe("CreateGroupDialog", () => {
 		const ue = userEvent.setup();
 		const mockMutate = vi.fn();
 
-		vi.mocked(useQuery).mockImplementation(((method: unknown) => {
+		vi.mocked(useQuery).mockImplementation((method: unknown) => {
 			if (method === getUsers) {
+				// Like the server, the user picker keys users by ID.
 				return {
 					data: {
 						items: [
 							create(ItemSchema, {
-								key: "alice@example.com",
+								key: ALICE_ID,
 								value: "Alice",
 								actions: [],
 							}),
@@ -132,7 +135,7 @@ describe("CreateGroupDialog", () => {
 				data: { groups: [] },
 				isLoading: false,
 			} as unknown as ReturnType<typeof useQuery>;
-		}) as typeof useQuery);
+		});
 		vi.mocked(useMutation).mockReturnValue({
 			mutate: mockMutate,
 			mutateAsync: vi.fn(),
@@ -153,7 +156,7 @@ describe("CreateGroupDialog", () => {
 		expect(mockMutate).toHaveBeenCalledWith(
 			expect.objectContaining({
 				name: "my-group",
-				initialMembers: ["alice@example.com"],
+				initialMemberIds: [ALICE_ID],
 			}),
 		);
 	});

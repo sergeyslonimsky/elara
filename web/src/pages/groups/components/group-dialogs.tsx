@@ -33,7 +33,7 @@ import { toastError } from "@/lib/toast";
 const createSchema = z.object({
 	name: z.string().min(1, "Name is required").max(128, "Max 128 characters"),
 	description: z.string().max(1024, "Max 1024 characters"),
-	initialMembers: z.array(z.string().email()),
+	initialMemberIds: z.array(z.guid()),
 	initialManagerGroupNames: z.array(z.string()),
 });
 
@@ -56,7 +56,7 @@ export function CreateGroupDialog({
 		defaultValues: {
 			name: "",
 			description: "",
-			initialMembers: [],
+			initialMemberIds: [],
 			initialManagerGroupNames: [],
 		},
 		mode: "onChange",
@@ -67,7 +67,7 @@ export function CreateGroupDialog({
 			form.reset({
 				name: "",
 				description: "",
-				initialMembers: [],
+				initialMemberIds: [],
 				initialManagerGroupNames: [],
 			});
 		}
@@ -91,9 +91,9 @@ export function CreateGroupDialog({
 		onError: toastError,
 	});
 
-	const initialMembers = useWatch({
+	const initialMemberIds = useWatch({
 		control: form.control,
-		name: "initialMembers",
+		name: "initialMemberIds",
 	});
 	const initialManagerGroupNames = useWatch({
 		control: form.control,
@@ -101,7 +101,7 @@ export function CreateGroupDialog({
 	});
 
 	const setMembers = (next: string[]) => {
-		form.setValue("initialMembers", next, {
+		form.setValue("initialMemberIds", next, {
 			shouldDirty: true,
 			shouldValidate: true,
 		});
@@ -121,7 +121,7 @@ export function CreateGroupDialog({
 		mutation.mutate({
 			name: values.name.trim(),
 			description: values.description.trim(),
-			initialMembers: values.initialMembers,
+			initialMemberIds: values.initialMemberIds,
 			initialManagerGroupNames: values.initialManagerGroupNames,
 		});
 	};
@@ -169,7 +169,7 @@ export function CreateGroupDialog({
 						</Field>
 						<Field>
 							<FieldLabel>Initial members (optional)</FieldLabel>
-							<UserFilter value={initialMembers} onValueChange={setMembers} />
+							<UserFilter value={initialMemberIds} onValueChange={setMembers} />
 						</Field>
 						{manageableGroups.length > 0 && (
 							<Field>

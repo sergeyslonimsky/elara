@@ -27,8 +27,8 @@ type CreateGroupRequest struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	// Emails of users to add as members on creation. Each email must exist.
-	InitialMembers []string `protobuf:"bytes,3,rep,name=initial_members,json=initialMembers,proto3" json:"initial_members,omitempty"`
+	// IDs (UUIDs) of users to add as members on creation.
+	InitialMemberIds []string `protobuf:"bytes,3,rep,name=initial_member_ids,json=initialMemberIds,proto3" json:"initial_member_ids,omitempty"`
 	// Permissions granted to the new group on creation.
 	InitialPermissions []*v1.PermissionAssignment `protobuf:"bytes,4,rep,name=initial_permissions,json=initialPermissions,proto3" json:"initial_permissions,omitempty"`
 	// Group names that will receive `Group:Write group:<new-name>` permission on
@@ -84,9 +84,9 @@ func (x *CreateGroupRequest) GetDescription() string {
 	return ""
 }
 
-func (x *CreateGroupRequest) GetInitialMembers() []string {
+func (x *CreateGroupRequest) GetInitialMemberIds() []string {
 	if x != nil {
-		return x.InitialMembers
+		return x.InitialMemberIds
 	}
 	return nil
 }
@@ -213,7 +213,7 @@ func (x *GetGroupRequest) GetName() string {
 type GetGroupResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Group *Group                 `protobuf:"bytes,1,opt,name=group,proto3" json:"group,omitempty"`
-	// Members visible to the caller (per the derived User:Read rule —
+	// IDs of members visible to the caller (per the derived User:Read rule —
 	// see user_service.proto). Invisible members are not exposed.
 	VisibleMembers []string `protobuf:"bytes,2,rep,name=visible_members,json=visibleMembers,proto3" json:"visible_members,omitempty"`
 	// Full permission set of the group. Visibility derives from holding
@@ -387,11 +387,12 @@ func (x *UpdateGroupResponse) GetGroup() *Group {
 }
 
 type UpdateGroupMembersRequest struct {
-	state                  protoimpl.MessageState `protogen:"open.v1"`
-	GroupName              string                 `protobuf:"bytes,1,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"`
-	AddEmails              []string               `protobuf:"bytes,2,rep,name=add_emails,json=addEmails,proto3" json:"add_emails,omitempty"`
-	RemoveEmails           []string               `protobuf:"bytes,3,rep,name=remove_emails,json=removeEmails,proto3" json:"remove_emails,omitempty"`
-	ExpectedMembersVersion *int64                 `protobuf:"varint,4,opt,name=expected_members_version,json=expectedMembersVersion,proto3,oneof" json:"expected_members_version,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	GroupName string                 `protobuf:"bytes,1,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"`
+	// IDs (UUIDs) of users to add to / remove from the group.
+	AddUserIds             []string `protobuf:"bytes,2,rep,name=add_user_ids,json=addUserIds,proto3" json:"add_user_ids,omitempty"`
+	RemoveUserIds          []string `protobuf:"bytes,3,rep,name=remove_user_ids,json=removeUserIds,proto3" json:"remove_user_ids,omitempty"`
+	ExpectedMembersVersion *int64   `protobuf:"varint,4,opt,name=expected_members_version,json=expectedMembersVersion,proto3,oneof" json:"expected_members_version,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -433,16 +434,16 @@ func (x *UpdateGroupMembersRequest) GetGroupName() string {
 	return ""
 }
 
-func (x *UpdateGroupMembersRequest) GetAddEmails() []string {
+func (x *UpdateGroupMembersRequest) GetAddUserIds() []string {
 	if x != nil {
-		return x.AddEmails
+		return x.AddUserIds
 	}
 	return nil
 }
 
-func (x *UpdateGroupMembersRequest) GetRemoveEmails() []string {
+func (x *UpdateGroupMembersRequest) GetRemoveUserIds() []string {
 	if x != nil {
-		return x.RemoveEmails
+		return x.RemoveUserIds
 	}
 	return nil
 }
@@ -814,12 +815,13 @@ var File_elara_group_v1_group_service_proto protoreflect.FileDescriptor
 
 const file_elara_group_v1_group_service_proto_rawDesc = "" +
 	"\n" +
-	"\"elara/group/v1/group_service.proto\x12\x0eelara.group.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1celara/common/v1/common.proto\x1a elara/common/v1/permission.proto\x1a\x1aelara/group/v1/group.proto\"\xbc\x02\n" +
+	"\"elara/group/v1/group_service.proto\x12\x0eelara.group.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1celara/common/v1/common.proto\x1a elara/common/v1/permission.proto\x1a\x1aelara/group/v1/group.proto\"\xc2\x02\n" +
 	"\x12CreateGroupRequest\x12\x1e\n" +
 	"\x04name\x18\x01 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x04name\x12*\n" +
-	"\vdescription\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\bR\vdescription\x125\n" +
-	"\x0finitial_members\x18\x03 \x03(\tB\f\xbaH\t\x92\x01\x06\"\x04r\x02`\x01R\x0einitialMembers\x12V\n" +
+	"\vdescription\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\bR\vdescription\x12;\n" +
+	"\x12initial_member_ids\x18\x03 \x03(\tB\r\xbaH\n" +
+	"\x92\x01\a\"\x05r\x03\xb0\x01\x01R\x10initialMemberIds\x12V\n" +
 	"\x13initial_permissions\x18\x04 \x03(\v2%.elara.common.v1.PermissionAssignmentR\x12initialPermissions\x12K\n" +
 	"\x1binitial_manager_group_names\x18\x05 \x03(\tB\f\xbaH\t\x92\x01\x06\"\x04r\x02\x10\x01R\x18initialManagerGroupNames\"\xb4\x01\n" +
 	"\x13CreateGroupResponse\x12+\n" +
@@ -840,13 +842,15 @@ const file_elara_group_v1_group_service_proto_rawDesc = "" +
 	"\x19expected_metadata_version\x18\x04 \x01(\x03B\a\xbaH\x04\"\x02(\x00H\x00R\x17expectedMetadataVersion\x88\x01\x01B\x1c\n" +
 	"\x1a_expected_metadata_version\"B\n" +
 	"\x13UpdateGroupResponse\x12+\n" +
-	"\x05group\x18\x01 \x01(\v2\x15.elara.group.v1.GroupR\x05group\"\x87\x02\n" +
+	"\x05group\x18\x01 \x01(\v2\x15.elara.group.v1.GroupR\x05group\"\x8f\x02\n" +
 	"\x19UpdateGroupMembersRequest\x12%\n" +
 	"\n" +
-	"group_name\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\tgroupName\x12+\n" +
-	"\n" +
-	"add_emails\x18\x02 \x03(\tB\f\xbaH\t\x92\x01\x06\"\x04r\x02`\x01R\taddEmails\x121\n" +
-	"\rremove_emails\x18\x03 \x03(\tB\f\xbaH\t\x92\x01\x06\"\x04r\x02`\x01R\fremoveEmails\x12F\n" +
+	"group_name\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\tgroupName\x12/\n" +
+	"\fadd_user_ids\x18\x02 \x03(\tB\r\xbaH\n" +
+	"\x92\x01\a\"\x05r\x03\xb0\x01\x01R\n" +
+	"addUserIds\x125\n" +
+	"\x0fremove_user_ids\x18\x03 \x03(\tB\r\xbaH\n" +
+	"\x92\x01\a\"\x05r\x03\xb0\x01\x01R\rremoveUserIds\x12F\n" +
 	"\x18expected_members_version\x18\x04 \x01(\x03B\a\xbaH\x04\"\x02(\x00H\x00R\x16expectedMembersVersion\x88\x01\x01B\x1b\n" +
 	"\x19_expected_members_version\"r\n" +
 	"\x1aUpdateGroupMembersResponse\x12+\n" +
