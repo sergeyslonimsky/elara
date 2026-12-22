@@ -96,7 +96,7 @@ export function ExportDialog({ namespace }: Readonly<ExportDialogProps>) {
 						<FieldLabel>Bundle format</FieldLabel>
 						<RadioGroup
 							value={String(encoding)}
-							onValueChange={(v) => setEncoding(Number(v) as BundleEncoding)}
+							onValueChange={(v) => setEncoding(Number(v))}
 							className="flex gap-4"
 						>
 							<div className="flex items-center gap-2">
@@ -132,7 +132,7 @@ export function ExportDialog({ namespace }: Readonly<ExportDialogProps>) {
 							<FieldLabel>ZIP layout</FieldLabel>
 							<RadioGroup
 								value={String(zipLayout)}
-								onValueChange={(v) => setZipLayout(Number(v) as ZipLayout)}
+								onValueChange={(v) => setZipLayout(Number(v))}
 								className="flex flex-col gap-2"
 							>
 								<div className="flex items-center gap-2">
