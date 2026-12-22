@@ -339,15 +339,15 @@ function AddPermissionForm({
 					<Label className="text-xs text-muted-foreground">Object</Label>
 					<Select
 						value={String(effectiveObject)}
-						onValueChange={(v) =>
-							handleObjectChange(Number(v) as PermissionObject)
-						}
+						onValueChange={(v) => handleObjectChange(Number(v))}
 					>
 						<SelectTrigger
 							className="w-36 h-8 text-sm"
 							aria-label="Permission object"
 						>
-							<SelectValue />
+							<SelectValue>
+								{(v: string) => displayObject(Number(v))}
+							</SelectValue>
 						</SelectTrigger>
 						<SelectContent>
 							{catalog.map((e) => (
@@ -363,13 +363,15 @@ function AddPermissionForm({
 					<Label className="text-xs text-muted-foreground">Action</Label>
 					<Select
 						value={effectiveAction !== undefined ? String(effectiveAction) : ""}
-						onValueChange={(v) => setAction(Number(v) as PermissionAction)}
+						onValueChange={(v) => setAction(Number(v))}
 					>
 						<SelectTrigger
 							className="w-28 h-8 text-sm"
 							aria-label="Permission action"
 						>
-							<SelectValue />
+							<SelectValue>
+								{(v: string) => (v === "" ? "" : formatAction(Number(v)))}
+							</SelectValue>
 						</SelectTrigger>
 						<SelectContent>
 							{entry.actions.map((a) => (
@@ -442,7 +444,7 @@ function DomainPicker({
 					<Checkbox
 						id={allId}
 						checked={all}
-						onCheckedChange={(v) => onAllChange(v === true)}
+						onCheckedChange={(v) => onAllChange(v)}
 					/>
 					<Label htmlFor={allId} className="text-sm">
 						All
