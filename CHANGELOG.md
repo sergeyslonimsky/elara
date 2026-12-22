@@ -7,6 +7,14 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Entries are generated from [Conventional Commits](https://www.conventionalcommits.org/)
 by [git-cliff](https://git-cliff.org) — see `cliff.toml`.
 
+## [0.10.1](https://github.com/sergeyslonimsky/elara/releases/tag/v0.10.1) — 2026-12-22
+
+### Bug fixes
+
+- **build:** Build with Go 1.27.5 for standard library security fixes ([ac2e6dd](https://github.com/sergeyslonimsky/elara/commit/ac2e6ddac25635e876f6eabdba54ca042707168e))
+
+**Full diff:** [v0.10.0...v0.10.1](https://github.com/sergeyslonimsky/elara/compare/v0.10.0...v0.10.1)
+
 ## [0.10.0](https://github.com/sergeyslonimsky/elara/releases/tag/v0.10.0) — 2026-12-22
 
 ### ⚠ Breaking changes
