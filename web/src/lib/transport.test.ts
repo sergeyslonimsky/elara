@@ -21,7 +21,7 @@ vi.mock("sonner", () => ({
 
 // Build a minimal DescMethod-like object to satisfy req.method.localName
 function makeMethod(localName: string) {
-	return { localName } as { localName: string };
+	return { localName };
 }
 
 describe("createAuthAwareTransport interceptor", () => {

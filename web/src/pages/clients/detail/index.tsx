@@ -57,7 +57,7 @@ export function ClientDetailPage() {
 	// Tab title: prefix with (disconnected) when client is gone.
 	useEffect(() => {
 		if (!client) return;
-		const base = client.clientName || `${client.peerAddress}` || "client";
+		const base = client.clientName || client.peerAddress || "client";
 		document.title = isActive
 			? `${base} • Elara`
 			: `(disconnected) ${base} • Elara`;

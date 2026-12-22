@@ -198,9 +198,7 @@ export function ImportDialog({ namespace }: Readonly<ImportDialogProps>) {
 						<FieldLabel>Conflict resolution</FieldLabel>
 						<RadioGroup
 							value={String(onConflict)}
-							onValueChange={(v) =>
-								setOnConflict(Number(v) as ConflictResolution)
-							}
+							onValueChange={(v) => setOnConflict(Number(v))}
 							className="flex gap-4"
 						>
 							<div className="flex items-center gap-2">
